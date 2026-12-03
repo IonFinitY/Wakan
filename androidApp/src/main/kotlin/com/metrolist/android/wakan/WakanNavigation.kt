@@ -1,0 +1,49 @@
+/**
+ * Wakan — fork of Metrolist (https://github.com/MetrolistGroup/Metrolist)
+ * Licensed under GPL-3.0
+ */
+
+package com.metrolist.android.wakan
+
+import androidx.navigation3.runtime.EntryProviderScope
+import androidx.navigation3.runtime.NavKey
+import com.metrolist.android.ui.detailViewModelMetadata
+import com.metrolist.shared.ui.navigation.Navigator
+import com.metrolist.shared.ui.navigation.Screen
+
+/** Wakan's video destinations, registered from Metrolist's entry provider with a single call. */
+fun EntryProviderScope<NavKey>.wakanVideoEntries(
+    navigator: Navigator,
+    navTabMetadata: Map<String, Any>,
+) {
+    entry<Screen.Videos>(metadata = navTabMetadata) {
+        VideosScreen(
+            onOpenVideo = { navigator.navigate(Screen.VideoWatch(it)) },
+            onOpenShorts = { navigator.navigate(Screen.VideoShorts(it)) },
+            onOpenChannel = { navigator.navigate(Screen.VideoChannel(it)) },
+            onSignIn = { navigator.navigate(Screen.Login) },
+        )
+    }
+    entry<Screen.VideoWatch>(metadata = navTabMetadata + detailViewModelMetadata) { route ->
+        VideoWatchScreen(
+            videoId = route.videoId,
+            onNavigateBack = { navigator.goBack() },
+            onOpenChannel = { navigator.navigate(Screen.VideoChannel(it)) },
+        )
+    }
+    entry<Screen.VideoChannel>(metadata = navTabMetadata + detailViewModelMetadata) { route ->
+        VideoChannelScreen(
+            channelId = route.channelId,
+            onNavigateBack = { navigator.goBack() },
+            onOpenVideo = { navigator.navigate(Screen.VideoWatch(it)) },
+            onOpenShorts = { navigator.navigate(Screen.VideoShorts(it)) },
+        )
+    }
+    entry<Screen.VideoShorts>(metadata = navTabMetadata + detailViewModelMetadata) { route ->
+        ShortsScreen(
+            startVideoId = route.startVideoId,
+            onNavigateBack = { navigator.goBack() },
+            onOpenChannel = { navigator.navigate(Screen.VideoChannel(it)) },
+        )
+    }
+}

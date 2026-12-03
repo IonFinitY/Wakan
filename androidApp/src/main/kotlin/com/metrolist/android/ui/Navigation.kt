@@ -1,5 +1,6 @@
 package com.metrolist.android.ui
 
+import com.metrolist.shared.generated.resources.wakan_videos
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -69,6 +70,7 @@ val Screen.labelRes: StringResource?
     get() =
         when (this) {
             Screen.Home -> Res.string.home
+            Screen.Videos -> Res.string.wakan_videos
             Screen.Library -> Res.string.filter_library
             Screen.Search -> Res.string.search
             Screen.EasterEgg -> Res.string.mysterious_fourth_tab
@@ -83,6 +85,7 @@ val Screen.icon: ImageVector?
     get() =
         when (this) {
             Screen.Home -> MetrolistIcons.Outlined.Home
+            Screen.Videos -> MetrolistIcons.Outlined.SmartDisplay
             Screen.Library -> MetrolistIcons.Outlined.LibraryMusic
             Screen.Search -> MetrolistIcons.Outlined.Search
             Screen.Settings -> MetrolistIcons.Outlined.Settings
@@ -96,6 +99,7 @@ val Screen.iconFilled: ImageVector?
     get() =
         when (this) {
             Screen.Home -> MetrolistIcons.Filled.Home
+            Screen.Videos -> MetrolistIcons.Filled.SmartDisplay
             Screen.Library -> MetrolistIcons.Filled.LibraryMusic
             Screen.Search -> MetrolistIcons.Filled.Search
             Screen.EasterEgg -> MetrolistIcons.Filled.QuestionMark
@@ -253,6 +257,7 @@ fun MetrolistNavigationScaffold(
 private fun floatingNavigationItems(): List<Screen> =
     buildList {
         if (Settings.shared.showBottomNavHome) add(Screen.Home)
+        add(Screen.Videos)
         if (Settings.shared.showBottomNavLibrary) add(Screen.Library)
         if (Settings.shared.showBottomNavSearch) add(Screen.Search)
         if (isEmpty()) add(Screen.EasterEgg)
@@ -261,6 +266,7 @@ private fun floatingNavigationItems(): List<Screen> =
 private fun visibleNavigationItems(): List<Screen> =
     buildList {
         if (Settings.shared.showBottomNavHome) add(Screen.Home)
+        add(Screen.Videos)
         if (Settings.shared.showBottomNavSearch) add(Screen.Search)
         if (Settings.shared.showBottomNavLibrary) add(Screen.Library)
         if (isEmpty()) add(Screen.EasterEgg)
