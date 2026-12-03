@@ -1,5 +1,6 @@
 package com.metrolist.android
 
+import com.metrolist.android.wakan.requestHighestRefreshRate
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -167,6 +168,7 @@ class MainActivity : ComponentActivity() {
             recovery.capture(error)
         }
         super.onCreate(savedInstanceState)
+        requestHighestRefreshRate() // Wakan: smooth on 90/120/144 Hz screens
         lifecycleScope.launch {
             recovery.report.collect { id -> if (id != null) showStartupRecovery() }
         }
