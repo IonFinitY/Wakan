@@ -55,6 +55,7 @@ internal val navigationSavedStateConfiguration =
                     subclass(Screen.VideoWatch::class, Screen.VideoWatch.serializer())
                     subclass(Screen.VideoChannel::class, Screen.VideoChannel.serializer())
                     subclass(Screen.VideoShorts::class, Screen.VideoShorts.serializer())
+                    subclass(Screen.VideoWrapped::class, Screen.VideoWrapped.serializer())
                     subclass(Screen.Settings::class, Screen.Settings.serializer())
                     subclass(Screen.SettingsPage::class, Screen.SettingsPage.serializer())
                     subclass(Screen.Statistics::class, Screen.Statistics.serializer())

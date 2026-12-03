@@ -1,0 +1,298 @@
+/**
+ * Wakan — fork of Metrolist (https://github.com/MetrolistGroup/Metrolist)
+ * Licensed under GPL-3.0
+ */
+
+package com.metrolist.android.wakan
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import com.metrolist.shared.wakan.WakanVideo
+import com.metrolist.shared.youtube.playback.AndroidContextProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.util.Calendar
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Wakan's own record of the YouTube videos watched from the Videos tab, kept apart from
+ * Metrolist's music history so music statistics and Wrapped stay about music.
+ *
+ * It holds what each video is (title, channel), every watch (when and for how long) and where
+ * each video was left, for "continue watching" and the videos Wrapped. Except [register], all calls
+ * do disk work: call them off the main thread.
+ */
+object WakanVideoHistory {
+    private const val DB_NAME = "wakan_video_history.db"
+    private const val DB_VERSION = 1
+
+    /** A video counts as unfinished between these bounds, as on YouTube. */
+    private const val MIN_RESUME_MS = 30_000L
+    private const val END_MARGIN_MS = 30_000L
+    private const val MIN_RESUMABLE_DURATION_MS = 3 * 60_000L
+
+    private val helper by lazy { Helper(AndroidContextProvider.applicationContext) }
+    private val db: SQLiteDatabase get() = helper.writableDatabase
+
+    // Writes run one at a time off the main thread; lists can call register() from a click.
+    private val writes = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val sessionIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val storedIds: Set<String> by lazy {
+        buildSet { db.rawQuery("SELECT id FROM video", null).use { c -> while (c.moveToNext()) add(c.getString(0)) } }
+    }
+
+    /** Remembers [video] as a Wakan video, so its plays go to this history and not to the music one. */
+    fun register(video: WakanVideo) {
+        sessionIds.add(video.id)
+        writes.launch { runCatching { store(video) } }
+    }
+
+    private fun store(video: WakanVideo) {
+        val values =
+            ContentValues().apply {
+                put("id", video.id)
+                put("title", video.title)
+                put("thumbnail", video.thumbnail)
+                put("channel_name", video.channelName)
+                put("channel_id", video.channelId)
+                put("channel_avatar", video.channelAvatar)
+                put("duration_sec", video.durationSeconds)
+                put("is_short", if (video.isShort) 1 else 0)
+            }
+        // Keep what an earlier, richer listing knew when a later one lacks it (Shorts carry no channel).
+        db.rawQuery("SELECT channel_name, channel_id, channel_avatar, duration_sec FROM video WHERE id = ?", arrayOf(video.id)).use { c ->
+            if (c.moveToFirst()) {
+                if (video.channelName == null && !c.isNull(0)) values.put("channel_name", c.getString(0))
+                if (video.channelId == null && !c.isNull(1)) values.put("channel_id", c.getString(1))
+                if (video.channelAvatar == null && !c.isNull(2)) values.put("channel_avatar", c.getString(2))
+                if (video.durationSeconds == null && !c.isNull(3)) values.put("duration_sec", c.getLong(3))
+            }
+        }
+        db.insertWithOnConflict("video", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun isWakanVideo(id: String): Boolean = id in sessionIds || id in storedIds
+
+    /** Records a finished watch session. Returns false when [id] is not a Wakan video. */
+    fun recordWatch(
+        id: String,
+        watchedMs: Long,
+        atMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (!isWakanVideo(id)) return false
+        if (watchedMs <= 0) return true
+        db.insert(
+            "watch",
+            null,
+            ContentValues().apply {
+                put("video_id", id)
+                put("watched_at", atMs)
+                put("watched_ms", watchedMs)
+            },
+        )
+        return true
+    }
+
+    fun saveProgress(
+        id: String,
+        positionMs: Long,
+        durationMs: Long,
+    ) {
+        if (!isWakanVideo(id) || durationMs <= 0) return
+        db.insertWithOnConflict(
+            "progress",
+            null,
+            ContentValues().apply {
+                put("video_id", id)
+                put("position_ms", positionMs)
+                put("duration_ms", durationMs)
+                put("updated_at", System.currentTimeMillis())
+            },
+            SQLiteDatabase.CONFLICT_REPLACE,
+        )
+    }
+
+    /** Where to pick [id] up again, or null when it was barely started, finished or is short. */
+    fun resumePositionMs(id: String): Long? =
+        db.rawQuery("SELECT position_ms, duration_ms FROM progress WHERE video_id = ?", arrayOf(id)).use { c ->
+            if (!c.moveToFirst()) return null
+            c.getLong(0).takeIf { isResumable(it, c.getLong(1)) }
+        }
+
+    /** Unfinished videos, most recently watched first, with how far along each one is (0 to 1). */
+    fun continueWatching(limit: Int = 20): List<Pair<WakanVideo, Float>> =
+        db
+            .rawQuery(
+                """
+                SELECT v.id, v.title, v.thumbnail, v.channel_name, v.channel_id, v.channel_avatar, v.duration_sec, v.is_short,
+                       p.position_ms, p.duration_ms
+                FROM progress p JOIN video v ON v.id = p.video_id
+                WHERE v.is_short = 0
+                ORDER BY p.updated_at DESC
+                LIMIT ?
+                """.trimIndent(),
+                arrayOf((limit * 3).toString()),
+            ).use { c ->
+                buildList {
+                    while (c.moveToNext() && size < limit) {
+                        val position = c.getLong(8)
+                        val duration = c.getLong(9)
+                        if (!isResumable(position, duration)) continue
+                        add(c.toVideo() to (position.toFloat() / duration).coerceIn(0f, 1f))
+                    }
+                }
+            }
+
+    /** Everything the videos Wrapped shows for [year], from this device's watches. */
+    fun wrapped(year: Int): WakanVideoWrapped {
+        val start = Calendar.getInstance().apply { clear(); set(year, Calendar.JANUARY, 1) }.timeInMillis
+        val end = Calendar.getInstance().apply { clear(); set(year + 1, Calendar.JANUARY, 1) }.timeInMillis
+        val range = arrayOf(start.toString(), end.toString())
+        val totals =
+            db.rawQuery(
+                """
+                SELECT COALESCE(SUM(w.watched_ms), 0), COUNT(DISTINCT w.video_id),
+                       COUNT(DISTINCT CASE WHEN v.is_short = 1 THEN w.video_id END),
+                       COUNT(DISTINCT v.channel_id)
+                FROM watch w JOIN video v ON v.id = w.video_id
+                WHERE w.watched_at >= ? AND w.watched_at < ?
+                """.trimIndent(),
+                range,
+            ).use { c ->
+                c.moveToFirst()
+                listOf(c.getLong(0), c.getLong(1), c.getLong(2), c.getLong(3))
+            }
+        val topChannels =
+            db.rawQuery(
+                """
+                SELECT v.channel_name, MAX(v.channel_avatar), SUM(w.watched_ms) AS t, COUNT(DISTINCT w.video_id)
+                FROM watch w JOIN video v ON v.id = w.video_id
+                WHERE w.watched_at >= ? AND w.watched_at < ? AND v.channel_name IS NOT NULL
+                GROUP BY COALESCE(v.channel_id, v.channel_name)
+                ORDER BY t DESC LIMIT 5
+                """.trimIndent(),
+                range,
+            ).use { c ->
+                buildList { while (c.moveToNext()) add(WakanWrappedChannel(c.getString(0), c.getString(1), c.getLong(2), c.getInt(3))) }
+            }
+        val topVideos =
+            db.rawQuery(
+                """
+                SELECT v.id, v.title, v.thumbnail, v.channel_name, v.channel_id, v.channel_avatar, v.duration_sec, v.is_short,
+                       COUNT(*) AS n, SUM(w.watched_ms) AS t
+                FROM watch w JOIN video v ON v.id = w.video_id
+                WHERE w.watched_at >= ? AND w.watched_at < ? AND v.is_short = 0
+                GROUP BY v.id ORDER BY t DESC LIMIT 5
+                """.trimIndent(),
+                range,
+            ).use { c -> buildList { while (c.moveToNext()) add(WakanWrappedVideo(c.toVideo(), c.getInt(8), c.getLong(9))) } }
+        // Per hour of day and per month, in the phone's time zone.
+        val byHour = LongArray(24)
+        val byMonth = LongArray(12)
+        val calendar = Calendar.getInstance()
+        db.rawQuery("SELECT watched_at, watched_ms FROM watch WHERE watched_at >= ? AND watched_at < ?", range).use { c ->
+            while (c.moveToNext()) {
+                calendar.timeInMillis = c.getLong(0)
+                byHour[calendar.get(Calendar.HOUR_OF_DAY)] += c.getLong(1)
+                byMonth[calendar.get(Calendar.MONTH)] += c.getLong(1)
+            }
+        }
+        return WakanVideoWrapped(
+            year = year,
+            totalWatchedMs = totals[0],
+            videoCount = totals[1].toInt(),
+            shortCount = totals[2].toInt(),
+            channelCount = totals[3].toInt(),
+            topChannels = topChannels,
+            topVideos = topVideos,
+            peakHour = byHour.indices.maxByOrNull { byHour[it] }?.takeIf { byHour[it] > 0 },
+            peakMonth = byMonth.indices.maxByOrNull { byMonth[it] }?.takeIf { byMonth[it] > 0 },
+        )
+    }
+
+    private fun isResumable(
+        positionMs: Long,
+        durationMs: Long,
+    ) = durationMs >= MIN_RESUMABLE_DURATION_MS && positionMs >= MIN_RESUME_MS && positionMs <= durationMs - END_MARGIN_MS
+
+    private fun Cursor.toVideo() =
+        WakanVideo(
+            id = getString(0),
+            title = getString(1),
+            thumbnail = getString(2),
+            channelName = getString(3),
+            channelId = getString(4),
+            channelAvatar = getString(5),
+            durationText = if (isNull(6)) null else formatDuration(getLong(6)),
+            durationSeconds = if (isNull(6)) null else getLong(6),
+            metadata = null,
+            isShort = getInt(7) == 1,
+            isLive = false,
+        )
+
+    private fun formatDuration(seconds: Long): String {
+        val h = seconds / 3600
+        val m = seconds % 3600 / 60
+        val s = seconds % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+    }
+
+    private class Helper(
+        context: Context,
+    ) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+        override fun onCreate(db: SQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE video (
+                    id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, thumbnail TEXT,
+                    channel_name TEXT, channel_id TEXT, channel_avatar TEXT,
+                    duration_sec INTEGER, is_short INTEGER NOT NULL DEFAULT 0
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE TABLE watch (id INTEGER PRIMARY KEY AUTOINCREMENT, video_id TEXT NOT NULL, watched_at INTEGER NOT NULL, watched_ms INTEGER NOT NULL)",
+            )
+            db.execSQL("CREATE INDEX watch_at ON watch(watched_at)")
+            db.execSQL(
+                "CREATE TABLE progress (video_id TEXT PRIMARY KEY NOT NULL, position_ms INTEGER NOT NULL, duration_ms INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+            )
+        }
+
+        override fun onUpgrade(
+            db: SQLiteDatabase,
+            oldVersion: Int,
+            newVersion: Int,
+        ) = Unit
+    }
+}
+
+data class WakanWrappedChannel(
+    val name: String,
+    val avatar: String?,
+    val watchedMs: Long,
+    val videoCount: Int,
+)
+
+data class WakanWrappedVideo(
+    val video: WakanVideo,
+    val watchCount: Int,
+    val watchedMs: Long,
+)
+
+data class WakanVideoWrapped(
+    val year: Int,
+    val totalWatchedMs: Long,
+    val videoCount: Int,
+    val shortCount: Int,
+    val channelCount: Int,
+    val topChannels: List<WakanWrappedChannel>,
+    val topVideos: List<WakanWrappedVideo>,
+    val peakHour: Int?,
+    val peakMonth: Int?,
+)

@@ -14,8 +14,10 @@ import com.metrolist.shared.wakan.WakanVideo
 /** YouTube's own value for a regular (user-uploaded) video, which Metrolist treats as a video. */
 private const val MUSIC_VIDEO_TYPE_UGC = "MUSIC_VIDEO_TYPE_UGC"
 
-fun WakanVideo.toSongItem(): SongItem =
-    SongItem(
+/** Builds the player's item for this video and files it as a Wakan video (see [WakanVideoHistory]). */
+fun WakanVideo.toSongItem(): SongItem {
+    WakanVideoHistory.register(this)
+    return SongItem(
         id = id,
         title = title,
         thumbnail = thumbnail ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg",
@@ -24,6 +26,7 @@ fun WakanVideo.toSongItem(): SongItem =
         duration = durationSeconds,
         musicVideoType = if (isLive) MUSIC_VIDEO_TYPE_LIVE else MUSIC_VIDEO_TYPE_UGC,
     )
+}
 
 /**
  * Plays [videos] from [startIndex] in Metrolist's player, in video mode.
