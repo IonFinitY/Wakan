@@ -34,6 +34,9 @@ object WakanVideoRepository {
 
     val isSignedIn: Boolean get() = innerTube.hasSapCookieAuth()
 
+    /** Debug builds install this to keep the last raw response of each request kind for diagnosis. */
+    var debugResponseSink: ((kind: String, body: String) -> Unit)? = null
+
     suspend fun home(continuation: String? = null): WakanVideoPage = browseFeed(HOME_BROWSE_ID, continuation = continuation)
 
     suspend fun subscriptions(continuation: String? = null): WakanVideoPage = browseFeed(SUBSCRIPTIONS_BROWSE_ID, continuation = continuation)
@@ -48,24 +51,24 @@ object WakanVideoRepository {
             } else {
                 innerTube.search(client, query = query, setLogin = true)
             }
-        return WakanVideoParser.parseFeed(response.json())
+        return WakanVideoParser.parseFeed(response.json("search"))
     }
 
     suspend fun channel(channelId: String): WakanChannelPage {
         val response = innerTube.browse(client, browseId = channelId, params = CHANNEL_VIDEOS_PARAMS, setLogin = true)
-        return WakanVideoParser.parseChannel(channelId, response.json())
+        return WakanVideoParser.parseChannel(channelId, response.json("channel"))
     }
 
     suspend fun channelContinuation(continuation: String): WakanVideoPage = browseFeed(null, continuation = continuation)
 
     suspend fun details(videoId: String): WakanVideoDetails {
         val response = innerTube.next(client, videoId = videoId)
-        return WakanVideoParser.parseWatchNext(videoId, response.json())
+        return WakanVideoParser.parseWatchNext(videoId, response.json("next"))
     }
 
     suspend fun relatedContinuation(continuation: String): WakanVideoPage {
         val response = innerTube.next(client, continuation = continuation)
-        return WakanVideoParser.parseFeed(response.json())
+        return WakanVideoParser.parseFeed(response.json("next-continuation"))
     }
 
     // Votes and subscriptions go through Metrolist's existing account calls: a like on
@@ -97,14 +100,15 @@ object WakanVideoRepository {
             } else {
                 innerTube.browse(client, browseId = browseId, setLogin = true)
             }
-        return WakanVideoParser.parseFeed(response.json())
+        return WakanVideoParser.parseFeed(response.json("browse-" + (browseId ?: "continuation")))
     }
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    private suspend fun HttpResponse.json(): JsonObject {
-        check(status.isSuccess()) { "YouTube request failed with HTTP ${status.value}" }
+    private suspend fun HttpResponse.json(kind: String): JsonObject {
         val body = bodyAsText()
+        debugResponseSink?.invoke(kind, "HTTP ${status.value}\n$body")
+        check(status.isSuccess()) { "YouTube request failed with HTTP ${status.value}" }
         return withContext(Dispatchers.Default) { json.parseToJsonElement(body).jsonObject }
     }
 }
