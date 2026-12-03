@@ -13,9 +13,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -47,6 +54,7 @@ import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.wakan_empty
 import com.metrolist.shared.generated.resources.wakan_load_error
 import com.metrolist.shared.generated.resources.wakan_search_videos_hint
+import com.metrolist.shared.generated.resources.wakan_shorts
 import com.metrolist.shared.generated.resources.wakan_sign_in
 import com.metrolist.shared.generated.resources.wakan_sign_in_required
 import com.metrolist.shared.generated.resources.wakan_tab_home
@@ -83,9 +91,14 @@ class WakanFeedLoader(
 
     val canLoadMore: Boolean get() = continuation != null && !isLoading && !hasError
 
+    /** Loads on first display, and again when the last load came back empty (e.g. just before sign-in). */
     fun loadIfNeeded() {
-        if (!hasLoaded && !isLoading) refresh()
+        if (isLoading) return
+        if (!hasLoaded || (videos.isEmpty() && shorts.isEmpty())) refresh()
     }
+
+    var pagesLoaded by mutableIntStateOf(0)
+        private set
 
     fun refresh() {
         job?.cancel()
@@ -125,6 +138,7 @@ class WakanFeedLoader(
                     }
                     // A page that adds nothing would loop forever on an endless continuation.
                     continuation = page.continuation.takeIf { page.videos.isNotEmpty() || page.shorts.isNotEmpty() }
+                    pagesLoaded = if (reset) 1 else pagesLoaded + 1
                     hasLoaded = true
                 } catch (e: CancellationException) {
                     throw e
@@ -168,6 +182,7 @@ fun VideosScreen(
     val tabs =
         listOf(
             stringResource(Res.string.wakan_tab_home),
+            stringResource(Res.string.wakan_shorts),
             stringResource(Res.string.wakan_tab_subscriptions),
             stringResource(Res.string.wakan_tab_search),
         )
@@ -196,12 +211,18 @@ fun VideosScreen(
             }
         }
         when (viewModel.selectedTab) {
-            0, 1 -> {
+            0, 1, 2 -> {
                 if (!signedIn) {
                     WakanMessage(
                         text = stringResource(Res.string.wakan_sign_in_required),
                         actionLabel = stringResource(Res.string.wakan_sign_in),
                         onAction = onSignIn,
+                    )
+                } else if (viewModel.selectedTab == 1) {
+                    WakanShortsTab(
+                        home = viewModel.home,
+                        subscriptions = viewModel.subscriptions,
+                        onShortClick = ::openShort,
                     )
                 } else {
                     val loader = if (viewModel.selectedTab == 0) viewModel.home else viewModel.subscriptions
@@ -271,6 +292,11 @@ fun WakanFeedList(
     LaunchedEffect(nearEnd, loader.canLoadMore) {
         if (nearEnd) loader.loadMore()
     }
+    PullToRefreshBox(
+        isRefreshing = loader.isLoading && loader.hasLoaded && loader.pagesLoaded <= 1,
+        onRefresh = loader::refresh,
+        modifier = Modifier.fillMaxSize(),
+    ) {
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(bottom = bottomInset + 16.dp),
@@ -301,4 +327,69 @@ fun WakanFeedList(
             }
         }
     }
+    }
 }
+
+/** Shorts from the subscriptions feed and from as many home pages as needed, in a 2-column grid. */
+@Composable
+private fun WakanShortsTab(
+    home: WakanFeedLoader,
+    subscriptions: WakanFeedLoader,
+    onShortClick: (WakanVideo, List<WakanVideo>) -> Unit,
+) {
+    val shorts = remember(home.shorts, subscriptions.shorts) { (subscriptions.shorts + home.shorts).distinctBy { it.id } }
+    val bottomInset = LocalMiniPlayerBottomInset.current
+    val gridState = rememberLazyGridState()
+    LaunchedEffect(Unit) {
+        home.loadIfNeeded()
+        subscriptions.loadIfNeeded()
+    }
+    // The first home page often has no Shorts shelf; keep paging a little until some show up.
+    LaunchedEffect(shorts.size, home.isLoading, home.canLoadMore) {
+        if (shorts.size < MIN_SHORTS && home.hasLoaded && home.pagesLoaded < MAX_HOME_PAGES_FOR_SHORTS) home.loadMore()
+    }
+    val nearEnd by remember {
+        derivedStateOf {
+            val info = gridState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            info.totalItemsCount > 0 && last >= info.totalItemsCount - 4
+        }
+    }
+    LaunchedEffect(nearEnd, home.canLoadMore) { if (nearEnd) home.loadMore() }
+
+    PullToRefreshBox(
+        isRefreshing = home.isLoading && home.pagesLoaded <= 1 && home.hasLoaded,
+        onRefresh = {
+            home.refresh()
+            subscriptions.refresh()
+        },
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            state = gridState,
+            contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = bottomInset + 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            gridItems(shorts, key = { it.id }) { short ->
+                WakanShortTile(short, onClick = { onShortClick(short, shorts) })
+            }
+            if (home.isLoading || subscriptions.isLoading) {
+                item(span = { GridItemSpan(2) }) { WakanLoading() }
+            } else if (shorts.isEmpty() && home.hasLoaded) {
+                item(span = { GridItemSpan(2) }) {
+                    if (home.hasError) {
+                        WakanRetry(stringResource(Res.string.wakan_load_error), onRetry = home::retry)
+                    } else {
+                        WakanMessage(stringResource(Res.string.wakan_empty))
+                    }
+                }
+            }
+        }
+    }
+}
+
+private const val MIN_SHORTS = 24
+private const val MAX_HOME_PAGES_FOR_SHORTS = 6
