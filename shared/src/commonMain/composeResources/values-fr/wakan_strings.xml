@@ -49,7 +49,7 @@
     </plurals>
     <string name="wakan_video_wrapped_empty">Regarde des vidéos dans Wakan : ton année apparaîtra ici.</string>
     <string name="wakan_video_wrapped_note">Compté à partir des vidéos regardées dans Wakan sur ce téléphone.</string>
-    <string name="wakan_smart_shuffle_on">Aléatoire intelligent : des titres recommandés vont se glisser dans ta file. Touche encore le bouton aléatoire pour l\u0027arrêter.</string>
+    <string name="wakan_smart_shuffle_on">Aléatoire intelligent : des suggestions vont rejoindre ta file.</string>
     <string name="wakan_daylist_morning">Ta playlist du matin</string>
     <string name="wakan_daylist_afternoon">Ta playlist de l\u0027après-midi</string>
     <string name="wakan_daylist_evening">Ta playlist du soir</string>
