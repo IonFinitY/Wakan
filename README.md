@@ -4,15 +4,11 @@
 
 Wakan est un fork de **[Metrolist](https://github.com/MetrolistGroup/Metrolist)**, le client YouTube Music open source de MetrolistGroup. Tout le travail de base (lecteur, client InnerTube via [InnerTubeX](https://github.com/MetrolistGroup/innertubex), bibliothèque, paroles, etc.) vient de Metrolist et de ses contributeurs : merci à eux. Wakan y ajoute les vidéos YouTube classiques (accueil, abonnements, recherche, lecture). Le code propre à Wakan est rangé dans des dossiers `wakan/`.
 
-Comme Metrolist, Wakan est distribué sous licence **GPL-3.0** (voir [LICENSE](LICENSE)). Ce projet n'est affilié ni à Metrolist, ni à Google ou YouTube.
+Wakan © 2026 NickDem pour ses ajouts ; le code de Metrolist reste © ses auteurs. Comme Metrolist, Wakan est distribué sous licence **GPL-3.0** (voir [LICENSE](LICENSE)). Ce projet n'est affilié ni à Metrolist, ni à Google ou YouTube.
 
-## Mettre à jour depuis Metrolist
+## Mises à jour
 
-```bash
-git fetch upstream
-git merge upstream/main          # en cas de conflit dans les strings.xml : garder la version de Metrolist
-python3 scripts/wakan_rebrand.py # remet « Wakan » à la place de « Metrolist » dans les textes affichés
-```
+Chaque nuit, et à chaque envoi sur la branche `wakan`, GitHub ([wakan-update.yml](.github/workflows/wakan-update.yml)) intègre les nouveautés de Metrolist, remet le nom Wakan (`scripts/wakan_rebrand.py`), fabrique l'appli et la publie dans les [versions](https://github.com/IonFinitY/Wakan/releases) ; l'appli propose ensuite la mise à jour. Pour fabriquer l'appli à la main : `scripts/wakan_build.sh`.
 
 Le README original de Metrolist suit ci-dessous.
 
