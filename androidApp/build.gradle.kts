@@ -321,7 +321,8 @@ android {
         // IzzyOnDroid ships updates itself and must not carry Sentry or Lyprio credentials.
         create("izzy") {
             initWith(getByName("release"))
-            buildConfigField("Boolean", "UPDATER_ENABLED", "false")
+            // Wakan: this is the build the phone runs, updated from IonFinitY/Wakan releases.
+            buildConfigField("Boolean", "UPDATER_ENABLED", "true")
             matchingFallbacks += "release"
             // Wakan: the optimized build for the phone, signed with the shared debug key when no release key is set.
             if (!hasReleaseSigning) signingConfig = signingConfigs.getByName("debug")
@@ -413,8 +414,13 @@ val generateAndroidStrings =
         outputDirectory.set(layout.buildDirectory.dir("generated/androidStrings/res"))
     }
 
+// Wakan: scripts/wakan_build.sh passes a version code that grows with every commit, so each
+// automatic build installs over the previous one.
+val wakanVersionCode = providers.gradleProperty("wakanVersionCode").orNull?.toInt()
+
 androidComponents {
     onVariants { variant ->
+        wakanVersionCode?.let { code -> variant.outputs.forEach { it.versionCode.set(code) } }
         variant.sources.res?.addGeneratedSourceDirectory(generateAndroidStrings, GenerateAndroidStringsTask::outputDirectory)
         variant.instrumentation.transformClassesWith(NavDisplayZIndexFallback::class.java, InstrumentationScope.ALL) {}
         variant.instrumentation.setAsmFramesComputationMode(FramesComputationMode.COMPUTE_FRAMES_FOR_INSTRUMENTED_METHODS)
