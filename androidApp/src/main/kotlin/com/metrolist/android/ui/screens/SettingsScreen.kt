@@ -178,8 +178,9 @@ fun SettingsScreen(
         remember(contentLanguageChoices, deviceLanguageLabel) {
             listOf(SettingsChoice("device", deviceLanguageLabel)) + contentLanguageChoices.drop(1)
         }
+    // Wakan: the alternate icons are Metrolist artwork, so only Wakan's own icon is offered.
     val appIconChoices =
-        AppIcon.entries.map { icon ->
+        AppIcon.entries.filter { it == AppIcon.ORIGINAL }.map { icon ->
             SettingsChoice(
                 id = icon.name,
                 label = stringResource(icon.labelRes),
