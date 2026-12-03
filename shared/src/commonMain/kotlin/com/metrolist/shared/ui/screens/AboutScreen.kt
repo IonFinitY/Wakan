@@ -7,6 +7,7 @@
 
 package com.metrolist.shared.ui.screens
 
+import com.metrolist.shared.wakan.WakanCredit
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -335,6 +336,8 @@ private fun AppHeaderCard(
                 color = colorScheme.onSurface,
                 textAlign = TextAlign.Center,
             )
+
+            WakanCredit()
 
             Spacer(Modifier.height(12.dp))
 

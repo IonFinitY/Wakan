@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Wakan-only strings, kept apart from Metrolist's Weblate catalogs to avoid merge conflicts. -->
+<resources>
+    <string name="wakan_based_on_metrolist">Based on Metrolist (GPL-3.0), thank you to its authors</string>
+</resources>
