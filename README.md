@@ -1,3 +1,15 @@
+# Wakan
+
+**Wakan** est une application Android personnelle qui réunit musique et vidéos YouTube dans une seule appli, connectée au compte Google de l'utilisateur.
+
+Wakan est un fork de **[Metrolist](https://github.com/MetrolistGroup/Metrolist)**, le client YouTube Music open source de MetrolistGroup. Tout le travail de base (lecteur, client InnerTube via [InnerTubeX](https://github.com/MetrolistGroup/innertubex), bibliothèque, paroles, etc.) vient de Metrolist et de ses contributeurs : merci à eux. Wakan y ajoute les vidéos YouTube classiques (accueil, abonnements, recherche, lecture). Le code propre à Wakan est rangé dans des dossiers `wakan/`.
+
+Comme Metrolist, Wakan est distribué sous licence **GPL-3.0** (voir [LICENSE](LICENSE)). Ce projet n'est affilié ni à Metrolist, ni à Google ou YouTube.
+
+Le README original de Metrolist suit ci-dessous.
+
+---
+
 <div style="display: flex; gap: 1rem;">
   <img src="fastlane/metadata/android/en-US/images/icon.png" alt="Metrolist app icon" width="200" height="200" />
   <div>
