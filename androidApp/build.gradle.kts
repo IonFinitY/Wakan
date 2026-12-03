@@ -323,6 +323,8 @@ android {
             initWith(getByName("release"))
             buildConfigField("Boolean", "UPDATER_ENABLED", "false")
             matchingFallbacks += "release"
+            // Wakan: the optimized build for the phone, signed with the shared debug key when no release key is set.
+            if (!hasReleaseSigning) signingConfig = signingConfigs.getByName("debug")
         }
         debug {
             applicationIdSuffix = ".debug"
