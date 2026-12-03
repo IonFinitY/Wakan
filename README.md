@@ -6,6 +6,14 @@ Wakan est un fork de **[Metrolist](https://github.com/MetrolistGroup/Metrolist)*
 
 Comme Metrolist, Wakan est distribué sous licence **GPL-3.0** (voir [LICENSE](LICENSE)). Ce projet n'est affilié ni à Metrolist, ni à Google ou YouTube.
 
+## Mettre à jour depuis Metrolist
+
+```bash
+git fetch upstream
+git merge upstream/main          # en cas de conflit dans les strings.xml : garder la version de Metrolist
+python3 scripts/wakan_rebrand.py # remet « Wakan » à la place de « Metrolist » dans les textes affichés
+```
+
 Le README original de Metrolist suit ci-dessous.
 
 ---

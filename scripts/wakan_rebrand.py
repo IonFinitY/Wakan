@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Wakan: show "Wakan" instead of "Metrolist" in the app's user-facing text.
+
+Rewrites the word "Metrolist" inside <string> and <item> values of
+shared/src/commonMain/composeResources/values*/strings.xml, in every language.
+Comments, "MetrolistGroup", links and the credit lines are left alone.
+
+Run it again after each merge from upstream (Metrolist): if a merge conflicts in
+these catalogs, take upstream's version, then run this script.
+
+    python3 scripts/wakan_rebrand.py          # apply
+    python3 scripts/wakan_rebrand.py --check  # exit 1 if something is left to rebrand
+"""
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent / "shared/src/commonMain/composeResources"
+# Lines that credit the original project keep its name.
+KEEP_KEYS = {"credits_creator", "credits_license_desc"}
+ELEMENT = re.compile(r'(<(string|item)\b([^>]*)>)(.*?)(</\2>)', re.S)
+NAME = re.compile(r'\bname="([^"]+)"')
+WORD = re.compile(r'\bMetrolist\b(?![./@-]\w)')
+
+
+def rebrand(text: str) -> tuple[str, int]:
+    count = 0
+    current_plural = None
+
+    def element(match: re.Match) -> str:
+        nonlocal count
+        open_tag, tag, attrs, body, close_tag = match.groups()
+        name = NAME.search(attrs)
+        key = name.group(1) if name else current_plural
+        if key in KEEP_KEYS or (key or "").startswith("wakan_"):
+            return match.group(0)
+        new_body, n = WORD.subn("Wakan", body)
+        count += n
+        return open_tag + new_body + close_tag
+
+    return ELEMENT.sub(element, text), count
+
+
+def main() -> int:
+    check = "--check" in sys.argv
+    total = 0
+    for path in sorted(ROOT.glob("values*/strings.xml")):
+        original = path.read_text(encoding="utf-8")
+        updated, count = rebrand(original)
+        if count:
+            total += count
+            if not check:
+                path.write_text(updated, encoding="utf-8")
+    action = "to rebrand" if check else "rebranded"
+    print(f"{total} occurrence(s) {action}")
+    return 1 if check and total else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
