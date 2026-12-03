@@ -50,4 +50,11 @@
     </plurals>
     <string name="wakan_video_wrapped_empty">Watch videos in Wakan and your year will show up here.</string>
     <string name="wakan_video_wrapped_note">Counted from the videos watched in Wakan on this phone.</string>
+    <string name="wakan_smart_shuffle_on">Smart shuffle: recommended songs will slip into your queue. Tap shuffle again to turn it off.</string>
+    <string name="wakan_daylist_morning">Your morning playlist</string>
+    <string name="wakan_daylist_afternoon">Your afternoon playlist</string>
+    <string name="wakan_daylist_evening">Your evening playlist</string>
+    <string name="wakan_daylist_night">Your late-night playlist</string>
+    <string name="wakan_daylist_desc">What you play at this time of day, plus a few discoveries</string>
+    <string name="wakan_daylist_empty">Listen to a few more songs and your playlist of the moment will be ready.</string>
 </resources>

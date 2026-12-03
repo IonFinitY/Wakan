@@ -2,6 +2,7 @@
 
 package com.metrolist.android.ui
 
+import com.metrolist.android.wakan.WakanSmartShuffleEffect
 import com.metrolist.android.wakan.WakanVideoProgressEffect
 import com.metrolist.android.wakan.wakanVideoEntries
 import android.app.SearchManager
@@ -720,6 +721,7 @@ fun MetrolistApp(
 
         val playerConnection = playbackViewModel.playerConnection
         WakanVideoProgressEffect(playerConnection) // Wakan: resume videos where they were left
+        WakanSmartShuffleEffect(playerConnection) // Wakan: smart shuffle suggestions
         val playbackController = remember(playerConnection) { AndroidPlaybackController(playerConnection, coroutineScope) }
         var listenTogetherManager by remember(playerConnection) {
             mutableStateOf(AndroidListenTogetherManager.currentManager)

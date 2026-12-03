@@ -7,6 +7,7 @@
 
 package com.metrolist.android.ui.screens
 
+import com.metrolist.android.wakan.wakanDaylistCard
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -309,6 +310,7 @@ fun HomeScreen(
                         }
                     }
                 }
+                if (!isTv) wakanDaylistCard() // Wakan: playlist of the moment
                 when {
                     uiState.showLoadingPlaceholder -> {
                         item(key = "home_loading") {
