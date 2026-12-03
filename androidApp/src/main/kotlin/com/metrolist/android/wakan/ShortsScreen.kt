@@ -1,0 +1,303 @@
+/**
+ * Wakan — fork of Metrolist (https://github.com/MetrolistGroup/Metrolist)
+ * Licensed under GPL-3.0
+ */
+
+package com.metrolist.android.wakan
+
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.media3.common.Player
+import com.metrolist.android.playback.LocalPlayerConnection
+import com.metrolist.android.ui.LocalImmersiveContent
+import com.metrolist.android.ui.player.MusicVideoSurface
+import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.back
+import com.metrolist.shared.generated.resources.wakan_action_failed
+import com.metrolist.shared.generated.resources.wakan_dislike
+import com.metrolist.shared.generated.resources.wakan_like
+import com.metrolist.shared.generated.resources.wakan_subscribe
+import com.metrolist.shared.generated.resources.wakan_subscribed
+import com.metrolist.shared.ui.components.images.AsyncImage
+import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.wakan.WakanLikeStatus
+import com.metrolist.shared.wakan.WakanVideo
+import com.metrolist.shared.wakan.WakanVideoRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import org.jetbrains.compose.resources.stringResource
+
+class ShortsViewModel(
+    startVideoId: String,
+) : ViewModel() {
+    var shorts by mutableStateOf(
+        WakanShortsSession.shorts
+            .takeIf { list -> list.any { it.id == startVideoId } }
+            ?: listOf(WakanVideo(id = startVideoId, title = "", thumbnail = null, channelName = null, channelId = null, isShort = true)),
+    )
+        private set
+    val startIndex = shorts.indexOfFirst { it.id == startVideoId }.coerceAtLeast(0)
+
+    /** More Shorts come from the home feed, the same source as YouTube's own Shorts shelf. */
+    private val moreShorts = WakanFeedLoader(viewModelScope) { WakanVideoRepository.home(it) }
+
+    fun loadMoreIfNeeded(currentPage: Int) {
+        if (currentPage < shorts.size - 3) return
+        if (!moreShorts.hasLoaded) moreShorts.loadIfNeeded() else moreShorts.loadMore()
+    }
+
+    fun mergeLoaded() {
+        val known = shorts.mapTo(HashSet()) { it.id }
+        val added = moreShorts.shorts.filter { it.id !in known }
+        if (added.isNotEmpty()) shorts = shorts + added
+    }
+
+    val loadedShorts get() = moreShorts.shorts
+}
+
+@Composable
+fun ShortsScreen(
+    startVideoId: String,
+    onNavigateBack: () -> Unit,
+    onOpenChannel: (String) -> Unit,
+    viewModel: ShortsViewModel = viewModel(key = "wakan-shorts-$startVideoId") { ShortsViewModel(startVideoId) },
+    detailsViewModel: VideoWatchViewModel = viewModel(key = "wakan-shorts-details") { VideoWatchViewModel() },
+) {
+    val playerConnection = LocalPlayerConnection.current
+    val context = LocalContext.current
+    val actionFailed = stringResource(Res.string.wakan_action_failed)
+    val isConnected by (playerConnection?.isConnected ?: remember { MutableStateFlow(false) }).collectAsState()
+    val isPlaying by (playerConnection?.isPlaying ?: remember { MutableStateFlow(false) }).collectAsState()
+    val pagerState = rememberPagerState(initialPage = viewModel.startIndex) { viewModel.shorts.size }
+
+    val immersiveContent = LocalImmersiveContent.current
+    DisposableEffect(immersiveContent) {
+        immersiveContent.value = true
+        onDispose { immersiveContent.value = false }
+    }
+
+    // Shorts loop like on YouTube; the user's own repeat mode comes back when leaving.
+    DisposableEffect(playerConnection) {
+        val connection = playerConnection ?: return@DisposableEffect onDispose {}
+        val previousRepeatMode = connection.repeatMode.value
+        connection.setRepeatMode(Player.REPEAT_MODE_ONE)
+        onDispose { connection.setRepeatMode(previousRepeatMode) }
+    }
+
+    LaunchedEffect(viewModel.loadedShorts) { viewModel.mergeLoaded() }
+
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }
+            .distinctUntilChanged()
+            .collect { page ->
+                val short = viewModel.shorts.getOrNull(page) ?: return@collect
+                if (playerConnection?.currentSong?.value?.id != short.id) playerConnection?.playVideos(listOf(short))
+                detailsViewModel.load(short.id)
+                viewModel.loadMoreIfNeeded(page)
+            }
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+            val short = viewModel.shorts[page]
+            val details = detailsViewModel.details[short.id]
+            val isCurrent = page == pagerState.settledPage
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { if (isCurrent) playerConnection?.togglePlayPause() },
+            ) {
+                AsyncImage(
+                    url = short.thumbnail ?: "https://i.ytimg.com/vi/${short.id}/oar2.jpg",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (isCurrent) {
+                    MusicVideoSurface(
+                        player = if (isConnected) playerConnection?.videoPlayer else null,
+                        artworkUrl = short.thumbnail,
+                        modifier = Modifier.fillMaxSize(),
+                        cornerRadius = 0.dp,
+                        fillContainer = true,
+                        cropVideoToFill = true,
+                        showControls = false,
+                    )
+                }
+                if (isCurrent && !isPlaying) {
+                    Icon(
+                        MetrolistIcons.Filled.Pause,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.8f),
+                        modifier = Modifier.align(Alignment.Center).size(72.dp),
+                    )
+                }
+
+                // Bottom gradient with title and channel, actions on the right, as on YouTube.
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    modifier =
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f))))
+                            .windowInsetsPadding(WindowInsets.safeDrawing)
+                            .padding(12.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        val channelName = details?.channelName ?: short.channelName
+                        val channelId = details?.channelId ?: short.channelId
+                        if (channelName != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.clickable(enabled = channelId != null) { channelId?.let(onOpenChannel) },
+                            ) {
+                                AsyncImage(url = details?.channelAvatar, shape = CircleShape, modifier = Modifier.size(32.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(channelName, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
+                                val subscribed = details?.subscribed
+                                if (subscribed != null) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = stringResource(if (subscribed) Res.string.wakan_subscribed else Res.string.wakan_subscribe),
+                                        color = if (subscribed) Color.White.copy(alpha = 0.8f) else Color.Black,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        modifier =
+                                            Modifier
+                                                .background(
+                                                    if (subscribed) Color.White.copy(alpha = 0.2f) else Color.White,
+                                                    CircleShape,
+                                                ).clickable {
+                                                    detailsViewModel.setSubscribed(short.id, !subscribed) {
+                                                        Toast.makeText(context, actionFailed, Toast.LENGTH_SHORT).show()
+                                                    }
+                                                }.padding(horizontal = 12.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        Text(
+                            text = details?.title ?: short.title,
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    val likeStatus = details?.likeStatus
+                    if (likeStatus != null) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.padding(start = 8.dp),
+                        ) {
+                            val liked = likeStatus == WakanLikeStatus.LIKE
+                            val disliked = likeStatus == WakanLikeStatus.DISLIKE
+                            ShortAction(
+                                selected = liked,
+                                label = details.likeCountText ?: stringResource(Res.string.wakan_like),
+                                description = stringResource(Res.string.wakan_like),
+                                upsideDown = true,
+                            ) {
+                                detailsViewModel.setLikeStatus(short.id, if (liked) WakanLikeStatus.INDIFFERENT else WakanLikeStatus.LIKE) {
+                                    Toast.makeText(context, actionFailed, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            ShortAction(
+                                selected = disliked,
+                                label = stringResource(Res.string.wakan_dislike),
+                                description = stringResource(Res.string.wakan_dislike),
+                                upsideDown = false,
+                            ) {
+                                detailsViewModel.setLikeStatus(short.id, if (disliked) WakanLikeStatus.INDIFFERENT else WakanLikeStatus.DISLIKE) {
+                                    Toast.makeText(context, actionFailed, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        IconButton(
+            onClick = onNavigateBack,
+            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(4.dp),
+        ) {
+            Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.back), tint = Color.White)
+        }
+    }
+}
+
+@Composable
+private fun ShortAction(
+    selected: Boolean,
+    label: String,
+    description: String,
+    upsideDown: Boolean,
+    onClick: () -> Unit,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(onClick = onClick)) {
+        Box(
+            Modifier
+                .size(48.dp)
+                .background(Color.White.copy(alpha = 0.15f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            // Metrolist ships only a thumb-down glyph; turned upside down it is the thumb up.
+            Icon(
+                if (selected) MetrolistIcons.Filled.ThumbDown else MetrolistIcons.Outlined.ThumbDown,
+                contentDescription = description,
+                tint = Color.White,
+                modifier = if (upsideDown) Modifier.rotate(180f) else Modifier,
+            )
+        }
+        Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+    }
+}

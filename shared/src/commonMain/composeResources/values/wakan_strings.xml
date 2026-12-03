@@ -2,4 +2,27 @@
 <!-- Wakan-only strings, kept apart from Metrolist's Weblate catalogs to avoid merge conflicts. -->
 <resources>
     <string name="wakan_based_on_metrolist">Based on Metrolist (GPL-3.0), thank you to its authors</string>
+    <string name="wakan_videos">Videos</string>
+    <string name="wakan_tab_home">Home</string>
+    <string name="wakan_tab_subscriptions">Subscriptions</string>
+    <string name="wakan_tab_search">Search</string>
+    <string name="wakan_shorts">Shorts</string>
+    <string name="wakan_search_videos_hint">Search YouTube</string>
+    <string name="wakan_sign_in_required">Sign in with your Google account to see your YouTube recommendations and subscriptions.</string>
+    <string name="wakan_sign_in">Sign in</string>
+    <string name="wakan_load_error">Couldn't load the videos.</string>
+    <string name="wakan_retry">Retry</string>
+    <string name="wakan_empty">Nothing to show here yet.</string>
+    <string name="wakan_subscribe">Subscribe</string>
+    <string name="wakan_subscribed">Subscribed</string>
+    <string name="wakan_like">Like</string>
+    <string name="wakan_dislike">Dislike</string>
+    <string name="wakan_up_next">Up next</string>
+    <string name="wakan_live">LIVE</string>
+    <string name="wakan_fullscreen">Full screen</string>
+    <string name="wakan_exit_fullscreen">Exit full screen</string>
+    <string name="wakan_action_failed">YouTube refused the action. Check that you are signed in.</string>
+    <string name="wakan_show_more">Show more</string>
+    <string name="wakan_show_less">Show less</string>
+    <string name="wakan_channel_videos">Videos</string>
 </resources>

@@ -1,4 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="wakan_based_on_metrolist">Basé sur Metrolist (GPL-3.0), merci à ses auteurs</string>
+    <string name="wakan_videos">Vidéos</string>
+    <string name="wakan_tab_home">Accueil</string>
+    <string name="wakan_tab_subscriptions">Abonnements</string>
+    <string name="wakan_tab_search">Recherche</string>
+    <string name="wakan_shorts">Shorts</string>
+    <string name="wakan_search_videos_hint">Rechercher sur YouTube</string>
+    <string name="wakan_sign_in_required">Connectez-vous avec votre compte Google pour voir vos recommandations et vos abonnements YouTube.</string>
+    <string name="wakan_sign_in">Se connecter</string>
+    <string name="wakan_load_error">Impossible de charger les vidéos.</string>
+    <string name="wakan_retry">Réessayer</string>
+    <string name="wakan_empty">Rien à afficher pour l'instant.</string>
+    <string name="wakan_subscribe">S'abonner</string>
+    <string name="wakan_subscribed">Abonné</string>
+    <string name="wakan_like">J'aime</string>
+    <string name="wakan_dislike">Je n'aime pas</string>
+    <string name="wakan_up_next">À suivre</string>
+    <string name="wakan_live">EN DIRECT</string>
+    <string name="wakan_fullscreen">Plein écran</string>
+    <string name="wakan_exit_fullscreen">Quitter le plein écran</string>
+    <string name="wakan_action_failed">YouTube a refusé l'action. Vérifiez que vous êtes connecté.</string>
+    <string name="wakan_show_more">Afficher plus</string>
+    <string name="wakan_show_less">Afficher moins</string>
+    <string name="wakan_channel_videos">Vidéos</string>
 </resources>

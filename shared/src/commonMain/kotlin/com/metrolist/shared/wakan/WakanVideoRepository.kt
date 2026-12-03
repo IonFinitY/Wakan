@@ -1,0 +1,110 @@
+/**
+ * Wakan — fork of Metrolist (https://github.com/MetrolistGroup/Metrolist)
+ * Licensed under GPL-3.0
+ */
+
+package com.metrolist.shared.wakan
+
+import com.metrolist.innertubex.models.YouTubeClient
+import com.metrolist.shared.state.GlobalInnerTube
+import com.metrolist.shared.state.GlobalYouTubeRepository
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.isSuccess
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+
+/**
+ * Regular YouTube (www.youtube.com) requests for Wakan's video tab.
+ *
+ * Uses the same InnerTube session as Metrolist, so the Google account cookies signed in for
+ * YouTube Music also authenticate these requests: the home feed is the account's recommendations,
+ * likes and subscriptions land on the real account.
+ */
+object WakanVideoRepository {
+    private const val HOME_BROWSE_ID = "FEwhat_to_watch"
+    private const val SUBSCRIPTIONS_BROWSE_ID = "FEsubscriptions"
+    private const val CHANNEL_VIDEOS_PARAMS = "EgZ2aWRlb3PyBgQKAjoA"
+
+    private val client = YouTubeClient.WEB
+    private val innerTube get() = GlobalInnerTube.instance
+
+    val isSignedIn: Boolean get() = innerTube.hasSapCookieAuth()
+
+    suspend fun home(continuation: String? = null): WakanVideoPage = browseFeed(HOME_BROWSE_ID, continuation = continuation)
+
+    suspend fun subscriptions(continuation: String? = null): WakanVideoPage = browseFeed(SUBSCRIPTIONS_BROWSE_ID, continuation = continuation)
+
+    suspend fun search(
+        query: String,
+        continuation: String? = null,
+    ): WakanVideoPage {
+        val response =
+            if (continuation != null) {
+                innerTube.search(client, continuation = continuation, setLogin = true)
+            } else {
+                innerTube.search(client, query = query, setLogin = true)
+            }
+        return WakanVideoParser.parseFeed(response.json())
+    }
+
+    suspend fun channel(channelId: String): WakanChannelPage {
+        val response = innerTube.browse(client, browseId = channelId, params = CHANNEL_VIDEOS_PARAMS, setLogin = true)
+        return WakanVideoParser.parseChannel(channelId, response.json())
+    }
+
+    suspend fun channelContinuation(continuation: String): WakanVideoPage = browseFeed(null, continuation = continuation)
+
+    suspend fun details(videoId: String): WakanVideoDetails {
+        val response = innerTube.next(client, videoId = videoId)
+        return WakanVideoParser.parseWatchNext(videoId, response.json())
+    }
+
+    suspend fun relatedContinuation(continuation: String): WakanVideoPage {
+        val response = innerTube.next(client, continuation = continuation)
+        return WakanVideoParser.parseFeed(response.json())
+    }
+
+    // Votes and subscriptions go through Metrolist's existing account calls: a like on
+    // music.youtube.com and on www.youtube.com is the same like on the same account.
+    suspend fun setLikeStatus(
+        videoId: String,
+        status: WakanLikeStatus,
+    ): Boolean {
+        val repository = GlobalYouTubeRepository.instance
+        return when (status) {
+            WakanLikeStatus.LIKE -> repository.likeVideo(videoId)
+            WakanLikeStatus.DISLIKE -> repository.dislikeVideo(videoId)
+            WakanLikeStatus.INDIFFERENT -> repository.unlikeVideo(videoId)
+        }
+    }
+
+    suspend fun setSubscribed(
+        channelId: String,
+        subscribed: Boolean,
+    ): Boolean = GlobalYouTubeRepository.instance.subscribeChannel(channelId, subscribed)
+
+    private suspend fun browseFeed(
+        browseId: String?,
+        continuation: String?,
+    ): WakanVideoPage {
+        val response =
+            if (continuation != null) {
+                innerTube.browse(client, continuation = continuation, setLogin = true)
+            } else {
+                innerTube.browse(client, browseId = browseId, setLogin = true)
+            }
+        return WakanVideoParser.parseFeed(response.json())
+    }
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private suspend fun HttpResponse.json(): JsonObject {
+        check(status.isSuccess()) { "YouTube request failed with HTTP ${status.value}" }
+        val body = bodyAsText()
+        return withContext(Dispatchers.Default) { json.parseToJsonElement(body).jsonObject }
+    }
+}

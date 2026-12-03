@@ -2,6 +2,7 @@
 
 package com.metrolist.android.ui
 
+import com.metrolist.android.wakan.wakanVideoEntries
 import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
@@ -489,7 +490,7 @@ fun MetrolistApp(
             onRejectPairing = AndroidDeviceConnect.manager::rejectPairing,
         )
         val initialStartRoute = remember { resolveAndPersistStartupScreen() }
-        val topLevelRoutes = remember { setOf(Screen.Home, Screen.Search, Screen.Library, Screen.EasterEgg) }
+        val topLevelRoutes = remember { setOf(Screen.Home, Screen.Videos, Screen.Search, Screen.Library, Screen.EasterEgg) }
         val navigationState =
             key(navigationSaveKey) {
                 rememberNavigationState(
@@ -2551,7 +2552,7 @@ fun resolveAndPersistStartupScreen(): Screen {
 
 fun NavKey.isVisibleNavigationScreen(): Boolean =
     when (this) {
-        Screen.Home, Screen.Search, Screen.Library, Screen.EasterEgg -> true
+        Screen.Home, Screen.Videos, Screen.Search, Screen.Library, Screen.EasterEgg -> true
         else -> false
     }
 
@@ -2596,6 +2597,8 @@ fun getEntryProvider(
                 scrollToTopEvents = homeScrollToTopEvents,
             )
         }
+
+        wakanVideoEntries(navigator, navTabMetadata)
 
         entry<Screen.EasterEgg>(metadata = navTabMetadata) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

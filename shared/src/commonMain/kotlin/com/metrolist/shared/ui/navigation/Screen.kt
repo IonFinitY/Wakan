@@ -30,6 +30,25 @@ sealed class Screen : NavKey {
     @Serializable
     data object EasterEgg : Screen()
 
+    // Wakan: regular YouTube videos.
+    @Serializable
+    data object Videos : Screen()
+
+    @Serializable
+    data class VideoWatch(
+        val videoId: String,
+    ) : Screen()
+
+    @Serializable
+    data class VideoChannel(
+        val channelId: String,
+    ) : Screen()
+
+    @Serializable
+    data class VideoShorts(
+        val startVideoId: String,
+    ) : Screen()
+
     @Serializable
     data object Settings : Screen()
 
