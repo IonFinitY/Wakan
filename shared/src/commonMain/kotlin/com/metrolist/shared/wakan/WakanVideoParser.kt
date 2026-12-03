@@ -1,5 +1,6 @@
 /**
  * Wakan — fork of Metrolist (https://github.com/MetrolistGroup/Metrolist)
+ * Copyright (C) 2026 NickDem
  * Licensed under GPL-3.0
  */
 

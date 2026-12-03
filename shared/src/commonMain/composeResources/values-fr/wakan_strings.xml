@@ -56,4 +56,5 @@
     <string name="wakan_daylist_night">Ta playlist de la nuit</string>
     <string name="wakan_daylist_desc">Ce que tu écoutes à ce moment de la journée, et quelques découvertes</string>
     <string name="wakan_daylist_empty">Écoute encore quelques titres et ta playlist du moment sera prête.</string>
+    <string name="wakan_copyright">Wakan © 2026 NickDem</string>
 </resources>
