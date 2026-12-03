@@ -71,7 +71,7 @@ jobs:
           read -r name code < <(scripts/wakan_build.sh --print)
           echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "code=$code" >> "$GITHUB_OUTPUT"
-          if gh release view "v$name" >/dev/null 2>&1; then
+          if gh release view -R "$GITHUB_REPOSITORY" "v$name" >/dev/null 2>&1; then
             echo "build=false" >> "$GITHUB_OUTPUT"
           else
             echo "build=true" >> "$GITHUB_OUTPUT"
@@ -126,6 +126,6 @@ jobs:
           # The updater looks for this file name.
           cp androidApp/build/outputs/apk/izzy/androidApp-izzy.apk "metrolist-android-$NAME.apk"
           notes=$(git log -1 --format='%h %s')
-          gh release create "v$NAME" "metrolist-android-$NAME.apk" \
+          gh release create -R "$GITHUB_REPOSITORY" "v$NAME" "metrolist-android-$NAME.apk" \
             --target "$(git rev-parse HEAD)" --title "Wakan $NAME" \
             --notes "Wakan $NAME — dernier changement : $notes"
