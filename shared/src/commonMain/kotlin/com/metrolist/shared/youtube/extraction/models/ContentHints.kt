@@ -59,7 +59,6 @@ fun automaticVideoMaxHeight(
     bandwidthBps: Long = PlaybackBandwidthMeter.estimatedBandwidthBps,
     deviceMaxHeight: Int = getDeviceDisplayMaxVideoHeight(),
 ): Int {
-    val isCellular = networkState.scope.contains("cell", ignoreCase = true) || !networkState.connected
     val bandwidthCap =
         when {
             bandwidthBps >= 15_000_000L -> 2160
@@ -68,6 +67,7 @@ fun automaticVideoMaxHeight(
             bandwidthBps >= 2_000_000L -> 720
             else -> 480
         }
-    val effectiveCap = if (isCellular) minOf(720, bandwidthCap) else bandwidthCap
+    // Wakan: no 720p ceiling on mobile data; the measured bandwidth alone decides.
+    val effectiveCap = if (!networkState.connected) minOf(720, bandwidthCap) else bandwidthCap
     return minOf(effectiveCap, deviceMaxHeight)
 }

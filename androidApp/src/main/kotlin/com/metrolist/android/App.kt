@@ -205,6 +205,7 @@ class App :
                     },
                     start = {
                         initializeApp(appStart)
+                        com.metrolist.android.wakan.WakanDefaults.applyOnce(this@App)
                         infrastructureReady = true
                         withContext(Dispatchers.IO) {
                             Snapshot.withMutableSnapshot { SongLikeState.initialize() }
