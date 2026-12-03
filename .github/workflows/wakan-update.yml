@@ -1,0 +1,130 @@
+# Wakan: keeps the fork in step with Metrolist and publishes the app the phone installs.
+#
+# Every night (and on every push to `wakan`):
+#   1. merges Metrolist's latest `main`; a conflict in translated strings keeps Metrolist's text,
+#      any other conflict stops here (GitHub then emails a failure and nothing is published);
+#   2. puts "Wakan" back in the displayed texts (scripts/wakan_rebrand.py);
+#   3. builds the optimized app, signed with the shared debug key (secret WAKAN_DEBUG_KEYSTORE);
+#   4. publishes it as a GitHub release, which Wakan's built-in updater offers on the phone.
+name: Wakan update
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  push:
+    branches: [wakan]
+    paths-ignore:
+      - '**/*.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wakan-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out wakan
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: wakan
+          fetch-depth: 0
+
+      - name: Merge Metrolist
+        id: merge
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "Wakan update"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/MetrolistGroup/Metrolist.git
+          git fetch --no-tags upstream main
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "Already up to date with Metrolist."
+          else
+            if ! git merge --no-edit upstream/main; then
+              # Translations: keep Metrolist's text, the rebrand step below restores the name.
+              git diff --name-only --diff-filter=U | while read -r f; do
+                case "$f" in
+                  shared/src/commonMain/composeResources/values*/strings.xml) git checkout --theirs -- "$f"; git add "$f" ;;
+                esac
+              done
+              remaining=$(git diff --name-only --diff-filter=U)
+              if [[ -n "$remaining" ]]; then
+                git merge --abort
+                echo "::error::Metrolist's update conflicts with Wakan's changes in: $remaining"
+                exit 1
+              fi
+              git commit --no-edit
+            fi
+            python3 scripts/wakan_rebrand.py
+            git add -A shared/src/commonMain/composeResources
+            git diff --cached --quiet || git commit -m "Restore the Wakan name after merging Metrolist"
+            git push origin HEAD:wakan
+          fi
+          read -r name code < <(scripts/wakan_build.sh --print)
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if gh release view "v$name" >/dev/null 2>&1; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Set up JDK 25
+        if: steps.merge.outputs.build == 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Gradle
+        if: steps.merge.outputs.build == 'true'
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+
+      - name: Set up Android SDK
+        if: steps.merge.outputs.build == 'true'
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          packages: platform-tools
+
+      - name: Install the signing key
+        if: steps.merge.outputs.build == 'true'
+        shell: bash
+        env:
+          WAKAN_DEBUG_KEYSTORE: ${{ secrets.WAKAN_DEBUG_KEYSTORE }}
+        run: |
+          set -euo pipefail
+          test -n "$WAKAN_DEBUG_KEYSTORE" || { echo "::error::Secret WAKAN_DEBUG_KEYSTORE is missing"; exit 1; }
+          mkdir -p ~/.android
+          echo "$WAKAN_DEBUG_KEYSTORE" | base64 -d > ~/.android/debug.keystore
+
+      - name: Build Wakan
+        if: steps.merge.outputs.build == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          scripts/wakan_build.sh --no-daemon --no-configuration-cache -x :androidApp:lintVitalIzzy \
+            "-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8"
+
+      - name: Publish the release
+        if: steps.merge.outputs.build == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.merge.outputs.name }}
+        run: |
+          set -euo pipefail
+          # The updater looks for this file name.
+          cp androidApp/build/outputs/apk/izzy/androidApp-izzy.apk "metrolist-android-$NAME.apk"
+          notes=$(git log -1 --format='%h %s')
+          gh release create "v$NAME" "metrolist-android-$NAME.apk" \
+            --target "$(git rev-parse HEAD)" --title "Wakan $NAME" \
+            --notes "Wakan $NAME — dernier changement : $notes"
