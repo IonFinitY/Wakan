@@ -50,6 +50,9 @@ sealed class Screen : NavKey {
     ) : Screen()
 
     @Serializable
+    data object VideoWrapped : Screen()
+
+    @Serializable
     data object Settings : Screen()
 
     @Serializable

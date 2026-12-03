@@ -7,6 +7,7 @@ package com.metrolist.android.wakan
 
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.ui.detailViewModelMetadata
 import com.metrolist.shared.ui.navigation.Navigator
 import com.metrolist.shared.ui.navigation.Screen
@@ -22,6 +23,7 @@ fun EntryProviderScope<NavKey>.wakanVideoEntries(
             onOpenShorts = { navigator.navigate(Screen.VideoShorts(it)) },
             onOpenChannel = { navigator.navigate(Screen.VideoChannel(it)) },
             onSignIn = { navigator.navigate(Screen.Login) },
+            onOpenWrapped = { navigator.navigate(Screen.VideoWrapped) },
         )
     }
     entry<Screen.VideoWatch>(metadata = navTabMetadata + detailViewModelMetadata) { route ->
@@ -44,6 +46,16 @@ fun EntryProviderScope<NavKey>.wakanVideoEntries(
             startVideoId = route.startVideoId,
             onNavigateBack = { navigator.goBack() },
             onOpenChannel = { navigator.navigate(Screen.VideoChannel(it)) },
+        )
+    }
+    entry<Screen.VideoWrapped>(metadata = navTabMetadata + detailViewModelMetadata) {
+        val playerConnection = LocalPlayerConnection.current
+        WakanVideoWrappedScreen(
+            onNavigateBack = { navigator.goBack() },
+            onOpenVideo = { video ->
+                playerConnection?.playVideos(listOf(video))
+                navigator.navigate(Screen.VideoWatch(video.id))
+            },
         )
     }
 }

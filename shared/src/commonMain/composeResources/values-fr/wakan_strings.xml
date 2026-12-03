@@ -24,4 +24,29 @@
     <string name="wakan_show_more">Afficher plus</string>
     <string name="wakan_show_less">Afficher moins</string>
     <string name="wakan_channel_videos">Vidéos</string>
+    <string name="wakan_resumed_at">Reprise à %1$s</string>
+    <string name="wakan_continue_watching">Continuer à regarder</string>
+    <string name="wakan_video_wrapped_entry">Ton Wrapped vidéos %1$s</string>
+    <string name="wakan_video_wrapped_entry_desc">Tes chaînes, tes vidéos et ton temps de visionnage</string>
+    <string name="wakan_video_wrapped_title">Ton année %1$s en vidéos</string>
+    <string name="wakan_video_wrapped_watch_time">Temps passé devant tes vidéos</string>
+    <string name="wakan_duration_hours_minutes">%1$d h %2$02d min</string>
+    <string name="wakan_duration_minutes">%1$d min</string>
+    <string name="wakan_video_wrapped_videos">Vidéos</string>
+    <string name="wakan_video_wrapped_shorts">Shorts</string>
+    <string name="wakan_video_wrapped_channels">Chaînes</string>
+    <string name="wakan_video_wrapped_top_channels">Tes chaînes préférées</string>
+    <string name="wakan_video_wrapped_top_videos">Tes vidéos les plus regardées</string>
+    <string name="wakan_video_wrapped_peak_hour">Tu regardes surtout vers %1$d h</string>
+    <string name="wakan_video_wrapped_peak_month">Ton mois le plus chargé : %1$s</string>
+    <plurals name="wakan_video_wrapped_watch_count">
+        <item quantity="one">Regardée %1$d fois</item>
+        <item quantity="other">Regardée %1$d fois</item>
+    </plurals>
+    <plurals name="wakan_video_wrapped_channel_videos">
+        <item quantity="one">%1$d vidéo</item>
+        <item quantity="other">%1$d vidéos</item>
+    </plurals>
+    <string name="wakan_video_wrapped_empty">Regarde des vidéos dans Wakan : ton année apparaîtra ici.</string>
+    <string name="wakan_video_wrapped_note">Compté à partir des vidéos regardées dans Wakan sur ce téléphone.</string>
 </resources>

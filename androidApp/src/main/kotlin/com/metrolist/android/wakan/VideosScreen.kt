@@ -33,6 +33,10 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -173,6 +177,7 @@ fun VideosScreen(
     onOpenShorts: (String) -> Unit,
     onOpenChannel: (String) -> Unit,
     onSignIn: () -> Unit,
+    onOpenWrapped: () -> Unit,
     viewModel: VideosViewModel = viewModel { VideosViewModel() },
 ) {
     val playerConnection = LocalPlayerConnection.current
@@ -225,13 +230,28 @@ fun VideosScreen(
                         onShortClick = ::openShort,
                     )
                 } else {
-                    val loader = if (viewModel.selectedTab == 0) viewModel.home else viewModel.subscriptions
+                    val isHome = viewModel.selectedTab == 0
+                    val loader = if (isHome) viewModel.home else viewModel.subscriptions
                     LaunchedEffect(loader) { loader.loadIfNeeded() }
+                    // Re-read when the playing item changes, so a video just left shows up at once.
+                    val currentId = playerConnection?.currentSong?.collectAsState()?.value?.id
+                    val unfinished by produceState(emptyList<Pair<WakanVideo, Float>>(), isHome, currentId) {
+                        if (isHome) value = withContext(Dispatchers.IO) { WakanVideoHistory.continueWatching() }
+                    }
                     WakanFeedList(
                         loader = loader,
                         onVideoClick = ::playVideo,
                         onShortClick = { openShort(it, loader.shorts) },
                         onChannelClick = onOpenChannel,
+                        header =
+                            if (isHome) {
+                                {
+                                    wakanContinueWatchingShelf(unfinished, ::playVideo)
+                                    item(key = "video-wrapped") { WakanVideoWrappedCard(onClick = onOpenWrapped) }
+                                }
+                            } else {
+                                null
+                            },
                     )
                 }
             }
