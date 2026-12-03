@@ -7,6 +7,7 @@
 
 package com.metrolist.shared.ui.components
 
+import com.metrolist.shared.wakan.wakanShuffleIcon
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -154,7 +155,7 @@ fun VintagePlayerControls(
                     shapes = IconButtonDefaults.toggleableShapes(),
                 ) {
                     Icon(
-                        imageVector = MetrolistIcons.Rounded.Shuffle,
+                        imageVector = wakanShuffleIcon(isShuffled),
                         contentDescription = stringResource(Res.string.shuffle),
                         modifier = Modifier.size(24.dp),
                     )

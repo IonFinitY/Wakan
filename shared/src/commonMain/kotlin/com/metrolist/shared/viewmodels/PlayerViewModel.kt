@@ -1,5 +1,6 @@
 package com.metrolist.shared.viewmodels
 
+import com.metrolist.shared.wakan.WakanSmartShuffle
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Color
 import coil3.ImageLoader
@@ -1294,6 +1295,8 @@ class PlayerViewModel(
     }
 
     fun toggleShuffle() {
+        // Wakan: a tap while shuffled switches to smart shuffle first (off → shuffle → smart → off).
+        if (WakanSmartShuffle.onShuffleTap(playerConnection.shuffleModeEnabled.value)) return
         playerConnection.toggleShuffle()
     }
 

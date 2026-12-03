@@ -2,6 +2,7 @@
 
 package com.metrolist.shared.ui.components
 
+import com.metrolist.shared.wakan.wakanShuffleIcon
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -112,7 +113,7 @@ fun PlayerConnectedButtonGroup(
             PlayerBottomButton.SHUFFLE to
                 onShuffleClick?.let {
                     PlayerControlAction(
-                        icon = MetrolistIcons.Rounded.Shuffle,
+                        icon = wakanShuffleIcon(isShuffled),
                         contentDescription = stringResource(Res.string.shuffle),
                         onClick = it,
                         checked = isShuffled,
