@@ -211,10 +211,7 @@ fun AboutScreen(
                 onLogoClick = ::handleLogoClick,
             )
 
-            CommunitySection(
-                text = text,
-                onOpenLink = openCommunityLink,
-            )
+            // Wakan: Metrolist's Discord and Telegram are not Wakan's community; its team stays credited below.
 
             CollaboratorsList(
                 contributors = listOf(AboutContributors.lead),
