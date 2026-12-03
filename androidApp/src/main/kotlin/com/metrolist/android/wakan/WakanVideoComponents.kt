@@ -170,6 +170,39 @@ private fun VideoThumbnail(
     }
 }
 
+/** One Short as a vertical thumbnail with its title and view count. */
+@Composable
+fun WakanShortTile(
+    short: WakanVideo,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.clickable(onClick = onClick)) {
+        AsyncImage(
+            url = short.thumbnail,
+            contentDescription = short.title,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().aspectRatio(9f / 16f),
+        )
+        Text(
+            text = short.title,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        short.metadata?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
 /** Horizontal shelf of vertical Short thumbnails, as on YouTube's home page. */
 fun LazyListScope.wakanShortsShelf(
     shorts: List<WakanVideo>,
@@ -189,34 +222,7 @@ fun LazyListScope.wakanShortsShelf(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(shorts, key = { it.id }) { short ->
-                    Column(
-                        Modifier
-                            .width(150.dp)
-                            .clickable { onShortClick(short) },
-                    ) {
-                        AsyncImage(
-                            url = short.thumbnail,
-                            contentDescription = short.title,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth().aspectRatio(9f / 16f),
-                        )
-                        Text(
-                            text = short.title,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                        short.metadata?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
-                    }
+                    WakanShortTile(short, onClick = { onShortClick(short) }, modifier = Modifier.width(150.dp))
                 }
             }
         }
