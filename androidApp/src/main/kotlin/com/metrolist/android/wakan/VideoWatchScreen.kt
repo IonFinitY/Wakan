@@ -10,6 +10,8 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -58,7 +60,9 @@ import com.metrolist.android.ui.LocalImmersiveContent
 import com.metrolist.android.ui.player.MusicVideoSurface
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.wakan_action_failed
+import com.metrolist.shared.generated.resources.wakan_channel_hidden
 import com.metrolist.shared.generated.resources.wakan_dislike
+import com.metrolist.shared.generated.resources.wakan_hide_channel
 import com.metrolist.shared.generated.resources.wakan_like
 import com.metrolist.shared.generated.resources.wakan_load_error
 import com.metrolist.shared.generated.resources.wakan_show_less
@@ -323,7 +327,7 @@ private fun VideoInfo(
         }
 
         if (details.likeStatus != null) {
-            Row(Modifier.padding(top = 12.dp)) {
+            Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState())) {
                 val liked = details.likeStatus == WakanLikeStatus.LIKE
                 val disliked = details.likeStatus == WakanLikeStatus.DISLIKE
                 FilterChip(
@@ -351,6 +355,21 @@ private fun VideoInfo(
                         )
                     },
                 )
+                val channelId = details.channelId
+                if (channelId != null) {
+                    val context = LocalContext.current
+                    val hiddenMessage = stringResource(Res.string.wakan_channel_hidden)
+                    Spacer(Modifier.width(8.dp))
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            WakanVideoHistory.hideChannel(channelId, details.channelName)
+                            Toast.makeText(context, hiddenMessage, Toast.LENGTH_SHORT).show()
+                        },
+                        label = { Text(stringResource(Res.string.wakan_hide_channel)) },
+                        leadingIcon = { Icon(MetrolistIcons.Outlined.Block, contentDescription = null) },
+                    )
+                }
             }
         }
 

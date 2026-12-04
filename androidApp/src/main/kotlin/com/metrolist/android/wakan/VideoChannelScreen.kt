@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,13 +42,19 @@ import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.wakan_action_failed
+import com.metrolist.shared.generated.resources.wakan_channel_hidden
+import com.metrolist.shared.generated.resources.wakan_channel_shown
+import com.metrolist.shared.generated.resources.wakan_hide_channel
+import com.metrolist.shared.generated.resources.wakan_show_channel
 import com.metrolist.shared.generated.resources.wakan_subscribe
 import com.metrolist.shared.generated.resources.wakan_subscribed
 import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.wakan.WakanChannelPage
 import com.metrolist.shared.wakan.WakanVideoRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 
 class VideoChannelViewModel(
@@ -56,8 +63,21 @@ class VideoChannelViewModel(
     var header by mutableStateOf<WakanChannelPage?>(null)
         private set
 
+    /** Whether the user hid this channel from the feeds; its own page always lists its videos. */
+    var hidden by mutableStateOf(false)
+        private set
+
+    init {
+        viewModelScope.launch { hidden = withContext(Dispatchers.IO) { WakanVideoHistory.isChannelHidden(channelId) } }
+    }
+
+    fun changeHidden(hide: Boolean) {
+        hidden = hide
+        if (hide) WakanVideoHistory.hideChannel(channelId, header?.title) else WakanVideoHistory.unhideChannel(channelId)
+    }
+
     val feed =
-        WakanFeedLoader(viewModelScope) { continuation ->
+        WakanFeedLoader(viewModelScope, skipHiddenChannels = false) { continuation ->
             if (continuation == null) {
                 WakanVideoRepository.channel(channelId).also { header = it }.page
             } else {
@@ -148,6 +168,21 @@ fun VideoChannelScreen(
                                 },
                             )
                         }
+                    }
+                }
+                item(key = "channel-hide") {
+                    val hidden = viewModel.hidden
+                    val message = stringResource(if (hidden) Res.string.wakan_channel_shown else Res.string.wakan_channel_hidden)
+                    TextButton(
+                        onClick = {
+                            viewModel.changeHidden(!hidden)
+                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    ) {
+                        Icon(MetrolistIcons.Outlined.Block, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(if (hidden) Res.string.wakan_show_channel else Res.string.wakan_hide_channel))
                     }
                 }
             },
