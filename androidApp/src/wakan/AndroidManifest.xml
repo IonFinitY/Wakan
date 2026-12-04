@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Wakan: replaces src/izzy/AndroidManifest.xml for the izzy build the phone runs. IzzyOnDroid's
+    manifest strips the permissions and receivers the built-in updater installs with; Wakan updates
+    itself from its GitHub releases, so it keeps them.
+-->
+<manifest />
