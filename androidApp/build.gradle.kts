@@ -359,6 +359,8 @@ android {
         }
         // The debug source set holds the no-op Sentry reporters.
         getByName("izzy").kotlin.directories += "src/debug/kotlin"
+        // Wakan: keep the updater's install permissions that IzzyOnDroid's manifest removes.
+        getByName("izzy").manifest.srcFile("src/wakan/AndroidManifest.xml")
     }
 
     packaging {
