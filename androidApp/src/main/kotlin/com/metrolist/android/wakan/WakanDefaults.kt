@@ -8,6 +8,7 @@ package com.metrolist.android.wakan
 
 import android.content.Context
 import androidx.core.content.edit
+import com.metrolist.shared.settings.MusicVideoQuality
 import com.metrolist.shared.settings.Settings
 
 /**
@@ -15,16 +16,22 @@ import com.metrolist.shared.settings.Settings
  *
  * Audio goes to HIGH: the highest-bitrate stream YouTube serves (Opus around 160 kbps, up to
  * 256 kbps on Premium accounts), where AUTO may settle for a lower one.
+ * Canvas (the looping video behind the player) comes on, in sharp 1080p.
  */
 object WakanDefaults {
     private const val PREFS = "wakan_defaults"
     private const val APPLIED_VERSION_KEY = "applied_version"
-    private const val VERSION = 1
+    private const val VERSION = 2
 
     fun applyOnce(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (prefs.getInt(APPLIED_VERSION_KEY, 0) >= VERSION) return
-        Settings.shared.audioQuality = "HIGH"
+        val applied = prefs.getInt(APPLIED_VERSION_KEY, 0)
+        if (applied >= VERSION) return
+        if (applied < 1) Settings.shared.audioQuality = "HIGH"
+        if (applied < 2) {
+            Settings.shared.playerCanvasEnabled = true
+            Settings.shared.youtubeCanvasQuality = MusicVideoQuality.P1080
+        }
         prefs.edit { putInt(APPLIED_VERSION_KEY, VERSION) }
     }
 }

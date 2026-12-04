@@ -9,12 +9,13 @@ import androidx.media3.exoplayer.analytics.PlayerId
 import androidx.media3.exoplayer.source.TrackGroupArray
 import androidx.media3.exoplayer.trackselection.ExoTrackSelection
 import androidx.media3.exoplayer.upstream.DefaultAllocator
+import com.metrolist.android.wakan.WakanBuffering
 
 internal fun playbackTargetBufferBytes(hasVideo: Boolean): Int =
     if (hasVideo) {
-        DefaultLoadControl.DEFAULT_VIDEO_BUFFER_SIZE_FOR_LOCAL_PLAYBACK + DefaultLoadControl.DEFAULT_AUDIO_BUFFER_SIZE
+        WakanBuffering.videoBufferBytes
     } else {
-        2 * 1024 * 1024
+        WakanBuffering.AUDIO_BUFFER_BYTES
     }
 
 internal fun createPlaybackLoadControl(bufferForPlaybackMs: Int = 2_000): DefaultLoadControl = PlaybackLoadControl(bufferForPlaybackMs)
@@ -23,13 +24,13 @@ private class PlaybackLoadControl(
     bufferForPlaybackMs: Int,
 ) : DefaultLoadControl(
         DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
+        WakanBuffering.MIN_BUFFER_MS,
         10_000,
-        10_000,
-        20_000,
+        WakanBuffering.MAX_BUFFER_MS,
         20_000,
         bufferForPlaybackMs,
         bufferForPlaybackMs,
-        5_000,
+        WakanBuffering.BUFFER_AFTER_REBUFFER_MS,
         5_000,
         C.LENGTH_UNSET,
         false,
@@ -72,11 +73,11 @@ private class PlaybackLoadControl(
         val byteBudgetReached = getAllocator(parameters.playerId).totalBytesAllocated >= playbackTargetBufferBytes(false)
         val refillDurationUs =
             Util
-                .getMediaDurationForPlayoutDuration(20_000_000L, parameters.playbackSpeed.coerceAtLeast(1f))
-                .coerceAtMost(90_000_000L)
+                .getMediaDurationForPlayoutDuration(WakanBuffering.AUDIO_REFILL_BELOW_US, parameters.playbackSpeed.coerceAtLeast(1f))
+                .coerceAtMost(WakanBuffering.AUDIO_FILL_UP_TO_US)
         loadingAudioBurst =
             when {
-                byteBudgetReached || parameters.bufferedDurationUs >= 90_000_000L -> false
+                byteBudgetReached || parameters.bufferedDurationUs >= WakanBuffering.AUDIO_FILL_UP_TO_US -> false
                 parameters.bufferedDurationUs < refillDurationUs -> true
                 else -> loadingAudioBurst
             }
