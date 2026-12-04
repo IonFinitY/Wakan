@@ -22,6 +22,8 @@ KEEP_KEYS = {"credits_creator", "credits_license_desc"}
 ELEMENT = re.compile(r'(<(string|item)\b([^>]*)>)(.*?)(</\2>)', re.S)
 NAME = re.compile(r'\bname="([^"]+)"')
 WORD = re.compile(r'\bMetrolist\b(?![./@-]\w)')
+# Product names built on the word, shown as the app's name (e.g. the account menu's "Metrolist-KMP (version)").
+PRODUCT = re.compile(r'\bMetrolist-KMP\b')
 
 
 def rebrand(text: str) -> tuple[str, int]:
@@ -36,7 +38,8 @@ def rebrand(text: str) -> tuple[str, int]:
         if key in KEEP_KEYS or (key or "").startswith("wakan_"):
             return match.group(0)
         new_body, n = WORD.subn("Wakan", body)
-        count += n
+        new_body, m = PRODUCT.subn("Wakan", new_body)
+        count += n + m
         return open_tag + new_body + close_tag
 
     return ELEMENT.sub(element, text), count
