@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Wakan logo: equalizer bars drawing a play button inside a ring (music + video). -->
+<!-- Wakan logo: a W drawn as a sound wave, gold on midnight blue. Made by scripts/wakan_logo.py. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
@@ -10,34 +10,11 @@
         android:pivotY="54"
         android:scaleX="1.5"
         android:scaleY="1.5">
-    <path
-        android:pathData="M54,23 A31,31 0 1,1 54,85 A31,31 0 1,1 54,23"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="4" />
-    <path
-        android:pathData="M40,36.09L40,71.91"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeLineCap="round"
-        android:strokeWidth="4.6" />
-    <path
-        android:pathData="M47,39.89L47,68.11"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeLineCap="round"
-        android:strokeWidth="4.6" />
-    <path
-        android:pathData="M54,43.69L54,64.31"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeLineCap="round"
-        android:strokeWidth="4.6" />
-    <path
-        android:pathData="M61,47.49L61,60.51"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeLineCap="round"
-        android:strokeWidth="4.6" />
-    <path
-        android:pathData="M68,51.29L68,56.71"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeLineCap="round"
-        android:strokeWidth="4.6" />
+        <path
+            android:pathData="M23,56 L29,56 L34,38 L43.5,72 L54,45 L64.5,72 L74,38 L79,56 L85,56"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="6.0" />
     </group>
 </vector>
