@@ -252,6 +252,12 @@ fun VideosScreen(
                     val unfinished by produceState(emptyList<Pair<WakanVideo, Float>>(), isHome, currentId) {
                         if (isHome) value = withContext(Dispatchers.IO) { WakanVideoHistory.continueWatching() }
                     }
+                    var showHiddenChannels by remember { mutableStateOf(false) }
+                    // Counted again whenever the list closes, so showing a channel again updates the link.
+                    val hiddenChannelCount by produceState(0, isHome, showHiddenChannels) {
+                        if (isHome) value = withContext(Dispatchers.IO) { WakanVideoHistory.hiddenChannelList().size }
+                    }
+                    if (showHiddenChannels) WakanHiddenChannelsDialog(onDismiss = { showHiddenChannels = false })
                     WakanFeedList(
                         loader = loader,
                         onVideoClick = ::playVideo,
@@ -262,6 +268,7 @@ fun VideosScreen(
                                 {
                                     wakanContinueWatchingShelf(unfinished, ::playVideo)
                                     item(key = "video-wrapped") { WakanVideoWrappedCard(onClick = onOpenWrapped) }
+                                    wakanHiddenChannelsEntry(hiddenChannelCount) { showHiddenChannels = true }
                                 }
                             } else {
                                 null

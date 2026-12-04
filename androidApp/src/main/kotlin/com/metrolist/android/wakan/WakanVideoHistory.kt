@@ -140,6 +140,14 @@ object WakanVideoHistory {
         }
     }
 
+    /** The hidden channels, most recently hidden first, so the user can show them again. */
+    fun hiddenChannelList(): List<WakanHiddenChannel> =
+        buildList {
+            db.rawQuery("SELECT channel_id, name FROM hidden_channel ORDER BY hidden_at DESC", null).use { c ->
+                while (c.moveToNext()) add(WakanHiddenChannel(c.getString(0), c.getString(1)))
+            }
+        }
+
     fun unhideChannel(channelId: String) {
         hiddenChannels -= channelId
         writes.launch { runCatching { db.delete("hidden_channel", "channel_id = ?", arrayOf(channelId)) } }
@@ -346,6 +354,11 @@ object WakanVideoHistory {
         }
     }
 }
+
+data class WakanHiddenChannel(
+    val id: String,
+    val name: String?,
+)
 
 data class WakanWrappedChannel(
     val name: String,
