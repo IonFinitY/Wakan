@@ -38,6 +38,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -45,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -60,7 +62,9 @@ import com.metrolist.android.ui.player.MusicVideoSurface
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.wakan_action_failed
+import com.metrolist.shared.generated.resources.wakan_channel_hidden
 import com.metrolist.shared.generated.resources.wakan_dislike
+import com.metrolist.shared.generated.resources.wakan_hide_channel
 import com.metrolist.shared.generated.resources.wakan_like
 import com.metrolist.shared.generated.resources.wakan_subscribe
 import com.metrolist.shared.generated.resources.wakan_subscribed
@@ -69,8 +73,11 @@ import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.wakan.WakanLikeStatus
 import com.metrolist.shared.wakan.WakanVideo
 import com.metrolist.shared.wakan.WakanVideoRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 
 class ShortsViewModel(
@@ -87,15 +94,56 @@ class ShortsViewModel(
     /** More Shorts come from the home feed, the same source as YouTube's own Shorts shelf. */
     private val moreShorts = WakanFeedLoader(viewModelScope) { WakanVideoRepository.home(it) }
 
+    /** Shorts shown in the last weeks; the home shelf keeps offering them, so they are skipped. */
+    private var seen: Set<String>? = null
+
+    init {
+        // The shelf the user came from keeps its order; only what follows the tapped Short is weeded.
+        viewModelScope.launch {
+            val skipped = withContext(Dispatchers.IO) { WakanVideoHistory.seenShortIds() }.also { seen = it }
+            val head = shorts.take(startIndex + 1)
+            val tail =
+                withContext(Dispatchers.IO) {
+                    shorts.drop(startIndex + 1).filter { it.id !in skipped && !WakanVideoHistory.isChannelHidden(it.channelId) }
+                }
+            shorts = head + tail
+        }
+    }
+
     fun loadMoreIfNeeded(currentPage: Int) {
         if (currentPage < shorts.size - 3) return
         if (!moreShorts.hasLoaded) moreShorts.loadIfNeeded() else moreShorts.loadMore()
     }
 
     fun mergeLoaded() {
-        val known = shorts.mapTo(HashSet()) { it.id }
-        val added = moreShorts.shorts.filter { it.id !in known }
-        if (added.isNotEmpty()) shorts = shorts + added
+        add(moreShorts.shorts, loadMoreWhenNothingNew = true)
+    }
+
+    /** Shorts YouTube relates to the one on screen: fresh ones the home shelf does not repeat. */
+    fun addRelated(related: List<WakanVideo>) {
+        add(related.filter { it.isShort }, loadMoreWhenNothingNew = false)
+    }
+
+    private fun add(
+        candidates: List<WakanVideo>,
+        loadMoreWhenNothingNew: Boolean,
+    ) {
+        if (candidates.isEmpty()) return
+        viewModelScope.launch {
+            val skipped =
+                seen ?: withContext(Dispatchers.IO) { WakanVideoHistory.seenShortIds() }.also { seen = it }
+            val known = shorts.mapTo(HashSet()) { it.id }
+            val added =
+                withContext(Dispatchers.IO) {
+                    candidates.filter { it.id !in known && it.id !in skipped && !WakanVideoHistory.isChannelHidden(it.channelId) }
+                }
+            if (added.isNotEmpty()) {
+                shorts = shorts + added
+            } else if (loadMoreWhenNothingNew) {
+                // Everything on this page was already seen: look further down the feed.
+                moreShorts.loadMore()
+            }
+        }
     }
 
     val loadedShorts get() = moreShorts.shorts
@@ -138,9 +186,25 @@ fun ShortsScreen(
             .collect { page ->
                 val short = viewModel.shorts.getOrNull(page) ?: return@collect
                 if (playerConnection?.currentSong?.value?.id != short.id) playerConnection?.playVideos(listOf(short))
+                WakanVideoHistory.markShortSeen(short.id)
                 detailsViewModel.load(short.id)
                 viewModel.loadMoreIfNeeded(page)
             }
+    }
+
+    val scope = rememberCoroutineScope()
+    val skipToNext: () -> Unit = {
+        val next = pagerState.settledPage + 1
+        if (next < viewModel.shorts.size) scope.launch { pagerState.animateScrollToPage(next) }
+    }
+
+    // Once the current Short's details arrive: Shorts related to it join the feed, and a Short from a
+    // hidden channel (the home shelf does not say whose it is) is skipped.
+    val currentDetails = viewModel.shorts.getOrNull(pagerState.settledPage)?.let { detailsViewModel.details[it.id] }
+    LaunchedEffect(currentDetails) {
+        val details = currentDetails ?: return@LaunchedEffect
+        viewModel.addRelated(details.related)
+        if (withContext(Dispatchers.IO) { WakanVideoHistory.isChannelHidden(details.channelId) }) skipToNext()
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -246,6 +310,8 @@ fun ShortsScreen(
                                 selected = liked,
                                 label = details.likeCountText ?: stringResource(Res.string.wakan_like),
                                 description = stringResource(Res.string.wakan_like),
+                                icon = MetrolistIcons.Outlined.ThumbDown,
+                                selectedIcon = MetrolistIcons.Filled.ThumbDown,
                                 upsideDown = true,
                             ) {
                                 detailsViewModel.setLikeStatus(short.id, if (liked) WakanLikeStatus.INDIFFERENT else WakanLikeStatus.LIKE) {
@@ -256,10 +322,30 @@ fun ShortsScreen(
                                 selected = disliked,
                                 label = stringResource(Res.string.wakan_dislike),
                                 description = stringResource(Res.string.wakan_dislike),
+                                icon = MetrolistIcons.Outlined.ThumbDown,
+                                selectedIcon = MetrolistIcons.Filled.ThumbDown,
                                 upsideDown = false,
                             ) {
                                 detailsViewModel.setLikeStatus(short.id, if (disliked) WakanLikeStatus.INDIFFERENT else WakanLikeStatus.DISLIKE) {
                                     Toast.makeText(context, actionFailed, Toast.LENGTH_SHORT).show()
+                                }
+                                // Not for me: YouTube learns from the dislike, and the next Short comes at once.
+                                if (!disliked) skipToNext()
+                            }
+                            val channelId = details.channelId
+                            if (channelId != null) {
+                                val hiddenMessage = stringResource(Res.string.wakan_channel_hidden)
+                                ShortAction(
+                                    selected = false,
+                                    label = stringResource(Res.string.wakan_hide_channel),
+                                    description = stringResource(Res.string.wakan_hide_channel),
+                                    icon = MetrolistIcons.Outlined.Block,
+                                    selectedIcon = MetrolistIcons.Outlined.Block,
+                                    upsideDown = false,
+                                ) {
+                                    WakanVideoHistory.hideChannel(channelId, details.channelName)
+                                    Toast.makeText(context, hiddenMessage, Toast.LENGTH_SHORT).show()
+                                    skipToNext()
                                 }
                             }
                         }
@@ -281,6 +367,8 @@ private fun ShortAction(
     selected: Boolean,
     label: String,
     description: String,
+    icon: ImageVector,
+    selectedIcon: ImageVector,
     upsideDown: Boolean,
     onClick: () -> Unit,
 ) {
@@ -293,7 +381,7 @@ private fun ShortAction(
         ) {
             // Metrolist ships only a thumb-down glyph; turned upside down it is the thumb up.
             Icon(
-                if (selected) MetrolistIcons.Filled.ThumbDown else MetrolistIcons.Outlined.ThumbDown,
+                if (selected) selectedIcon else icon,
                 contentDescription = description,
                 tint = Color.White,
                 modifier = if (upsideDown) Modifier.rotate(180f) else Modifier,

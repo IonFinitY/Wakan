@@ -58,4 +58,8 @@
     <string name="wakan_daylist_desc">What you play at this time of day, plus a few discoveries</string>
     <string name="wakan_daylist_empty">Listen to a few more songs and your playlist of the moment will be ready.</string>
     <string name="wakan_copyright">Wakan © 2026 NickDem</string>
+    <string name="wakan_hide_channel">Hide channel</string>
+    <string name="wakan_channel_hidden">Channel hidden: its videos and Shorts will no longer show up.</string>
+    <string name="wakan_show_channel">Show this channel again</string>
+    <string name="wakan_channel_shown">This channel will show up again.</string>
 </resources>

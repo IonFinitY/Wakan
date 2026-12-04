@@ -30,7 +30,10 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object WakanVideoHistory {
     private const val DB_NAME = "wakan_video_history.db"
-    private const val DB_VERSION = 1
+    private const val DB_VERSION = 2
+
+    /** A Short seen this recently is not offered again. */
+    private const val SEEN_SHORT_DAYS = 30L
 
     /** A video counts as unfinished between these bounds, as on YouTube. */
     private const val MIN_RESUME_MS = 30_000L
@@ -78,6 +81,69 @@ object WakanVideoHistory {
     }
 
     fun isWakanVideo(id: String): Boolean = id in sessionIds || id in storedIds
+
+    /** Remembers that the Short [id] was shown, so the Shorts feed does not bring it back. */
+    fun markShortSeen(id: String) {
+        val now = System.currentTimeMillis()
+        writes.launch {
+            runCatching {
+                db.insertWithOnConflict(
+                    "seen_short",
+                    null,
+                    ContentValues().apply {
+                        put("video_id", id)
+                        put("seen_at", now)
+                    },
+                    SQLiteDatabase.CONFLICT_REPLACE,
+                )
+            }
+        }
+    }
+
+    fun seenShortIds(): Set<String> {
+        val since = System.currentTimeMillis() - SEEN_SHORT_DAYS * 86_400_000L
+        return buildSet {
+            db.rawQuery("SELECT video_id FROM seen_short WHERE seen_at >= ?", arrayOf(since.toString())).use { c ->
+                while (c.moveToNext()) add(c.getString(0))
+            }
+        }
+    }
+
+    // Channels the user asked never to see again in the feeds and Shorts.
+    private val hiddenChannels: MutableSet<String> by lazy {
+        ConcurrentHashMap.newKeySet<String>().apply {
+            db.rawQuery("SELECT channel_id FROM hidden_channel", null).use { c -> while (c.moveToNext()) add(c.getString(0)) }
+        }
+    }
+
+    fun isChannelHidden(channelId: String?): Boolean = channelId != null && channelId in hiddenChannels
+
+    fun hideChannel(
+        channelId: String,
+        name: String?,
+    ) {
+        hiddenChannels += channelId
+        val now = System.currentTimeMillis()
+        writes.launch {
+            runCatching {
+                db.insertWithOnConflict(
+                    "hidden_channel",
+                    null,
+                    ContentValues().apply {
+                        put("channel_id", channelId)
+                        put("name", name)
+                        put("hidden_at", now)
+                    },
+                    SQLiteDatabase.CONFLICT_REPLACE,
+                )
+            }
+        }
+    }
+
+    fun unhideChannel(channelId: String) {
+        hiddenChannels -= channelId
+        writes.launch { runCatching { db.delete("hidden_channel", "channel_id = ?", arrayOf(channelId)) } }
+    }
 
     /** Records a finished watch session. Returns false when [id] is not a Wakan video. */
     fun recordWatch(
@@ -263,13 +329,21 @@ object WakanVideoHistory {
             db.execSQL(
                 "CREATE TABLE progress (video_id TEXT PRIMARY KEY NOT NULL, position_ms INTEGER NOT NULL, duration_ms INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
             )
+            createVersion2(db)
         }
 
         override fun onUpgrade(
             db: SQLiteDatabase,
             oldVersion: Int,
             newVersion: Int,
-        ) = Unit
+        ) {
+            if (oldVersion < 2) createVersion2(db)
+        }
+
+        private fun createVersion2(db: SQLiteDatabase) {
+            db.execSQL("CREATE TABLE seen_short (video_id TEXT PRIMARY KEY NOT NULL, seen_at INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE hidden_channel (channel_id TEXT PRIMARY KEY NOT NULL, name TEXT, hidden_at INTEGER NOT NULL)")
+        }
     }
 }
 

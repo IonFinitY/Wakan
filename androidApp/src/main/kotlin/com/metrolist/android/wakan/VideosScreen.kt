@@ -34,15 +34,13 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -71,14 +69,18 @@ import com.metrolist.shared.wakan.WakanVideoPage
 import com.metrolist.shared.wakan.WakanVideoRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 import timber.log.Timber
 
 /** Pages through one YouTube feed (home, subscriptions, a search, a channel). */
 class WakanFeedLoader(
     private val scope: CoroutineScope,
+    /** Search keeps hidden channels findable, so the user can open one and show it again. */
+    private val skipHiddenChannels: Boolean = true,
     private val load: suspend (continuation: String?) -> WakanVideoPage,
 ) {
     var videos by mutableStateOf<List<WakanVideo>>(emptyList())
@@ -131,7 +133,18 @@ class WakanFeedLoader(
         job =
             scope.launch {
                 try {
-                    val page = load(token)
+                    val loaded = load(token)
+                    val page =
+                        if (!skipHiddenChannels) {
+                            loaded
+                        } else {
+                            withContext(Dispatchers.IO) {
+                                loaded.copy(
+                                    videos = loaded.videos.filterNot { WakanVideoHistory.isChannelHidden(it.channelId) },
+                                    shorts = loaded.shorts.filterNot { WakanVideoHistory.isChannelHidden(it.channelId) },
+                                )
+                            }
+                        }
                     if (reset) {
                         videos = page.videos
                         shorts = page.shorts
@@ -168,7 +181,7 @@ class VideosViewModel : ViewModel() {
     fun submitSearch() {
         val submitted = query.trim()
         if (submitted.isEmpty()) return
-        search = WakanFeedLoader(viewModelScope) { WakanVideoRepository.search(submitted, it) }.also { it.refresh() }
+        search = WakanFeedLoader(viewModelScope, skipHiddenChannels = false) { WakanVideoRepository.search(submitted, it) }.also { it.refresh() }
     }
 }
 
