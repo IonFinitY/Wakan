@@ -35,6 +35,9 @@ jobs:
           ref: wakan
           fetch-depth: 0
           submodules: recursive
+          # GitHub forbids its own token to push workflow files; when Metrolist changes one, the merge
+          # push needs this key (fine-grained, this repository only: Contents and Workflows, write).
+          token: ${{ secrets.WAKAN_PUSH_TOKEN || github.token }}
 
       - name: Merge Metrolist
         id: merge
