@@ -61,4 +61,7 @@
     <string name="wakan_channel_hidden">Chaîne masquée : ses vidéos et Shorts n'apparaîtront plus.</string>
     <string name="wakan_show_channel">Ne plus masquer cette chaîne</string>
     <string name="wakan_channel_shown">Cette chaîne réapparaîtra.</string>
+    <string name="wakan_hidden_channels_entry">Chaînes masquées (%1$d)</string>
+    <string name="wakan_hidden_channels_title">Chaînes masquées</string>
+    <string name="wakan_unhide_channel">Démasquer</string>
 </resources>

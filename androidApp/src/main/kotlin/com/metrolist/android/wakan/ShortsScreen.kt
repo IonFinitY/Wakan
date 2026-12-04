@@ -199,12 +199,17 @@ fun ShortsScreen(
     }
 
     // Once the current Short's details arrive: Shorts related to it join the feed, and a Short from a
-    // hidden channel (the home shelf does not say whose it is) is skipped.
-    val currentDetails = viewModel.shorts.getOrNull(pagerState.settledPage)?.let { detailsViewModel.details[it.id] }
+    // hidden channel (the home shelf does not say whose it is) is skipped, unless the user opened it.
+    val currentPage = pagerState.settledPage
+    val currentDetails = viewModel.shorts.getOrNull(currentPage)?.let { detailsViewModel.details[it.id] }
     LaunchedEffect(currentDetails) {
         val details = currentDetails ?: return@LaunchedEffect
         viewModel.addRelated(details.related)
-        if (withContext(Dispatchers.IO) { WakanVideoHistory.isChannelHidden(details.channelId) }) skipToNext()
+        if (currentPage != viewModel.startIndex &&
+            withContext(Dispatchers.IO) { WakanVideoHistory.isChannelHidden(details.channelId) }
+        ) {
+            skipToNext()
+        }
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -266,7 +271,15 @@ fun ShortsScreen(
                             ) {
                                 AsyncImage(url = details?.channelAvatar, shape = CircleShape, modifier = Modifier.size(32.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text(channelName, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
+                                // A long name shortens itself so the Subscribe button keeps its one line.
+                                Text(
+                                    channelName,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
                                 val subscribed = details?.subscribed
                                 if (subscribed != null) {
                                     Spacer(Modifier.width(8.dp))
@@ -274,6 +287,8 @@ fun ShortsScreen(
                                         text = stringResource(if (subscribed) Res.string.wakan_subscribed else Res.string.wakan_subscribe),
                                         color = if (subscribed) Color.White.copy(alpha = 0.8f) else Color.Black,
                                         style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         modifier =
                                             Modifier
                                                 .background(

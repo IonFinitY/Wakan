@@ -62,4 +62,7 @@
     <string name="wakan_channel_hidden">Channel hidden: its videos and Shorts will no longer show up.</string>
     <string name="wakan_show_channel">Show this channel again</string>
     <string name="wakan_channel_shown">This channel will show up again.</string>
+    <string name="wakan_hidden_channels_entry">Hidden channels (%1$d)</string>
+    <string name="wakan_hidden_channels_title">Hidden channels</string>
+    <string name="wakan_unhide_channel">Show again</string>
 </resources>
