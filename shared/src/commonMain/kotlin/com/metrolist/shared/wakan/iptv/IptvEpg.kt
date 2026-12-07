@@ -6,15 +6,22 @@
 
 package com.metrolist.shared.wakan.iptv
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlin.time.Clock
 
 /** What is on now and next, per channel, asked only for the channels shown and kept until the show ends. */
 object IptvEpg {
-    private val cache = HashMap<String, Pair<Long, List<IptvProgram>>>()
+    // Read by the screens while the background update fills it: replaced whole, never changed in place.
+    private val cache = MutableStateFlow<Map<String, Pair<Long, List<IptvProgram>>>>(emptyMap())
+
+    fun clear() {
+        cache.value = emptyMap()
+    }
 
     fun cached(channel: IptvChannel): List<IptvProgram>? {
         val now = Clock.System.now().toEpochMilliseconds()
-        val (validUntil, programs) = cache[channel.key] ?: return null
+        val (validUntil, programs) = cache.value[channel.key] ?: return null
         return programs.takeIf { now < validUntil }
     }
 
@@ -31,7 +38,7 @@ object IptvEpg {
                 .take(2)
         // Kept until the current show ends, or ten minutes when the channel has no guide.
         val validUntil = programs.firstOrNull()?.endMs ?: (now + 10 * 60 * 1000L)
-        cache[channel.key] = validUntil to programs
+        cache.update { it + (channel.key to (validUntil to programs)) }
         return programs
     }
 }

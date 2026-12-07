@@ -61,6 +61,8 @@ internal val navigationSavedStateConfiguration =
                     subclass(Screen.Tv::class, Screen.Tv.serializer())
                     subclass(Screen.TvPlayer::class, Screen.TvPlayer.serializer())
                     subclass(Screen.TvSetup::class, Screen.TvSetup.serializer())
+                    subclass(Screen.TvShow::class, Screen.TvShow.serializer())
+                    subclass(Screen.TvVodPlayer::class, Screen.TvVodPlayer.serializer())
                     subclass(Screen.Settings::class, Screen.Settings.serializer())
                     subclass(Screen.SettingsPage::class, Screen.SettingsPage.serializer())
                     subclass(Screen.Statistics::class, Screen.Statistics.serializer())

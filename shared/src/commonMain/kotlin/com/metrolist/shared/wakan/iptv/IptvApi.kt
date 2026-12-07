@@ -25,7 +25,7 @@ data class IptvCategory(
     val name: String,
 )
 
-/** One stream as the provider lists it: a single version (quality) of a channel, or a film. */
+/** One live stream as the provider lists it: a single version (quality) of a channel. */
 data class IptvStream(
     val id: Long,
     val rawName: String,
@@ -34,9 +34,6 @@ data class IptvStream(
     val categoryId: String?,
     val epgId: String?,
     val hasArchive: Boolean,
-    val extension: String? = null,
-    val rating: Double? = null,
-    val added: Long? = null,
 )
 
 data class IptvProgram(
@@ -54,41 +51,46 @@ data class IptvSubscription(
 
 class IptvAuthException : Exception()
 
-/** The provider's Xtream Codes "player_api": everything comes as JSON, codes in the query. */
-class IptvApi(
-    private val account: IptvAccount,
-) {
+/** A film's or series' sheet, asked when the user opens it. */
+data class IptvDetails(
+    val plot: String?,
+    val cast: String?,
+    val director: String?,
+    val genre: String?,
+    val released: String?,
+    val duration: String?,
+    val backdrop: String?,
+)
+
+data class IptvEpisode(
+    val id: Long,
+    val season: Int,
+    val number: Int,
+    val title: String,
+    val extension: String?,
+    val image: String?,
+    val plot: String?,
+)
+
+/** Reads the provider's lists, as downloaded or as kept on the device. */
+internal object IptvParse {
     private val json = Json { ignoreUnknownKeys = true }
 
-    private suspend fun call(action: String? = null, extra: String = ""): JsonElement {
-        val url =
-            "${account.base}/player_api.php?username=${account.username.encodeURLParameter()}" +
-                "&password=${account.password.encodeURLParameter()}" +
-                (action?.let { "&action=$it" } ?: "") + extra
-        val response = client.get(url)
-        if (response.status.value == 401 || response.status.value == 403) throw IptvAuthException()
-        check(response.status.isSuccess()) { "IPTV request failed: ${response.status}" }
-        return json.parseToJsonElement(response.bodyAsText())
-    }
+    private fun list(text: String): List<JsonObject> =
+        when (val element = json.parseToJsonElement(text)) {
+            is JsonArray -> element.mapNotNull { it as? JsonObject }
+            is JsonObject -> element.values.mapNotNull { it as? JsonObject }
+            else -> emptyList()
+        }
 
-    suspend fun subscription(): IptvSubscription {
-        val info = (call() as? JsonObject)?.get("user_info") as? JsonObject ?: throw IptvAuthException()
-        if (info.string("auth") == "0") throw IptvAuthException()
-        return IptvSubscription(
-            active = info.string("status")?.equals("Active", ignoreCase = true) != false,
-            expiresAtMs = info.long("exp_date")?.times(1000),
-            maxConnections = info.long("max_connections")?.toInt(),
-        )
-    }
+    fun categories(text: String): List<IptvCategory> =
+        list(text).mapNotNull { item ->
+            val id = item.string("category_id") ?: return@mapNotNull null
+            IptvCategory(id, item.string("category_name").orEmpty())
+        }
 
-    suspend fun liveCategories(): List<IptvCategory> = categories("get_live_categories")
-
-    suspend fun movieCategories(): List<IptvCategory> = categories("get_vod_categories")
-
-    suspend fun seriesCategories(): List<IptvCategory> = categories("get_series_categories")
-
-    suspend fun liveStreams(): List<IptvStream> =
-        list(call("get_live_streams")).mapNotNull { item ->
+    fun live(text: String): List<IptvStream> =
+        list(text).mapNotNull { item ->
             val id = item.long("stream_id") ?: return@mapNotNull null
             val name = item.string("name") ?: return@mapNotNull null
             IptvStream(
@@ -102,23 +104,124 @@ class IptvApi(
             )
         }
 
-    suspend fun movies(): List<IptvStream> =
-        list(call("get_vod_streams")).mapNotNull { item ->
+    fun movies(text: String): List<IptvShow> =
+        list(text).mapNotNull { item ->
             val id = item.long("stream_id") ?: return@mapNotNull null
             val name = item.string("name") ?: return@mapNotNull null
-            IptvStream(
+            IptvShow.of(
                 id = id,
                 rawName = name,
-                parsed = IptvNames.parse(name),
-                icon = item.string("stream_icon")?.takeIf { it.startsWith("http") },
+                poster = item.string("stream_icon"),
                 categoryId = item.string("category_id"),
-                epgId = null,
-                hasArchive = false,
-                extension = item.string("container_extension"),
                 rating = item.string("rating")?.toDoubleOrNull(),
                 added = item.long("added"),
+                extension = item.string("container_extension"),
+                isSeries = false,
             )
         }
+
+    fun series(text: String): List<IptvShow> =
+        list(text).mapNotNull { item ->
+            val id = item.long("series_id") ?: return@mapNotNull null
+            val name = item.string("name") ?: return@mapNotNull null
+            IptvShow.of(
+                id = id,
+                rawName = name,
+                poster = item.string("cover"),
+                categoryId = item.string("category_id"),
+                rating = item.string("rating")?.toDoubleOrNull(),
+                added = item.long("last_modified"),
+                extension = null,
+                isSeries = true,
+                plot = item.string("plot"),
+                cast = item.string("cast"),
+                genre = item.string("genre"),
+                year = (item.string("releaseDate") ?: item.string("release_date"))?.take(4)?.toIntOrNull(),
+            )
+        }
+}
+
+/** The provider's Xtream Codes "player_api": everything comes as JSON, codes in the query. */
+class IptvApi(
+    private val account: IptvAccount,
+) {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    /** The provider's answer as it came, to keep on the device. */
+    suspend fun text(
+        action: String? = null,
+        extra: String = "",
+    ): String {
+        val url =
+            "${account.base}/player_api.php?username=${account.username.encodeURLParameter()}" +
+                "&password=${account.password.encodeURLParameter()}" +
+                (action?.let { "&action=$it" } ?: "") + extra
+        val response = client.get(url)
+        if (response.status.value == 401 || response.status.value == 403) throw IptvAuthException()
+        check(response.status.isSuccess()) { "IPTV request failed: ${response.status}" }
+        return response.bodyAsText()
+    }
+
+    private suspend fun call(
+        action: String? = null,
+        extra: String = "",
+    ): JsonElement = json.parseToJsonElement(text(action, extra))
+
+    suspend fun subscription(): IptvSubscription {
+        val info = (call() as? JsonObject)?.get("user_info") as? JsonObject ?: throw IptvAuthException()
+        if (info.string("auth") == "0") throw IptvAuthException()
+        return IptvSubscription(
+            active = info.string("status")?.equals("Active", ignoreCase = true) != false,
+            expiresAtMs = info.long("exp_date")?.times(1000),
+            maxConnections = info.long("max_connections")?.toInt(),
+        )
+    }
+
+    suspend fun liveCategories(): List<IptvCategory> = IptvParse.categories(text("get_live_categories"))
+
+    suspend fun liveStreams(): List<IptvStream> = IptvParse.live(text("get_live_streams"))
+
+    suspend fun movies(): List<IptvShow> = IptvParse.movies(text("get_vod_streams"))
+
+    /** A film's sheet: story, cast, genre, length. */
+    suspend fun movieInfo(id: Long): IptvDetails? {
+        val info = (call("get_vod_info", "&vod_id=$id") as? JsonObject)?.get("info") as? JsonObject ?: return null
+        return IptvDetails(
+            plot = info.string("plot") ?: info.string("description"),
+            cast = info.string("cast") ?: info.string("actors"),
+            director = info.string("director"),
+            genre = info.string("genre"),
+            released = info.string("releasedate") ?: info.string("release_date"),
+            duration = info.string("duration"),
+            backdrop = (info["backdrop_path"] as? JsonArray)?.firstNotNullOfOrNull { (it as? JsonPrimitive)?.contentOrNull } ?: info.string("backdrop_path"),
+        )
+    }
+
+    /** A series' seasons and episodes. */
+    suspend fun seriesEpisodes(id: Long): List<IptvEpisode> {
+        val episodes = (call("get_series_info", "&series_id=$id") as? JsonObject)?.get("episodes") ?: return emptyList()
+        val bySeason: List<Pair<String, JsonElement>> =
+            when (episodes) {
+                is JsonObject -> episodes.entries.map { it.key to it.value }
+                is JsonArray -> episodes.mapIndexed { index, element -> (index + 1).toString() to element }
+                else -> emptyList()
+            }
+        return bySeason.flatMap { (season, list) ->
+            (list as? JsonArray).orEmpty().mapNotNull { element ->
+                val item = element as? JsonObject ?: return@mapNotNull null
+                val info = item["info"] as? JsonObject
+                IptvEpisode(
+                    id = item.long("id") ?: return@mapNotNull null,
+                    season = item.long("season")?.toInt() ?: season.toIntOrNull() ?: 1,
+                    number = item.long("episode_num")?.toInt() ?: 0,
+                    title = item.string("title").orEmpty(),
+                    extension = item.string("container_extension"),
+                    image = info?.string("movie_image")?.takeIf { it.startsWith("http") },
+                    plot = info?.string("plot"),
+                )
+            }
+        }.sortedWith(compareBy({ it.season }, { it.number }))
+    }
 
     /** What is on [streamId] now and next. Titles come base64-encoded. */
     @OptIn(ExperimentalEncodingApi::class)
@@ -143,18 +246,15 @@ class IptvApi(
     fun liveUrls(stream: IptvStream): List<String> =
         listOf("m3u8", "ts").map { "${account.base}/live/${account.username}/${account.password}/${stream.id}.$it" }
 
-    fun movieUrl(stream: IptvStream): String =
-        "${account.base}/movie/${account.username}/${account.password}/${stream.id}.${stream.extension ?: "mp4"}"
+    fun movieUrl(
+        id: Long,
+        extension: String?,
+    ): String = "${account.base}/movie/${account.username}/${account.password}/$id.${extension ?: "mp4"}"
 
-    private suspend fun categories(action: String): List<IptvCategory> =
-        list(call(action)).mapNotNull { item ->
-            val id = item.string("category_id") ?: return@mapNotNull null
-            IptvCategory(id, item.string("category_name").orEmpty())
-        }
-
-    private fun list(element: JsonElement): List<JsonObject> =
-        (element as? JsonArray)?.mapNotNull { it as? JsonObject }
-            ?: (element as? JsonObject)?.values?.mapNotNull { it as? JsonObject }.orEmpty()
+    fun episodeUrl(
+        id: Long,
+        extension: String?,
+    ): String = "${account.base}/series/${account.username}/${account.password}/$id.${extension ?: "mp4"}"
 
     private companion object {
         val client by lazy { createHttpClient() }

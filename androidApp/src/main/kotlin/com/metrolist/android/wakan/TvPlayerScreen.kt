@@ -69,7 +69,10 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.metrolist.android.playback.LocalPlayerConnection
@@ -82,7 +85,6 @@ import com.metrolist.shared.generated.resources.wakan_iptv_next
 import com.metrolist.shared.generated.resources.wakan_iptv_previous_channel
 import com.metrolist.shared.generated.resources.wakan_iptv_remove_favorite
 import com.metrolist.shared.generated.resources.wakan_iptv_stream_failed
-import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.wakan.iptv.IptvAccounts
 import com.metrolist.shared.wakan.iptv.IptvApi
@@ -133,7 +135,17 @@ fun TvPlayerScreen(
     LaunchedEffect(Unit) { if (playerConnection?.isPlaying?.value == true) playerConnection.togglePlayPause() }
 
     val api = remember(account) { IptvApi(account) }
-    val player = remember { ExoPlayer.Builder(context).build().apply { playWhenReady = true } }
+    val player =
+        remember {
+            // Providers answer the secure address with a redirect to a plain one: allow it.
+            val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+            ExoPlayer
+                .Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
+                .build()
+                .apply { playWhenReady = true }
+        }
+    remember { WakanTvLog.install(context) }
     DisposableEffect(player) { onDispose { player.release() } }
 
     // Every version of the channel, each as HLS then MPEG-TS: the first that plays wins.
@@ -145,6 +157,7 @@ fun TvPlayerScreen(
         var index = 0
         fun start() {
             val url = candidates[index]
+            WakanTvLog.log("play ${current.name} try ${index + 1}/${candidates.size} url=$url")
             val item =
                 MediaItem.Builder().setUri(url).apply {
                     if (url.endsWith(".m3u8")) setMimeType(MimeTypes.APPLICATION_M3U8)
@@ -154,7 +167,12 @@ fun TvPlayerScreen(
         }
         val listener =
             object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    WakanTvLog.log("state $playbackState")
+                }
+
                 override fun onPlayerError(error: PlaybackException) {
+                    WakanTvLog.log("play error ${error.errorCodeName} ${error.cause?.javaClass?.simpleName}: ${error.cause?.message} url=${candidates[index]}")
                     index++
                     if (index < candidates.size) start() else failed = true
                 }
@@ -357,7 +375,7 @@ private fun PreviewCard(
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            channel.logo?.let { AsyncImage(url = it, contentDescription = null, modifier = Modifier.size(64.dp, 40.dp)) }
+            channel.logo?.let { TvImage(url = it, modifier = Modifier.size(64.dp, 40.dp)) }
             Spacer(Modifier.width(12.dp))
             Text(channel.name, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
@@ -431,7 +449,7 @@ private fun InfoBar(
             channel.number?.let {
                 Text("$it", color = Color.White, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(end = 12.dp))
             }
-            channel.logo?.let { AsyncImage(url = it, contentDescription = null, modifier = Modifier.size(72.dp, 44.dp)) }
+            channel.logo?.let { TvImage(url = it, modifier = Modifier.size(72.dp, 44.dp)) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(channel.name, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -459,7 +477,7 @@ private fun InfoBar(
 
 /** Landscape, without system bars or the app's bars, for as long as the TV plays. */
 @Composable
-private fun FullscreenLandscape() {
+internal fun FullscreenLandscape() {
     val activity = LocalActivity.current
     val view = LocalView.current
     val immersive = LocalImmersiveContent.current

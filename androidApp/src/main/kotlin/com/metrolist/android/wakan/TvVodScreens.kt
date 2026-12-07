@@ -1,0 +1,530 @@
+/**
+ * Wakan — fork of Metrolist (https://github.com/MetrolistGroup/Metrolist)
+ * Copyright (C) 2026 NickDem
+ * Licensed under GPL-3.0
+ */
+
+package com.metrolist.android.wakan
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import com.metrolist.android.LocalMiniPlayerBottomInset
+import com.metrolist.android.playback.LocalPlayerConnection
+import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.back
+import com.metrolist.shared.generated.resources.wakan_iptv_all
+import com.metrolist.shared.generated.resources.wakan_iptv_cast
+import com.metrolist.shared.generated.resources.wakan_iptv_director
+import com.metrolist.shared.generated.resources.wakan_iptv_episode
+import com.metrolist.shared.generated.resources.wakan_iptv_genre_action
+import com.metrolist.shared.generated.resources.wakan_iptv_genre_adventure
+import com.metrolist.shared.generated.resources.wakan_iptv_genre_animation
+import com.metrolist.shared.generated.resources.wakan_iptv_genre_comedy
+import com.metrolist.shared.generated.resources.wakan_iptv_genre_crime
+import com.metrolist.shared.generated.resources.wakan_iptv_genre_documentary
+import com.metrolist.shared.generated.resources.wakan_iptv_genre_drama
+import com.metrolist.shared.generated.resources.wakan_iptv_genre_family
+import com.metrolist.shared.generated.resources.wakan_iptv_genre_fantasy
+import com.metrolist.shared.generated.resources.wakan_iptv_genre_horror
+import com.metrolist.shared.generated.resources.wakan_iptv_genre_romance
+import com.metrolist.shared.generated.resources.wakan_iptv_genre_scifi
+import com.metrolist.shared.generated.resources.wakan_iptv_genre_thriller
+import com.metrolist.shared.generated.resources.wakan_iptv_genre_war
+import com.metrolist.shared.generated.resources.wakan_iptv_genre_western
+import com.metrolist.shared.generated.resources.wakan_iptv_loading_error
+import com.metrolist.shared.generated.resources.wakan_iptv_no_results
+import com.metrolist.shared.generated.resources.wakan_iptv_play
+import com.metrolist.shared.generated.resources.wakan_iptv_recently_added
+import com.metrolist.shared.generated.resources.wakan_iptv_season
+import com.metrolist.shared.generated.resources.wakan_iptv_stream_failed
+import com.metrolist.shared.generated.resources.wakan_iptv_vod_search_hint
+import com.metrolist.shared.generated.resources.wakan_retry
+import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.ui.components.ChipShelf
+import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.tv.tvFocusHighlight
+import com.metrolist.shared.wakan.iptv.IptvAccounts
+import com.metrolist.shared.wakan.iptv.IptvApi
+import com.metrolist.shared.wakan.iptv.IptvCatalogs
+import com.metrolist.shared.wakan.iptv.IptvDetails
+import com.metrolist.shared.wakan.iptv.IptvEpisode
+import com.metrolist.shared.wakan.iptv.IptvGenre
+import com.metrolist.shared.wakan.iptv.IptvResume
+import com.metrolist.shared.wakan.iptv.IptvSection
+import com.metrolist.shared.wakan.iptv.IptvShelf
+import com.metrolist.shared.wakan.iptv.IptvShow
+import com.metrolist.shared.wakan.iptv.IptvUpdater
+import com.metrolist.shared.wakan.iptv.IptvVod
+import com.metrolist.shared.wakan.iptv.IptvVodCatalog
+import kotlinx.coroutines.delay
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+
+internal val IptvGenre.label: StringResource
+    get() =
+        when (this) {
+            IptvGenre.ACTION -> Res.string.wakan_iptv_genre_action
+            IptvGenre.ADVENTURE -> Res.string.wakan_iptv_genre_adventure
+            IptvGenre.ANIMATION -> Res.string.wakan_iptv_genre_animation
+            IptvGenre.COMEDY -> Res.string.wakan_iptv_genre_comedy
+            IptvGenre.CRIME -> Res.string.wakan_iptv_genre_crime
+            IptvGenre.DOCUMENTARY -> Res.string.wakan_iptv_genre_documentary
+            IptvGenre.DRAMA -> Res.string.wakan_iptv_genre_drama
+            IptvGenre.FAMILY -> Res.string.wakan_iptv_genre_family
+            IptvGenre.FANTASY -> Res.string.wakan_iptv_genre_fantasy
+            IptvGenre.HORROR -> Res.string.wakan_iptv_genre_horror
+            IptvGenre.ROMANCE -> Res.string.wakan_iptv_genre_romance
+            IptvGenre.SCIFI -> Res.string.wakan_iptv_genre_scifi
+            IptvGenre.THRILLER -> Res.string.wakan_iptv_genre_thriller
+            IptvGenre.WAR -> Res.string.wakan_iptv_genre_war
+            IptvGenre.WESTERN -> Res.string.wakan_iptv_genre_western
+        }
+
+/** The user's countries for films too; by default the one the provider tags most shelves with. */
+private fun vodCountries(catalog: IptvVodCatalog): Set<String> =
+    Settings.shared.wakanIptvCountries.split(',').filter { it.isNotBlank() }.toSet().ifEmpty {
+        setOfNotNull(catalog.shelves.mapNotNull { it.country }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key)
+    }
+
+/** Films or series: posters by shelf, a genre to narrow down, a search by title or actor. */
+@Composable
+fun TvVodContent(
+    series: Boolean,
+    onOpenShow: (IptvShow) -> Unit,
+) {
+    val account = remember { IptvAccounts.current() } ?: return
+    val section = if (series) IptvSection.SERIES else IptvSection.MOVIES
+    val version by IptvUpdater.version.collectAsState()
+    val step by IptvUpdater.step.collectAsState()
+    // While the first update runs, wait for it rather than downloading the same list twice.
+    val ready = step == null || IptvCatalogs.has(section)
+    var attempt by remember { mutableIntStateOf(0) }
+    val catalog by produceState<Result<IptvVodCatalog>?>(null, version, attempt, ready) {
+        if (!ready) return@produceState
+        value = runCatching { if (series) IptvVod.series(account) else IptvVod.movies(account) }
+    }
+    var genre by rememberSaveable(series) { mutableStateOf<String?>(null) }
+    var query by rememberSaveable(series) { mutableStateOf("") }
+    val bottomInset = LocalMiniPlayerBottomInset.current
+
+    val loaded = catalog
+    if (loaded == null) {
+        WakanLoading()
+        return
+    }
+    val data =
+        loaded.getOrElse {
+            WakanMessage(
+                text = stringResource(Res.string.wakan_iptv_loading_error),
+                actionLabel = stringResource(Res.string.wakan_retry),
+                onAction = { attempt++ },
+            )
+            return
+        }
+    val shelves = remember(data) { IptvVod.visibleShelves(data, vodCountries(data)) }
+    val shows = remember(data, shelves) { IptvVod.visibleShows(data, shelves) }
+    val genres = remember(shelves) { IptvGenre.entries.filter { g -> shelves.any { g in it.genres } } }
+    val selectedGenre = genres.firstOrNull { it.name == genre }
+
+    Column(Modifier.fillMaxSize()) {
+        ChipShelf(
+            options = listOf<IptvGenre?>(null) + genres,
+            selectedOption = selectedGenre,
+            onSelectionChange = { genre = it?.name },
+            label = { if (it == null) stringResource(Res.string.wakan_iptv_all) else stringResource(it.label) },
+        )
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text(stringResource(Res.string.wakan_iptv_vod_search_hint)) },
+            singleLine = true,
+            leadingIcon = { Icon(MetrolistIcons.Outlined.Search, contentDescription = null) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+        when {
+            query.isNotBlank() -> PosterGrid(remember(shows, query) { IptvVod.search(shows, query) }, onOpenShow, bottomInset)
+            selectedGenre != null ->
+                PosterGrid(
+                    remember(data, shows, selectedGenre) {
+                        shows
+                            .filter { selectedGenre in data.genresOf(it) }
+                            .sortedByDescending { it.added ?: 0 }
+                            .distinctBy { IptvVod.key(it) }
+                    },
+                    onOpenShow,
+                    bottomInset,
+                )
+            else -> ShelfList(data, shelves, shows, onOpenShow, bottomInset)
+        }
+    }
+}
+
+@Composable
+private fun ShelfList(
+    data: IptvVodCatalog,
+    shelves: List<IptvShelf>,
+    shows: List<IptvShow>,
+    onOpenShow: (IptvShow) -> Unit,
+    bottomInset: Dp,
+) {
+    val recent = remember(shows) { IptvVod.recentlyAdded(shows) }
+    val filled = remember(data, shelves) { shelves.map { it to data.byShelf[it.id].orEmpty() }.filter { it.second.isNotEmpty() } }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset + 24.dp)) {
+        if (recent.isNotEmpty()) {
+            item(key = "recent") { PosterRow(stringResource(Res.string.wakan_iptv_recently_added), recent, onOpenShow) }
+        }
+        items(filled, key = { it.first.id }) { (shelf, list) -> PosterRow(shelf.title, list, onOpenShow) }
+    }
+}
+
+@Composable
+private fun PosterRow(
+    title: String,
+    shows: List<IptvShow>,
+    onOpenShow: (IptvShow) -> Unit,
+) {
+    Column {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp),
+        )
+        LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(shows, key = { it.id }) { show -> PosterCard(show, onClick = { onOpenShow(show) }, modifier = Modifier.width(112.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun PosterGrid(
+    shows: List<IptvShow>,
+    onOpenShow: (IptvShow) -> Unit,
+    bottomInset: Dp,
+) {
+    if (shows.isEmpty()) {
+        Text(stringResource(Res.string.wakan_iptv_no_results), modifier = Modifier.padding(24.dp))
+        return
+    }
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(112.dp),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = bottomInset + 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        items(shows, key = { it.id }) { show -> PosterCard(show, onClick = { onOpenShow(show) }) }
+    }
+}
+
+/** A poster with the title under it; the title stands in when the provider has no picture. */
+@Composable
+private fun PosterCard(
+    show: IptvShow,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier
+            .tvFocusHighlight(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(2.dp),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(2f / 3f)
+                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)),
+        ) {
+            Text(show.title, style = MaterialTheme.typography.labelMedium, maxLines = 4, modifier = Modifier.padding(6.dp))
+            if (show.poster != null) {
+                TvImage(url = show.poster, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)))
+            }
+        }
+        Text(
+            show.title,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        show.year?.let { Text(it.toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+
+/** A film's or series' sheet: poster, story, cast; a series lists its episodes by season. */
+@Composable
+fun TvShowScreen(
+    id: Long,
+    series: Boolean,
+    onNavigateBack: () -> Unit,
+    onPlay: (id: Long, episode: Boolean, extension: String?, title: String) -> Unit,
+) {
+    val account = remember { IptvAccounts.current() } ?: return
+    val api = remember(account) { IptvApi(account) }
+    val show by produceState<IptvShow?>(null, id, series) {
+        val catalog = runCatching { if (series) IptvVod.series(account) else IptvVod.movies(account) }.getOrNull()
+        value = catalog?.shows?.firstOrNull { it.id == id }
+    }
+    val details by produceState<IptvDetails?>(null, id, series) {
+        if (!series) value = runCatching { api.movieInfo(id) }.getOrNull()
+    }
+    val episodes by produceState<List<IptvEpisode>?>(null, id, series) {
+        if (series) value = runCatching { api.seriesEpisodes(id) }.getOrDefault(emptyList())
+    }
+    var season by rememberSaveable(id) { mutableStateOf<Int?>(null) }
+
+    LazyColumn(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars),
+        contentPadding = PaddingValues(bottom = 32.dp),
+    ) {
+        item(key = "back") {
+            IconButton(onClick = onNavigateBack) {
+                Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.back))
+            }
+        }
+        val current = show
+        if (current == null) {
+            item(key = "loading") { WakanLoading() }
+            return@LazyColumn
+        }
+        item(key = "head") {
+            Row(Modifier.padding(horizontal = 16.dp)) {
+                Box(Modifier.width(120.dp).aspectRatio(2f / 3f).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))) {
+                    TvImage(url = current.poster, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)))
+                }
+                Spacer(Modifier.width(16.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(current.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    val facts =
+                        listOfNotNull(
+                            current.year?.toString(),
+                            (details?.genre ?: current.genre),
+                            details?.duration?.takeIf { it.isNotBlank() },
+                            current.rating?.let { "★ " + "%.1f".format(it) },
+                        )
+                    if (facts.isNotEmpty()) {
+                        Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (!series) {
+                        Button(onClick = { onPlay(current.id, false, current.extension, current.title) }, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp))) {
+                            Icon(MetrolistIcons.Rounded.PlayArrow, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(Res.string.wakan_iptv_play))
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "about") {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                (details?.plot ?: current.plot)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                (details?.cast ?: current.cast)?.let {
+                    Text(stringResource(Res.string.wakan_iptv_cast, it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                details?.director?.takeIf { it.isNotBlank() }?.let {
+                    Text(stringResource(Res.string.wakan_iptv_director, it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        if (series) {
+            val list = episodes
+            if (list == null) {
+                item(key = "episodes-loading") { WakanLoading() }
+            } else {
+                val seasons = list.map { it.season }.distinct()
+                val chosen = season?.takeIf { it in seasons } ?: seasons.firstOrNull()
+                if (seasons.size > 1) {
+                    item(key = "seasons") {
+                        ChipShelf(
+                            options = seasons,
+                            selectedOption = chosen,
+                            onSelectionChange = { if (it != null) season = it },
+                            label = { stringResource(Res.string.wakan_iptv_season, it) },
+                            selectionRequired = true,
+                        )
+                    }
+                }
+                items(list.filter { it.season == chosen }, key = { "ep-${it.id}" }) { episode ->
+                    EpisodeRow(episode, onClick = {
+                        onPlay(episode.id, true, episode.extension, "${current.title} · ${episode.title}")
+                    })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeRow(
+    episode: IptvEpisode,
+    onClick: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .tvFocusHighlight(RoundedCornerShape(12.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Box(Modifier.size(width = 112.dp, height = 63.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))) {
+            TvImage(url = episode.image, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(Res.string.wakan_iptv_episode, episode.number, episode.title),
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            episode.plot?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** A film or an episode, full screen, with the usual controls; it starts again where it was left. */
+@Composable
+fun TvVodPlayerScreen(
+    id: Long,
+    episode: Boolean,
+    extension: String?,
+    onNavigateBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    val account = remember { IptvAccounts.current() } ?: return
+    val api = remember(account) { IptvApi(account) }
+    var failed by remember { mutableStateOf(false) }
+    FullscreenLandscape()
+    val playerConnection = LocalPlayerConnection.current
+    LaunchedEffect(Unit) { if (playerConnection?.isPlaying?.value == true) playerConnection.togglePlayPause() }
+
+    val player =
+        remember {
+            val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+            ExoPlayer
+                .Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
+                .build()
+                .apply {
+                    val url = if (episode) api.episodeUrl(id, extension) else api.movieUrl(id, extension)
+                    setMediaItem(MediaItem.fromUri(url), IptvResume.position(id, episode))
+                    playWhenReady = true
+                    prepare()
+                }
+        }
+    DisposableEffect(player) {
+        val listener =
+            object : Player.Listener {
+                override fun onPlayerError(error: PlaybackException) {
+                    failed = true
+                }
+            }
+        player.addListener(listener)
+        onDispose {
+            IptvResume.save(id, episode, player.currentPosition, player.duration.coerceAtLeast(0))
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+    // Saved along the way too, in case the app is closed while it plays.
+    LaunchedEffect(player) {
+        while (true) {
+            delay(30_000)
+            IptvResume.save(id, episode, player.currentPosition, player.duration.coerceAtLeast(0))
+        }
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(
+            factory = {
+                PlayerView(it).apply {
+                    useController = true
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    keepScreenOn = true
+                    this.player = player
+                    // The remote drives the controls as soon as the film opens.
+                    isFocusable = true
+                    requestFocus()
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (failed) {
+            Text(
+                stringResource(Res.string.wakan_iptv_stream_failed),
+                color = Color.White,
+                modifier = Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).padding(16.dp),
+            )
+        }
+        IconButton(onClick = onNavigateBack, modifier = Modifier.align(Alignment.TopStart)) {
+            Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.back), tint = Color.White)
+        }
+    }
+}
