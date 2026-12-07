@@ -22,6 +22,12 @@ object IptvResume {
         episode: Boolean,
     ) = (if (episode) "e" else "m") + id
 
+    /** Ids left part way, the latest first. */
+    fun started(episode: Boolean): List<Long> {
+        val prefix = if (episode) "e" else "m"
+        return all().keys.filter { it.startsWith(prefix) }.mapNotNull { it.drop(1).toLongOrNull() }
+    }
+
     fun position(
         id: Long,
         episode: Boolean,

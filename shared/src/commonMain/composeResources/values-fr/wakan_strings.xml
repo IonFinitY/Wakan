@@ -149,4 +149,5 @@
     <string name="wakan_iptv_genre_thriller">Thriller</string>
     <string name="wakan_iptv_genre_war">Guerre</string>
     <string name="wakan_iptv_genre_western">Western</string>
+    <string name="wakan_iptv_continue">Reprendre</string>
 </resources>

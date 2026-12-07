@@ -27,11 +27,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -73,7 +75,11 @@ import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.wakan_iptv_all
+import com.metrolist.shared.generated.resources.wakan_iptv_add_favorite
 import com.metrolist.shared.generated.resources.wakan_iptv_cast
+import com.metrolist.shared.generated.resources.wakan_iptv_continue
+import com.metrolist.shared.generated.resources.wakan_iptv_favorites
+import com.metrolist.shared.generated.resources.wakan_iptv_remove_favorite
 import com.metrolist.shared.generated.resources.wakan_iptv_director
 import com.metrolist.shared.generated.resources.wakan_iptv_episode
 import com.metrolist.shared.generated.resources.wakan_iptv_genre_action
@@ -99,7 +105,6 @@ import com.metrolist.shared.generated.resources.wakan_iptv_season
 import com.metrolist.shared.generated.resources.wakan_iptv_stream_failed
 import com.metrolist.shared.generated.resources.wakan_iptv_vod_search_hint
 import com.metrolist.shared.generated.resources.wakan_retry
-import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.ChipShelf
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.tv.tvFocusHighlight
@@ -109,6 +114,7 @@ import com.metrolist.shared.wakan.iptv.IptvCatalogs
 import com.metrolist.shared.wakan.iptv.IptvDetails
 import com.metrolist.shared.wakan.iptv.IptvEpisode
 import com.metrolist.shared.wakan.iptv.IptvGenre
+import com.metrolist.shared.wakan.iptv.IptvLive
 import com.metrolist.shared.wakan.iptv.IptvResume
 import com.metrolist.shared.wakan.iptv.IptvSection
 import com.metrolist.shared.wakan.iptv.IptvShelf
@@ -140,12 +146,6 @@ internal val IptvGenre.label: StringResource
             IptvGenre.WESTERN -> Res.string.wakan_iptv_genre_western
         }
 
-/** The user's countries for films too; by default the one the provider tags most shelves with. */
-private fun vodCountries(catalog: IptvVodCatalog): Set<String> =
-    Settings.shared.wakanIptvCountries.split(',').filter { it.isNotBlank() }.toSet().ifEmpty {
-        setOfNotNull(catalog.shelves.mapNotNull { it.country }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key)
-    }
-
 /** Films or series: posters by shelf, a genre to narrow down, a search by title or actor. */
 @Composable
 fun TvVodContent(
@@ -163,12 +163,18 @@ fun TvVodContent(
         if (!ready) return@produceState
         value = runCatching { if (series) IptvVod.series(account) else IptvVod.movies(account) }
     }
+    // Films in the languages of the user's channels (French channels: French films, Quebec included).
+    val countries by produceState<Set<String>?>(null, version, ready) {
+        if (!ready) return@produceState
+        value = runCatching { IptvLive.chosenCountries(IptvLive.catalog(account)) }.getOrDefault(emptySet())
+    }
     var genre by rememberSaveable(series) { mutableStateOf<String?>(null) }
     var query by rememberSaveable(series) { mutableStateOf("") }
     val bottomInset = LocalMiniPlayerBottomInset.current
 
     val loaded = catalog
-    if (loaded == null) {
+    val chosen = countries
+    if (loaded == null || chosen == null) {
         WakanLoading()
         return
     }
@@ -181,43 +187,49 @@ fun TvVodContent(
             )
             return
         }
-    val shelves = remember(data) { IptvVod.visibleShelves(data, vodCountries(data)) }
+    val shelves = remember(data, chosen) { IptvVod.visibleShelves(data, chosen) }
     val shows = remember(data, shelves) { IptvVod.visibleShows(data, shelves) }
     val genres = remember(shelves) { IptvGenre.entries.filter { g -> shelves.any { g in it.genres } } }
     val selectedGenre = genres.firstOrNull { it.name == genre }
 
-    Column(Modifier.fillMaxSize()) {
+    var favoritesVersion by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { favoritesVersion++ }
+    TvFilterBar(query = query, onQueryChange = { query = it }, hint = stringResource(Res.string.wakan_iptv_vod_search_hint)) { modifier ->
         ChipShelf(
-            options = listOf<IptvGenre?>(null) + genres,
-            selectedOption = selectedGenre,
-            onSelectionChange = { genre = it?.name },
-            label = { if (it == null) stringResource(Res.string.wakan_iptv_all) else stringResource(it.label) },
+            options = listOf<String?>(null, FAVORITES) + genres.map { it.name },
+            selectedOption = genre?.takeIf { it == FAVORITES || selectedGenre != null },
+            onSelectionChange = { genre = it },
+            label = { key ->
+                when (key) {
+                    null -> stringResource(Res.string.wakan_iptv_all)
+                    FAVORITES -> stringResource(Res.string.wakan_iptv_favorites)
+                    else -> stringResource(IptvGenre.valueOf(key).label)
+                }
+            },
+            modifier = modifier,
         )
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = { Text(stringResource(Res.string.wakan_iptv_vod_search_hint)) },
-            singleLine = true,
-            leadingIcon = { Icon(MetrolistIcons.Outlined.Search, contentDescription = null) },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        )
-        when {
-            query.isNotBlank() -> PosterGrid(remember(shows, query) { IptvVod.search(shows, query) }, onOpenShow, bottomInset)
-            selectedGenre != null ->
-                PosterGrid(
-                    remember(data, shows, selectedGenre) {
-                        shows
-                            .filter { selectedGenre in data.genresOf(it) }
-                            .sortedByDescending { it.added ?: 0 }
-                            .distinctBy { IptvVod.key(it) }
-                    },
-                    onOpenShow,
-                    bottomInset,
-                )
-            else -> ShelfList(data, shelves, shows, onOpenShow, bottomInset)
-        }
+    }
+    val header: @Composable () -> Unit = {}
+    when {
+        query.isNotBlank() -> PosterGrid(remember(shows, query) { IptvVod.search(shows, query) }, onOpenShow, bottomInset, header)
+        genre == FAVORITES -> PosterGrid(remember(data, favoritesVersion) { IptvVod.favorites(data.shows) }, onOpenShow, bottomInset, header)
+        selectedGenre != null ->
+            PosterGrid(
+                remember(data, shows, selectedGenre) {
+                    shows
+                        .filter { selectedGenre in data.genresOf(it) }
+                        .sortedByDescending { it.added ?: 0 }
+                        .distinctBy { IptvVod.key(it) }
+                },
+                onOpenShow,
+                bottomInset,
+                header,
+            )
+        else -> ShelfList(data, shelves, shows, onOpenShow, bottomInset, header, favoritesVersion)
     }
 }
+
+private const val FAVORITES = "favorites"
 
 @Composable
 private fun ShelfList(
@@ -226,10 +238,21 @@ private fun ShelfList(
     shows: List<IptvShow>,
     onOpenShow: (IptvShow) -> Unit,
     bottomInset: Dp,
+    header: @Composable () -> Unit,
+    favoritesVersion: Int,
 ) {
     val recent = remember(shows) { IptvVod.recentlyAdded(shows) }
+    val favorites = remember(data, favoritesVersion) { IptvVod.favorites(data.shows) }
+    val inProgress = remember(data, favoritesVersion) { IptvVod.inProgress(data.shows) }
     val filled = remember(data, shelves) { shelves.map { it to data.byShelf[it.id].orEmpty() }.filter { it.second.isNotEmpty() } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset + 24.dp)) {
+        item(key = "header") { header() }
+        if (inProgress.isNotEmpty()) {
+            item(key = "continue") { PosterRow(stringResource(Res.string.wakan_iptv_continue), inProgress, onOpenShow) }
+        }
+        if (favorites.isNotEmpty()) {
+            item(key = "favorites") { PosterRow(stringResource(Res.string.wakan_iptv_favorites), favorites, onOpenShow) }
+        }
         if (recent.isNotEmpty()) {
             item(key = "recent") { PosterRow(stringResource(Res.string.wakan_iptv_recently_added), recent, onOpenShow) }
         }
@@ -261,11 +284,8 @@ private fun PosterGrid(
     shows: List<IptvShow>,
     onOpenShow: (IptvShow) -> Unit,
     bottomInset: Dp,
+    header: @Composable () -> Unit,
 ) {
-    if (shows.isEmpty()) {
-        Text(stringResource(Res.string.wakan_iptv_no_results), modifier = Modifier.padding(24.dp))
-        return
-    }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(112.dp),
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = bottomInset + 24.dp),
@@ -273,6 +293,12 @@ private fun PosterGrid(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
+        item(key = "header", span = { GridItemSpan(maxLineSpan) }) { header() }
+        if (shows.isEmpty()) {
+            item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                Text(stringResource(Res.string.wakan_iptv_no_results), modifier = Modifier.padding(24.dp))
+            }
+        }
         items(shows, key = { it.id }) { show -> PosterCard(show, onClick = { onOpenShow(show) }) }
     }
 }
@@ -368,6 +394,18 @@ fun TvShowScreen(
                         )
                     if (facts.isNotEmpty()) {
                         Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    var favorite by remember(current) { mutableStateOf(IptvVod.isFavorite(current)) }
+                    FilledTonalButton(
+                        onClick = {
+                            IptvVod.toggleFavorite(current)
+                            favorite = !favorite
+                        },
+                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
+                    ) {
+                        Icon(if (favorite) MetrolistIcons.Filled.Favorite else MetrolistIcons.Filled.FavoriteBorder, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(if (favorite) Res.string.wakan_iptv_remove_favorite else Res.string.wakan_iptv_add_favorite))
                     }
                     if (!series) {
                         Button(onClick = { onPlay(current.id, false, current.extension, current.title) }, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp))) {
