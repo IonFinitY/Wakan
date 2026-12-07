@@ -25,7 +25,6 @@ fun EntryProviderScope<NavKey>.wakanVideoEntries(
             onOpenChannel = { navigator.navigate(Screen.VideoChannel(it)) },
             onSignIn = { navigator.navigate(Screen.Login) },
             onOpenWrapped = { navigator.navigate(Screen.VideoWrapped) },
-            onOpenPhoneVideos = { navigator.navigate(Screen.LocalVideos()) },
         )
     }
     entry<Screen.VideoWatch>(metadata = navTabMetadata + detailViewModelMetadata) { route ->

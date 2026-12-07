@@ -8,12 +8,11 @@ package com.metrolist.android.wakan
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.windowInsetsPadding
+import com.metrolist.android.ui.component.tabContentTopPadding
+import com.metrolist.shared.ui.components.ChipShelf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -30,8 +29,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -192,7 +189,6 @@ fun VideosScreen(
     onOpenChannel: (String) -> Unit,
     onSignIn: () -> Unit,
     onOpenWrapped: () -> Unit,
-    onOpenPhoneVideos: () -> Unit,
     viewModel: VideosViewModel = viewModel { VideosViewModel() },
 ) {
     val playerConnection = LocalPlayerConnection.current
@@ -220,16 +216,15 @@ fun VideosScreen(
         onOpenShorts(short.id)
     }
 
-    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
-        PrimaryTabRow(selectedTabIndex = viewModel.selectedTab) {
-            tabs.forEachIndexed { index, title ->
-                Tab(
-                    selected = viewModel.selectedTab == index,
-                    onClick = { viewModel.selectedTab = index },
-                    text = { Text(title) },
-                )
-            }
-        }
+    // Wakan: laid out like the Music tab: the app bar above (title "Videos"), then a row of chips.
+    Column(Modifier.fillMaxSize().padding(top = tabContentTopPadding())) {
+        ChipShelf(
+            options = tabs.indices.toList(),
+            selectedOption = viewModel.selectedTab,
+            onSelectionChange = { index -> if (index != null) viewModel.selectedTab = index },
+            label = { tabs[it] },
+            selectionRequired = true,
+        )
         when (viewModel.selectedTab) {
             0, 1, 2 -> {
                 if (!signedIn) {
@@ -268,7 +263,6 @@ fun VideosScreen(
                             if (isHome) {
                                 {
                                     wakanContinueWatchingShelf(unfinished, ::playVideo)
-                                    item(key = "phone-videos") { WakanPhoneVideosEntry(onClick = onOpenPhoneVideos) }
                                     item(key = "video-wrapped") { WakanVideoWrappedCard(onClick = onOpenWrapped) }
                                     wakanHiddenChannelsEntry(hiddenChannelCount) { showHiddenChannels = true }
                                 }
