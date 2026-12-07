@@ -1,5 +1,6 @@
 package com.metrolist.android.playback
 
+import com.metrolist.android.wakan.installWakanPlaybackLogFile
 import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.app.PendingIntent
@@ -585,6 +586,7 @@ class MusicService :
             return
         }
         isRunning = true
+        installWakanPlaybackLogFile(this, serviceScope)
 
         setupNotificationChannel()
         // An idle session with a restored queue but no current song renders as a blank "is running" card.

@@ -86,10 +86,18 @@ object PlaybackNetworkRecovery {
                         pausedAttemptRevision = pausedRevision
                     }
                     val position = positionMs()
-                    stalledMs = if (!wantsPlayback() || position != previousPosition) 0L else stalledMs + (now - previousTime)
+                    // Wakan: time without any network does not count towards giving up, so playback
+                    // waits for the connection to come back (tunnel, dead zone) and resumes by itself.
+                    val online = connected()
+                    stalledMs =
+                        when {
+                            !wantsPlayback() || position != previousPosition -> 0L
+                            !online -> stalledMs
+                            else -> stalledMs + (now - previousTime)
+                        }
                     previousTime = now
                     previousPosition = position
-                    onReconnecting(stalledMs >= 1_000L)
+                    onReconnecting(stalledMs >= 1_000L || (!online && wantsPlayback()))
                     if (stalledMs >= 120_000L) break
                     if (attempt == null && connected() && now >= nextAttemptMs) {
                         attempt =
