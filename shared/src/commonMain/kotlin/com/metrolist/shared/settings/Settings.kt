@@ -725,6 +725,12 @@ class Settings(
     var lastFmUsername by preference("")
     var lastFmSession by preference("")
     var lastFmSessionExpired by preference(false)
+
+    // Wakan: the IPTV (Xtream) account, as JSON; kept encrypted with the other secrets.
+    var wakanIptvAccount by preference("")
+    var wakanIptvFavorites by preference("")
+    var wakanIptvRecents by preference("")
+    var wakanIptvCountries by preference("")
     var lastFmEnabled by preference(true)
     var lastFmUseNowPlaying by preference(true)
     var lastFmShowFriends by preference(true)

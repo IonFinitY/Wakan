@@ -64,6 +64,18 @@ sealed class Screen : NavKey {
     @Serializable
     data object LocalVideoWatch : Screen()
 
+    // Wakan: live TV and films from the user's IPTV (Xtream) subscription.
+    @Serializable
+    data object Tv : Screen()
+
+    @Serializable
+    data class TvPlayer(
+        val channelKey: String,
+    ) : Screen()
+
+    @Serializable
+    data object TvSetup : Screen()
+
     @Serializable
     data object Settings : Screen()
 
