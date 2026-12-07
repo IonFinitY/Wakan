@@ -77,6 +77,21 @@ sealed class Screen : NavKey {
     data object TvSetup : Screen()
 
     @Serializable
+    data class TvShow(
+        val id: Long,
+        val series: Boolean,
+    ) : Screen()
+
+    /** A film ([episode] false) or a series' episode, played full screen. */
+    @Serializable
+    data class TvVodPlayer(
+        val id: Long,
+        val episode: Boolean,
+        val extension: String?,
+        val title: String,
+    ) : Screen()
+
+    @Serializable
     data object Settings : Screen()
 
     @Serializable

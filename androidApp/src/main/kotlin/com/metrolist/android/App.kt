@@ -102,6 +102,8 @@ import org.jetbrains.compose.resources.setResourceReaderAndroidContext
 import org.koin.android.ext.android.get
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
+import com.metrolist.shared.wakan.iptv.IptvCatalogs
+import com.metrolist.shared.wakan.iptv.IptvFileStorage
 import timber.log.Timber
 import java.io.File
 import java.io.PrintWriter
@@ -177,6 +179,8 @@ class App :
         val processName = currentProcessName()
         if (processName == packageName) {
             Settings.shared.hasCanvasToggle = true
+            // Wakan: the IPTV catalogs are kept in the app's own files.
+            IptvCatalogs.storage = IptvFileStorage(filesDir.resolve("wakan-iptv"))
             recovery.run { initializeMainProcess() }
             return
         }

@@ -82,6 +82,7 @@ import com.metrolist.shared.wakan.iptv.IptvAccounts
 import com.metrolist.shared.wakan.iptv.IptvApi
 import com.metrolist.shared.wakan.iptv.IptvAuthException
 import com.metrolist.shared.wakan.iptv.IptvSubscription
+import com.metrolist.shared.wakan.iptv.IptvUpdater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
@@ -143,6 +144,8 @@ fun TvSetupScreen(
             try {
                 val info = IptvApi(parsed).subscription()
                 IptvAccounts.save(parsed)
+                // Channels, films, series and the guide, downloaded once connected.
+                IptvUpdater.start(parsed)
                 account = parsed
                 subscription = info
                 text = ""

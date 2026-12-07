@@ -30,10 +30,12 @@ object IptvAccounts {
             ?.let { runCatching { json.decodeFromString(IptvAccount.serializer(), it) }.getOrNull() }
 
     fun save(account: IptvAccount) {
+        if (current() != account) IptvCatalogs.forget()
         Settings.shared.wakanIptvAccount = json.encodeToString(IptvAccount.serializer(), account)
     }
 
     fun forget() {
+        IptvCatalogs.forget()
         Settings.shared.wakanIptvAccount = ""
     }
 

@@ -41,6 +41,10 @@ object IptvLive {
     private var loadedAtMs = 0L
     private const val MAX_AGE_MS = 6 * 60 * 60 * 1000L
 
+    internal fun reset() {
+        cached = null
+    }
+
     /** The channel list, fetched once and kept for a few hours. [quality] orders each channel's versions. */
     suspend fun catalog(
         account: IptvAccount,
@@ -50,9 +54,9 @@ object IptvLive {
         mutex.withLock {
             val now = Clock.System.now().toEpochMilliseconds()
             cached?.takeIf { !refresh && it.first == account && now - loadedAtMs < MAX_AGE_MS }?.let { return it.second }
-            val api = IptvApi(account)
-            val categories = api.liveCategories().associateBy { it.id }
-            val streams = api.liveStreams()
+            val (categoriesText, streamsText) = IptvCatalogs.raw(account, IptvSection.LIVE)
+            val categories = IptvParse.categories(categoriesText).associateBy { it.id }
+            val streams = IptvParse.live(streamsText)
             build(streams, categories, quality).also {
                 cached = account to it
                 loadedAtMs = now
