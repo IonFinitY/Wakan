@@ -1244,6 +1244,11 @@ class PlayerConnection(
         }
     }
 
+    /** Wakan: silences this device while a computer plays the same thing (see WakanPc). */
+    fun setWakanPcMuted(muted: Boolean) {
+        musicService?.player?.setVolume(if (muted) 0f else Settings.shared.volume)
+    }
+
     override fun startCastDiscovery() {
         if (deferUntilConnected { startCastDiscovery() }) return
         musicService?.startCastDiscovery()

@@ -1,0 +1,403 @@
+/**
+ * Wakan — fork of Metrolist (https://github.com/MetrolistGroup/Metrolist)
+ * Copyright (C) 2026 NickDem
+ * Licensed under GPL-3.0
+ */
+
+package com.metrolist.android.wakan
+
+import java.net.URL
+import java.net.HttpURLConnection
+import com.metrolist.shared.generated.resources.wakan_pc_direct
+import androidx.compose.ui.platform.LocalContext
+import android.net.wifi.WifiManager
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.metrolist.android.playback.PlayerConnection
+import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.back
+import com.metrolist.shared.generated.resources.wakan_pc_connected
+import com.metrolist.shared.generated.resources.wakan_pc_entry
+import com.metrolist.shared.generated.resources.wakan_pc_entry_desc
+import com.metrolist.shared.generated.resources.wakan_pc_hint
+import com.metrolist.shared.generated.resources.wakan_pc_no_network
+import com.metrolist.shared.generated.resources.wakan_pc_on_pc
+import com.metrolist.shared.generated.resources.wakan_pc_page_fullscreen
+import com.metrolist.shared.generated.resources.wakan_pc_page_idle
+import com.metrolist.shared.generated.resources.wakan_pc_page_start
+import com.metrolist.shared.generated.resources.wakan_pc_send
+import com.metrolist.shared.generated.resources.wakan_pc_waiting
+import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.tv.tvFocusHighlight
+import com.metrolist.shared.wakan.pc.PcNow
+import com.metrolist.shared.wakan.pc.PcPageTexts
+import com.metrolist.shared.wakan.pc.PcReport
+import com.metrolist.shared.wakan.pc.WakanPcServer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.stringResource
+import java.security.SecureRandom
+
+/**
+ * "Send to the PC": while on, a computer that opens the address plays what Wakan plays. YouTube videos and
+ * music play in the computer's own YouTube player, the phone following silently as the remote; IPTV plays
+ * through the phone (see [WakanPcServer]), the TV screens becoming its remote.
+ */
+object WakanPc {
+    /** An IPTV stream the computer should play, set by the TV screens. */
+    data class Media(
+        val key: String,
+        val url: String,
+        val hls: Boolean,
+        val live: Boolean,
+        val title: String,
+        val subtitle: String,
+        val startMs: Long,
+    )
+
+    private data class Music(
+        val song: SongItem?,
+        val playing: Boolean,
+        val positionMs: Long,
+        val atMs: Long,
+    )
+
+    private var server: WakanPcServer? = null
+    val address = MutableStateFlow<String?>(null)
+    val directAddress = MutableStateFlow<String?>(null)
+
+    // Android drops multicast packets unless an app holds this: the phone's name is answered through them.
+    private var multicastLock: WifiManager.MulticastLock? = null
+    val running = MutableStateFlow(false)
+
+    /** True while a computer's page is open on the address. */
+    val connected = MutableStateFlow(false)
+    val report = MutableStateFlow<PcReport?>(null)
+    val media = MutableStateFlow<Media?>(null)
+    val mediaPlaying = MutableStateFlow(true)
+
+    @Volatile private var lastVisit = 0L
+
+    @Volatile private var music = Music(null, false, 0, 0)
+
+    @Volatile private var contentKey: String? = null
+
+    @Volatile private var contentSeq = 0L
+
+    @Volatile private var seekSeq = 0L
+
+    @Volatile private var seekTo = -1L
+
+    suspend fun start(context: Context) {
+        if (server != null) return
+        multicastLock =
+            (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)
+                ?.createMulticastLock("wakan-pc")
+                ?.apply {
+                    setReferenceCounted(false)
+                    runCatching { acquire() }
+                }
+        val token =
+            Settings.shared.wakanPcToken.ifBlank {
+                ByteArray(8).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }.also { Settings.shared.wakanPcToken = it }
+            }
+        val texts =
+            PcPageTexts(
+                start = getString(Res.string.wakan_pc_page_start),
+                idle = getString(Res.string.wakan_pc_page_idle),
+                fullscreen = getString(Res.string.wakan_pc_page_fullscreen),
+            )
+        val created =
+            WakanPcServer(token, texts, ::now) { visit ->
+                lastVisit = System.currentTimeMillis()
+                report.value = visit
+            }
+        server = created
+        address.value = withContext(Dispatchers.IO) { created.start() }
+        directAddress.value = created.directAddress?.takeIf { it != address.value }
+        running.value = true
+    }
+
+    fun stop() {
+        server?.stop()
+        server = null
+        address.value = null
+        directAddress.value = null
+        multicastLock?.takeIf { it.isHeld }?.release()
+        multicastLock = null
+        running.value = false
+        connected.value = false
+        report.value = null
+    }
+
+    /** The first of [urls] the provider answers, as the phone's own player would settle on. */
+    suspend fun firstAnswering(urls: List<String>): String? =
+        withContext(Dispatchers.IO) {
+            urls.firstOrNull { url ->
+                runCatching {
+                    (URL(url).openConnection() as HttpURLConnection).run {
+                        connectTimeout = 5_000
+                        readTimeout = 5_000
+                        setRequestProperty("Range", "bytes=0-0")
+                        try {
+                            responseCode in 200..399
+                        } finally {
+                            disconnect()
+                        }
+                    }
+                }.getOrDefault(false)
+            }
+        }
+
+    fun seekMedia(positionMs: Long) {
+        seekTo = positionMs.coerceAtLeast(0)
+        seekSeq++
+    }
+
+    /** Called often on the main thread: what the music player does, and whether a page still visits. */
+    internal fun tick(player: PlayerConnection?) {
+        music =
+            Music(
+                song = player?.currentSong?.value,
+                playing = player?.isPlaying?.value == true,
+                positionMs = player?.currentPositionMs() ?: 0,
+                atMs = System.currentTimeMillis(),
+            )
+        connected.value = running.value && System.currentTimeMillis() - lastVisit < 3_000
+    }
+
+    /** What the page must show: the IPTV stream on screen, otherwise the music player's track. */
+    private fun now(): PcNow {
+        val pc = server ?: return PcNow()
+        val stream = media.value
+        val song = music.song?.takeIf { !it.isLocal && !WakanLocalVideos.isLocalId(it.id) && !WakanTvTogether.isIptv(it.id) }
+        val key = stream?.let { "m:${it.key}" } ?: song?.let { "y:${it.id}" }
+        if (key != contentKey) {
+            contentKey = key
+            contentSeq++
+        }
+        return when {
+            stream != null ->
+                PcNow(
+                    seq = contentSeq,
+                    kind = "media",
+                    src = pc.mediaPath(stream.url),
+                    hls = stream.hls,
+                    live = stream.live,
+                    title = stream.title,
+                    subtitle = stream.subtitle,
+                    playing = mediaPlaying.value,
+                    position = stream.startMs,
+                    at = System.currentTimeMillis(),
+                    seekSeq = seekSeq,
+                    seekTo = seekTo,
+                )
+            song != null ->
+                PcNow(
+                    seq = contentSeq,
+                    kind = "youtube",
+                    id = song.id,
+                    title = song.title,
+                    subtitle = song.artists.joinToString(", ") { it.name },
+                    playing = music.playing,
+                    position = music.positionMs,
+                    at = music.atMs,
+                )
+            else -> PcNow(seq = contentSeq)
+        }
+    }
+
+    /** The music player falls silent while the computer plays its track. */
+    internal fun musicOnPc(): Boolean = connected.value && media.value == null && contentKey?.startsWith("y:") == true
+}
+
+/** Keeps [WakanPc] informed of the music player, and the phone silent while the computer plays. */
+@Composable
+fun WakanPcEffect(player: PlayerConnection?) {
+    LaunchedEffect(player) {
+        var muted = false
+        var sinceMute = 0
+        while (isActive) {
+            WakanPc.tick(player)
+            val mute = WakanPc.musicOnPc()
+            // Applied again now and then: the player may restore its volume on its own.
+            if (mute != muted || (mute && ++sinceMute >= 8)) {
+                player?.setWakanPcMuted(mute)
+                muted = mute
+                sinceMute = 0
+            }
+            delay(250)
+        }
+    }
+}
+
+/** The profile menu's way to the computer screen. */
+@Composable
+fun WakanPcMenuEntry(onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp))
+                .tvFocusHighlight(RoundedCornerShape(20.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Icon(MetrolistIcons.Filled.Devices, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(Res.string.wakan_pc_entry), style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(Res.string.wakan_pc_entry_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+fun WakanPcScreen(onNavigateBack: () -> Unit) {
+    val running by WakanPc.running.collectAsState()
+    val address by WakanPc.address.collectAsState()
+    val connected by WakanPc.connected.collectAsState()
+    var wanted by remember { mutableStateOf(running) }
+    val direct by WakanPc.directAddress.collectAsState()
+    val context = LocalContext.current
+    LaunchedEffect(wanted) { if (wanted) WakanPc.start(context) else WakanPc.stop() }
+    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onNavigateBack) {
+                Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.back))
+            }
+            Text(stringResource(Res.string.wakan_pc_entry), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.size(16.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .tvFocusHighlight(RoundedCornerShape(16.dp))
+                    .clickable { wanted = !wanted }
+                    .padding(8.dp),
+        ) {
+            Text(stringResource(Res.string.wakan_pc_send), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Switch(checked = wanted, onCheckedChange = { wanted = it })
+        }
+        if (running) {
+            Spacer(Modifier.size(24.dp))
+            val shown = address
+            if (shown == null) {
+                Text(stringResource(Res.string.wakan_pc_no_network), style = MaterialTheme.typography.bodyLarge)
+            } else {
+                Text(stringResource(Res.string.wakan_pc_hint), style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.size(12.dp))
+                Text(
+                    shown,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(16.dp))
+                            .padding(16.dp),
+                )
+                direct?.let {
+                    Spacer(Modifier.size(8.dp))
+                    Text(stringResource(Res.string.wakan_pc_direct, it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Spacer(Modifier.size(16.dp))
+                Text(
+                    stringResource(if (connected) Res.string.wakan_pc_connected else Res.string.wakan_pc_waiting),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** Over an IPTV screen while the computer plays it: says so, and for a film, the remote's buttons. */
+@Composable
+internal fun PcRemoteOverlay(
+    title: String,
+    seekable: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val report by WakanPc.report.collectAsState()
+    val playing by WakanPc.mediaPlaying.collectAsState()
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = modifier.background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(24.dp)).padding(24.dp),
+    ) {
+        Icon(MetrolistIcons.Filled.Devices, contentDescription = null, tint = Color.White, modifier = Modifier.size(48.dp))
+        Text(stringResource(Res.string.wakan_pc_on_pc), color = Color.White, style = MaterialTheme.typography.titleMedium)
+        Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        if (seekable) {
+            report?.let { Text("${clock(it.positionMs)} / ${clock(it.durationMs)}", color = Color.White.copy(alpha = 0.8f)) }
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilledIconButton(onClick = { WakanPc.seekMedia((report?.positionMs ?: 0) - 10_000) }, modifier = Modifier.tvFocusHighlight(CircleShape)) {
+                    Icon(MetrolistIcons.Outlined.Replay, contentDescription = null)
+                }
+                FilledIconButton(onClick = { WakanPc.mediaPlaying.value = !playing }, modifier = Modifier.size(64.dp).tvFocusHighlight(CircleShape)) {
+                    Icon(if (playing) MetrolistIcons.Filled.Pause else MetrolistIcons.Rounded.PlayArrow, contentDescription = null)
+                }
+                FilledIconButton(onClick = { WakanPc.seekMedia((report?.positionMs ?: 0) + 30_000) }, modifier = Modifier.tvFocusHighlight(CircleShape)) {
+                    Icon(MetrolistIcons.Outlined.FastForward, contentDescription = null)
+                }
+            }
+        }
+    }
+}
+
+private fun clock(ms: Long): String {
+    val total = ms.coerceAtLeast(0) / 1000
+    val hours = total / 3600
+    val minutes = total % 3600 / 60
+    val seconds = total % 60
+    return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds) else "%d:%02d".format(minutes, seconds)
+}

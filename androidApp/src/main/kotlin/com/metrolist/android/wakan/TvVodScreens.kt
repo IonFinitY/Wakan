@@ -6,6 +6,7 @@
 
 package com.metrolist.android.wakan
 
+import kotlinx.coroutines.awaitCancellation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -605,13 +606,36 @@ fun TvVodPlayerScreen(
                 .Builder(context)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
                 .build()
-                .apply {
-                    val url = if (episode) api.episodeUrl(id, extension) else api.movieUrl(id, extension)
-                    setMediaItem(MediaItem.fromUri(url), IptvResume.position(id, episode))
-                    playWhenReady = true
-                    prepare()
-                }
         }
+    val url = remember { if (episode) api.episodeUrl(id, extension) else api.movieUrl(id, extension) }
+    // Sent to the computer: it plays the film through the phone, which becomes its remote.
+    val onPc by WakanPc.connected.collectAsState()
+    val tvLabel = stringResource(Res.string.wakan_tv)
+    // Where the computer was when it left: the phone goes on from there.
+    var pcPosition by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(onPc) {
+        if (!onPc) {
+            player.setMediaItem(MediaItem.fromUri(url), pcPosition ?: IptvResume.position(id, episode))
+            player.playWhenReady = true
+            player.prepare()
+            return@LaunchedEffect
+        }
+        val start = if (player.playbackState == Player.STATE_IDLE) IptvResume.position(id, episode) else player.currentPosition
+        player.stop()
+        val stream = WakanPc.Media("vod:$id", url, url.substringBefore('?').endsWith(".m3u8"), live = false, title, tvLabel, start)
+        WakanPc.report.value = null
+        WakanPc.mediaPlaying.value = true
+        WakanPc.media.value = stream
+        try {
+            awaitCancellation()
+        } finally {
+            WakanPc.report.value?.takeIf { it.positionMs > 0 }?.let {
+                pcPosition = it.positionMs
+                IptvResume.save(id, episode, it.positionMs, it.durationMs)
+            }
+            WakanPc.media.compareAndSet(stream, null)
+        }
+    }
     TvTogetherEffect(
         player = player,
         target = WakanTvTogether.Target.Vod(id, episode, extension),
@@ -628,7 +652,7 @@ fun TvVodPlayerScreen(
             }
         player.addListener(listener)
         onDispose {
-            IptvResume.save(id, episode, player.currentPosition, player.duration.coerceAtLeast(0))
+            if (player.playbackState != Player.STATE_IDLE) IptvResume.save(id, episode, player.currentPosition, player.duration.coerceAtLeast(0))
             player.removeListener(listener)
             player.release()
         }
@@ -637,11 +661,17 @@ fun TvVodPlayerScreen(
     LaunchedEffect(player) {
         while (true) {
             delay(30_000)
-            IptvResume.save(id, episode, player.currentPosition, player.duration.coerceAtLeast(0))
+            val pc = WakanPc.report.value?.takeIf { WakanPc.media.value?.key == "vod:$id" }
+            when {
+                pc != null -> IptvResume.save(id, episode, pc.positionMs, pc.durationMs)
+                player.playbackState != Player.STATE_IDLE -> IptvResume.save(id, episode, player.currentPosition, player.duration.coerceAtLeast(0))
+            }
         }
     }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView(
+        if (onPc) {
+            PcRemoteOverlay(title = title, seekable = true, modifier = Modifier.align(Alignment.Center))
+        } else AndroidView(
             factory = {
                 PlayerView(it).apply {
                     useController = true

@@ -4,6 +4,7 @@ package com.metrolist.android.ui
 
 import com.metrolist.android.wakan.WakanLocalVideos
 import com.metrolist.android.wakan.WakanSmartShuffleEffect
+import com.metrolist.android.wakan.WakanPcEffect
 import com.metrolist.android.wakan.WakanTvTogether
 import com.metrolist.android.wakan.WakanTvTogetherRoutes
 import com.metrolist.android.wakan.WakanVideoProgressEffect
@@ -734,6 +735,7 @@ fun MetrolistApp(
 
         val playerConnection = playbackViewModel.playerConnection
         WakanVideoProgressEffect(playerConnection) // Wakan: resume videos where they were left
+        WakanPcEffect(playerConnection) // Wakan: what a computer plays when sent to it
         WakanSmartShuffleEffect(playerConnection) // Wakan: smart shuffle suggestions
         val playbackController = remember(playerConnection) { AndroidPlaybackController(playerConnection, coroutineScope) }
         var listenTogetherManager by remember(playerConnection) {
@@ -1059,6 +1061,7 @@ fun MetrolistApp(
                             onNavigateToTv = {
                                 navigator.navigate(if (Settings.shared.wakanIptvAccount.isBlank()) Screen.TvSetup else Screen.Tv)
                             },
+                            onNavigateToPc = { navigator.navigate(Screen.WakanPc) },
                             onLogout = {
                                 coroutineScope.launch {
                                     authManager.clearAllCredentials()

@@ -40,6 +40,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -148,12 +149,28 @@ fun TvPlayerScreen(
         }
     DisposableEffect(player) { onDispose { player.release() } }
 
+    // Sent to the computer: it plays the channel through the phone, which only shows what is on.
+    val onPc by WakanPc.connected.collectAsState()
+    val tvLabel = stringResource(Res.string.wakan_tv)
+
     // Every version of the channel, each as HLS then MPEG-TS: the first that plays wins.
-    LaunchedEffect(current.key) {
+    LaunchedEffect(current.key, onPc) {
         IptvLive.markWatched(current)
         failed = false
         infoVisible++
         val candidates = current.versions.flatMap { stream -> api.liveUrls(stream) }
+        if (onPc) {
+            player.stop()
+            val url = WakanPc.firstAnswering(candidates) ?: candidates.first()
+            val stream = WakanPc.Media("live:${current.key}", url, url.substringBefore('?').endsWith(".m3u8"), live = true, current.name, tvLabel, 0)
+            WakanPc.mediaPlaying.value = true
+            WakanPc.media.value = stream
+            try {
+                awaitCancellation()
+            } finally {
+                WakanPc.media.compareAndSet(stream, null)
+            }
+        }
         var index = 0
         fun start() {
             val url = candidates[index]
@@ -271,7 +288,9 @@ fun TvPlayerScreen(
                 }
             },
     ) {
-        AndroidView(
+        if (onPc) {
+            PcRemoteOverlay(title = current.name, seekable = false, modifier = Modifier.align(Alignment.Center))
+        } else AndroidView(
             factory = {
                 PlayerView(it).apply {
                     useController = false
