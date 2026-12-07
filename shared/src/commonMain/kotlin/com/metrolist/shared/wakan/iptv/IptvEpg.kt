@@ -16,9 +16,6 @@ object IptvEpg {
     // Read by the screens while the background update fills it: replaced whole, never changed in place.
     private val cache = MutableStateFlow<Map<String, Pair<Long, List<IptvProgram>>>>(emptyMap())
 
-    /** The last failure, for the diagnostic log. */
-    var lastError: Throwable? = null
-
     fun clear() {
         cache.value = emptyMap()
     }
@@ -44,8 +41,7 @@ object IptvEpg {
             } catch (cancelled: CancellationException) {
                 // The line left the screen: nothing learnt, nothing kept.
                 throw cancelled
-            } catch (failure: Exception) {
-                lastError = failure
+            } catch (_: Exception) {
                 emptyList()
             }.sortedBy { it.startMs }
                 .take(2)

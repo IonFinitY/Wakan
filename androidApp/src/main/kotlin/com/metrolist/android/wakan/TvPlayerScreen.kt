@@ -145,7 +145,6 @@ fun TvPlayerScreen(
                 .build()
                 .apply { playWhenReady = true }
         }
-    remember { WakanTvLog.install(context) }
     DisposableEffect(player) { onDispose { player.release() } }
 
     // Every version of the channel, each as HLS then MPEG-TS: the first that plays wins.
@@ -157,7 +156,6 @@ fun TvPlayerScreen(
         var index = 0
         fun start() {
             val url = candidates[index]
-            WakanTvLog.log("play ${current.name} try ${index + 1}/${candidates.size} url=$url")
             val item =
                 MediaItem.Builder().setUri(url).apply {
                     if (url.endsWith(".m3u8")) setMimeType(MimeTypes.APPLICATION_M3U8)
@@ -167,12 +165,7 @@ fun TvPlayerScreen(
         }
         val listener =
             object : Player.Listener {
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    WakanTvLog.log("state $playbackState")
-                }
-
                 override fun onPlayerError(error: PlaybackException) {
-                    WakanTvLog.log("play error ${error.errorCodeName} ${error.cause?.javaClass?.simpleName}: ${error.cause?.message} url=${candidates[index]}")
                     index++
                     if (index < candidates.size) start() else failed = true
                 }
@@ -365,7 +358,9 @@ private fun PreviewCard(
     modifier: Modifier = Modifier,
 ) {
     val account = remember { IptvAccounts.current() }
+    // Reset on each channel: the previous one's programme must not linger under the new name.
     val programs by produceState(IptvEpg.cached(channel), channel.key) {
+        value = IptvEpg.cached(channel)
         if (value == null && account != null) value = IptvEpg.nowAndNext(account, channel)
     }
     Column(
@@ -431,7 +426,9 @@ private fun InfoBar(
         visible = false
     }
     val account = remember { IptvAccounts.current() }
+    // Reset on each channel: the previous one's programme must not linger under the new name.
     val programs by produceState(IptvEpg.cached(channel), channel.key) {
+        value = IptvEpg.cached(channel)
         if (value == null && account != null) value = IptvEpg.nowAndNext(account, channel)
     }
     AnimatedVisibility(visible = visible && !hidden, enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
