@@ -376,7 +376,10 @@ fun LibraryContent(
     }
     val visibleAutoPlaylists =
         remember(autoPlaylists, hiddenItemKeys, effectiveFilter, contentFilterVersion) {
-            if (effectiveFilter in setOf(LibraryFilter.TRACKS, LibraryFilter.ARTISTS, LibraryFilter.ALBUMS, LibraryFilter.PODCASTS)) {
+            if (effectiveFilter == LibraryFilter.TRACKS) {
+                // Wakan: the phone's own music and videos stay in reach when the library shows songs.
+                autoPlaylists.filter { it.type.startsWith("wakan_local") }
+            } else if (effectiveFilter in setOf(LibraryFilter.ARTISTS, LibraryFilter.ALBUMS, LibraryFilter.PODCASTS)) {
                 emptyList()
             } else {
                 autoPlaylists.filterNot {

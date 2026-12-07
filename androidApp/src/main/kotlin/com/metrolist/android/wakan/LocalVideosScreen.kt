@@ -447,36 +447,6 @@ private fun LocalSongRow(
     }
 }
 
-/** The way to the phone's videos from the Videos tab, so they are found where videos are watched. */
-@Composable
-fun WakanPhoneVideosEntry(onClick: () -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp)
-                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(20.dp))
-                .clickable(onClick = onClick)
-                .padding(16.dp),
-    ) {
-        Icon(MetrolistIcons.Filled.Movie, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                stringResource(Res.string.wakan_local_videos_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                stringResource(Res.string.wakan_local_videos_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
 /** The library tile that opens the phone's music. */
 @Composable
 fun wakanLocalMusicTile() =

@@ -278,6 +278,7 @@ import com.metrolist.shared.generated.resources.error
 import com.metrolist.shared.generated.resources.filter_library
 import com.metrolist.shared.generated.resources.home
 import com.metrolist.shared.generated.resources.wakan_tab_music
+import com.metrolist.shared.generated.resources.wakan_videos
 import com.metrolist.shared.generated.resources.lastfm_session_expired_description
 import com.metrolist.shared.generated.resources.lastfm_session_expired_title
 import com.metrolist.shared.generated.resources.listen_together
@@ -858,7 +859,7 @@ fun MetrolistApp(
         val immersiveContent = remember { mutableStateOf(false) }
         val shouldRenderMiniPlayer = shouldShowMiniPlayer && !shouldHideMiniPlayerForIme
 
-        val topLevelScreens = remember { setOf(Screen.Home, Screen.Library, Screen.EasterEgg) }
+        val topLevelScreens = remember { setOf(Screen.Home, Screen.Videos, Screen.Library, Screen.EasterEgg) }
         val shouldShowTopBar =
             navigationState.topLevelRoute in topLevelScreens && currentRoute in topLevelScreens
 
@@ -1547,6 +1548,10 @@ fun MetrolistApp(
                                                             when (displayedTopBarRoute) {
                                                                 Screen.Home -> {
                                                                     stringResource(Res.string.wakan_tab_music)
+                                                                }
+
+                                                                Screen.Videos -> {
+                                                                    stringResource(Res.string.wakan_videos)
                                                                 }
 
                                                                 Screen.Library -> {

@@ -85,7 +85,7 @@ val Screen.labelRes: StringResource?
 val Screen.icon: ImageVector?
     get() =
         when (this) {
-            Screen.Home -> MetrolistIcons.Outlined.Home
+            Screen.Home -> MetrolistIcons.Outlined.MusicNote // Wakan: the Music tab
             Screen.Videos -> MetrolistIcons.Outlined.SmartDisplay
             Screen.Library -> MetrolistIcons.Outlined.LibraryMusic
             Screen.Search -> MetrolistIcons.Outlined.Search
@@ -99,7 +99,7 @@ val Screen.icon: ImageVector?
 val Screen.iconFilled: ImageVector?
     get() =
         when (this) {
-            Screen.Home -> MetrolistIcons.Filled.Home
+            Screen.Home -> MetrolistIcons.Filled.MusicNote
             Screen.Videos -> MetrolistIcons.Filled.SmartDisplay
             Screen.Library -> MetrolistIcons.Filled.LibraryMusic
             Screen.Search -> MetrolistIcons.Filled.Search
