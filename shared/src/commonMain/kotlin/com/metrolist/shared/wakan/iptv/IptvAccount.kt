@@ -38,31 +38,37 @@ object IptvAccounts {
     }
 
     /**
-     * Reads an account out of whatever the provider sent: an M3U or player_api link
+     * Reads the account out of whatever the provider sent: an M3U or player_api link
      * ("http://host:port/get.php?username=…&password=…"), or a message listing the address,
-     * the user name and the password. Null when one of the three is missing.
+     * the user name and the password. A message often lists several addresses (backup servers):
+     * one account each, in the order they appear, for the user to pick from.
      */
-    fun parse(text: String): IptvAccount? {
+    fun parseAll(text: String): List<IptvAccount> {
         val trimmed = text.trim()
-        val url = urlPattern.find(trimmed)?.value?.trimEnd('.', ',', ';', ')', '"', '\'')
-        if (url != null) {
-            val query = url.substringAfter('?', "")
-            val params =
-                query.split('&').mapNotNull { pair ->
-                    val key = pair.substringBefore('=', "").lowercase()
-                    val value = pair.substringAfter('=', "")
-                    if (key.isBlank() || value.isBlank()) null else key to decode(value)
-                }.toMap()
-            val user = params["username"]
-            val pass = params["password"]
-            if (user != null && pass != null) return IptvAccount(origin(url), user, pass)
-        }
+        val urls = urlPattern.findAll(trimmed).map { it.value.trimEnd('.', ',', ';', ')', '"', '\'') }.toList()
         val user = labelled(trimmed, userLabels)
         val pass = labelled(trimmed, passwordLabels)
-        val server = url?.let(::origin) ?: labelled(trimmed, serverLabels)?.let { if ("://" in it) origin(it) else "http://$it" }
-        if (server != null && user != null && pass != null) return IptvAccount(server, user, pass)
-        return null
+        val accounts =
+            urls.mapNotNull { url ->
+                val params =
+                    url.substringAfter('?', "").split('&').mapNotNull { pair ->
+                        val key = pair.substringBefore('=', "").lowercase()
+                        val value = pair.substringAfter('=', "")
+                        if (key.isBlank() || value.isBlank()) null else key to decode(value)
+                    }.toMap()
+                val linkUser = params["username"] ?: user
+                val linkPass = params["password"] ?: pass
+                if (linkUser != null && linkPass != null) IptvAccount(origin(url), linkUser, linkPass) else null
+            }.toMutableList()
+        if (accounts.isEmpty() && user != null && pass != null) {
+            labelled(trimmed, serverLabels)?.let { server ->
+                accounts += IptvAccount(if ("://" in server) origin(server) else "http://$server", user, pass)
+            }
+        }
+        return accounts.distinct()
     }
+
+    fun parse(text: String): IptvAccount? = parseAll(text).firstOrNull()
 
     /** "http://host:port/anything?x" → "http://host:port". */
     private fun origin(url: String): String {
@@ -77,7 +83,8 @@ object IptvAccounts {
         labels: List<String>,
     ): String? =
         labels.firstNotNullOfOrNull { label ->
-            Regex("""(?im)^\s*[^\w\n]*$label\s*[:=]\s*(\S+)""").find(text)?.groupValues?.get(1)
+            // Text read off a picture often puts the value on the line under its label, or drops the colon.
+            Regex("""(?im)^\s*[^\w\n]*$label\s*[:=]?[ \t]*(?:\n\s*)?([^\s:=]\S*)""").find(text)?.groupValues?.get(1)
         }
 
     private fun decode(value: String): String =

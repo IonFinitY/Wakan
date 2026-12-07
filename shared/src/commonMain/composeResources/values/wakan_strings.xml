@@ -114,4 +114,7 @@
     <string name="wakan_iptv_channels">Channels</string>
     <string name="wakan_iptv_previous_channel">Previous channel</string>
     <string name="wakan_iptv_all">All</string>
+    <string name="wakan_iptv_from_image">From a picture</string>
+    <string name="wakan_iptv_image_no_text">No text could be read on this picture.</string>
+    <string name="wakan_iptv_choose_server">Several addresses found: which one?</string>
 </resources>
