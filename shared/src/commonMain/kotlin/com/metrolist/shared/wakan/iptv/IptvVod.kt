@@ -6,6 +6,7 @@
 
 package com.metrolist.shared.wakan.iptv
 
+import com.metrolist.shared.settings.Settings
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -190,6 +191,32 @@ object IptvVod {
             .distinctBy { key(it) }
             .sortedBy { if (IptvNames.fold(it.title).startsWith(folded)) 0 else 1 }
             .take(200)
+    }
+
+    private fun favoriteKey(show: IptvShow) = (if (show.isSeries) "s" else "m") + show.id
+
+    private fun favoriteKeys(): List<String> = Settings.shared.wakanIptvVodFavorites.split('\n').filter { it.isNotBlank() }
+
+    fun isFavorite(show: IptvShow): Boolean = favoriteKey(show) in favoriteKeys()
+
+    fun toggleFavorite(show: IptvShow) {
+        val key = favoriteKey(show)
+        val current = favoriteKeys()
+        Settings.shared.wakanIptvVodFavorites = (if (key in current) current - key else listOf(key) + current).joinToString("\n")
+    }
+
+    /** The user's favourites among [shows], the last added first. */
+    fun favorites(shows: List<IptvShow>): List<IptvShow> {
+        val byKey = shows.associateBy { favoriteKey(it) }
+        return favoriteKeys().mapNotNull { byKey[it] }
+    }
+
+    /** Films stopped part way, to go on with. */
+    fun inProgress(shows: List<IptvShow>): List<IptvShow> {
+        val started = IptvResume.started(episode = false)
+        if (started.isEmpty()) return emptyList()
+        val byId = shows.filter { !it.isSeries }.associateBy { it.id }
+        return started.mapNotNull { byId[it] }
     }
 
     /** The same film is often listed in several shelves (genre, platform, year): shown once. */

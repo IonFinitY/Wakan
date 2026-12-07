@@ -279,6 +279,7 @@ import com.metrolist.shared.generated.resources.filter_library
 import com.metrolist.shared.generated.resources.home
 import com.metrolist.shared.generated.resources.wakan_tab_music
 import com.metrolist.shared.generated.resources.wakan_tv
+import com.metrolist.android.wakan.WakanTvTitle
 import com.metrolist.shared.generated.resources.wakan_videos
 import com.metrolist.shared.generated.resources.lastfm_session_expired_description
 import com.metrolist.shared.generated.resources.lastfm_session_expired_title
@@ -856,7 +857,9 @@ fun MetrolistApp(
                 navigationSuiteType.isNavigationBar
         val isImeVisible = WindowInsets.ime.asPaddingValues().calculateBottomPadding() > 0.dp
         val shouldHideMiniPlayerForIme = adaptiveLayout.heightBreakpoint == AdaptiveHeightBreakpoint.COMPACT && isImeVisible
-        val shouldShowMiniPlayer = hasMedia
+        // Wakan: the TV tab has its own player; music's bar would only cover the channels.
+        val isWakanTvRoute = currentRoute is Screen.Tv || currentRoute is Screen.TvShow
+        val shouldShowMiniPlayer = hasMedia && !isWakanTvRoute
         val immersiveContent = remember { mutableStateOf(false) }
         val shouldRenderMiniPlayer = shouldShowMiniPlayer && !shouldHideMiniPlayerForIme
 
@@ -1547,7 +1550,9 @@ fun MetrolistApp(
                                                 exit = if (navigationMotion.enabled) fadeOut(topBarEffectsSpec) else ExitTransition.None,
                                             ) {
                                                 val topBarTitle: @Composable () -> Unit = {
-                                                    AppTitleWithUpdateWarning(
+                                                    if (displayedTopBarRoute == Screen.Tv) {
+                                                        WakanTvTitle(stringResource(Res.string.wakan_tv))
+                                                    } else AppTitleWithUpdateWarning(
                                                         title =
                                                             when (displayedTopBarRoute) {
                                                                 Screen.Home -> {

@@ -228,8 +228,14 @@ class IptvApi(
     suspend fun shortEpg(
         streamId: Long,
         limit: Int = 2,
-    ): List<IptvProgram> {
-        val listings = (call("get_short_epg", "&stream_id=$streamId&limit=$limit") as? JsonObject)?.get("epg_listings") as? JsonArray
+    ): List<IptvProgram> = listings(call("get_short_epg", "&stream_id=$streamId&limit=$limit"))
+
+    /** The channel's whole guide as the provider keeps it (often the day before and after). */
+    suspend fun fullEpg(streamId: Long): List<IptvProgram> = listings(call("get_simple_data_table", "&stream_id=$streamId"))
+
+    @OptIn(ExperimentalEncodingApi::class)
+    private fun listings(answer: JsonElement): List<IptvProgram> {
+        val listings = (answer as? JsonObject)?.get("epg_listings") as? JsonArray
         return listings.orEmpty().mapNotNull { element ->
             val item = element as? JsonObject ?: return@mapNotNull null
             fun text(key: String) =

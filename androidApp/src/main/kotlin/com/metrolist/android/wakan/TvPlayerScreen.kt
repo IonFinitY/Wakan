@@ -406,7 +406,7 @@ private fun ProgramLines(
             program.description,
             color = Color.White.copy(alpha = 0.85f),
             style = MaterialTheme.typography.bodySmall,
-            maxLines = 4,
+            maxLines = 8,
             overflow = TextOverflow.Ellipsis,
         )
     }

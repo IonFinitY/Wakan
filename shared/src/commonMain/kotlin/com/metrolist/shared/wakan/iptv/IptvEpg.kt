@@ -6,6 +6,7 @@
 
 package com.metrolist.shared.wakan.iptv
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlin.time.Clock
@@ -14,6 +15,9 @@ import kotlin.time.Clock
 object IptvEpg {
     // Read by the screens while the background update fills it: replaced whole, never changed in place.
     private val cache = MutableStateFlow<Map<String, Pair<Long, List<IptvProgram>>>>(emptyMap())
+
+    /** The last failure, for the diagnostic log. */
+    var lastError: Throwable? = null
 
     fun clear() {
         cache.value = emptyMap()
@@ -32,9 +36,18 @@ object IptvEpg {
         cached(channel)?.let { return it }
         val now = Clock.System.now().toEpochMilliseconds()
         val programs =
-            runCatching { IptvApi(account).shortEpg(channel.epgStream.id, limit = 3) }
-                .getOrDefault(emptyList())
-                .filter { it.endMs > now }
+            try {
+                val api = IptvApi(account)
+                val id = channel.epgStream.id
+                // Some providers start the short guide at the beginning of the day, not now: then the full one.
+                api.shortEpg(id, limit = 10).filter { it.endMs > now }.ifEmpty { api.fullEpg(id).filter { it.endMs > now } }
+            } catch (cancelled: CancellationException) {
+                // The line left the screen: nothing learnt, nothing kept.
+                throw cancelled
+            } catch (failure: Exception) {
+                lastError = failure
+                emptyList()
+            }.sortedBy { it.startMs }
                 .take(2)
         // Kept until the current show ends, or ten minutes when the channel has no guide.
         val validUntil = programs.firstOrNull()?.endMs ?: (now + 10 * 60 * 1000L)
