@@ -52,7 +52,7 @@ fun EntryProviderScope<NavKey>.wakanVideoEntries(
         )
     }
     entry<Screen.TvVodPlayer>(metadata = navTabMetadata + detailViewModelMetadata) { route ->
-        TvVodPlayerScreen(id = route.id, episode = route.episode, extension = route.extension, onNavigateBack = { navigator.goBack() })
+        TvVodPlayerScreen(id = route.id, episode = route.episode, extension = route.extension, title = route.title, onNavigateBack = { navigator.goBack() })
     }
     entry<Screen.TvPlayer>(metadata = navTabMetadata + detailViewModelMetadata) { route ->
         TvPlayerScreen(channelKey = route.channelKey, onNavigateBack = { navigator.goBack() })

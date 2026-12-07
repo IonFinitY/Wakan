@@ -7,6 +7,8 @@ import com.metrolist.android.R
 import com.metrolist.android.deviceconnect.AndroidDeviceConnect
 import com.metrolist.android.playback.PlayerConnection
 import com.metrolist.android.playback.roomNeedsPlaybackService
+import com.metrolist.android.wakan.WakanTogetherPlayback
+import com.metrolist.android.wakan.WakanTvTogether
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.unknown_artist
 import com.metrolist.shared.listentogether.ListenTogetherConnectionState
@@ -171,10 +173,11 @@ object AndroidListenTogetherManager {
         return ListenTogetherManager(
             callerScope = scope,
             httpClient = createHttpClient(),
-            playback = playback,
+            // Wakan: IPTV players take part in rooms too.
+            playback = WakanTogetherPlayback(playback, scope),
             resolver =
                 androidListenTogetherTrackResolver(
-                    metadata = { GlobalYouTubeRepository.instance.getSongMetadata(it) },
+                    metadata = { id -> if (WakanTvTogether.isIptv(id)) null else GlobalYouTubeRepository.instance.getSongMetadata(id) },
                     fallbackArtist = { getString(Res.string.unknown_artist) },
                 ),
             monotonicClockMs = SystemClock::elapsedRealtime,

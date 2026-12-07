@@ -88,6 +88,7 @@ import androidx.media3.ui.PlayerView
 import com.metrolist.android.LocalMiniPlayerBottomInset
 import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.wakan_tv
 import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.wakan_iptv_all
 import com.metrolist.shared.generated.resources.wakan_iptv_add_favorite
@@ -586,6 +587,7 @@ fun TvVodPlayerScreen(
     id: Long,
     episode: Boolean,
     extension: String?,
+    title: String,
     onNavigateBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -610,6 +612,13 @@ fun TvVodPlayerScreen(
                     prepare()
                 }
         }
+    TvTogetherEffect(
+        player = player,
+        target = WakanTvTogether.Target.Vod(id, episode, extension),
+        title = title,
+        subtitle = stringResource(Res.string.wakan_tv),
+        thumbnail = null,
+    )
     DisposableEffect(player) {
         val listener =
             object : Player.Listener {
