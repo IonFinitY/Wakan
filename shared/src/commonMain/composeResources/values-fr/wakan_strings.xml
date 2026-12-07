@@ -64,4 +64,12 @@
     <string name="wakan_hidden_channels_entry">Chaînes masquées (%1$d)</string>
     <string name="wakan_hidden_channels_title">Chaînes masquées</string>
     <string name="wakan_unhide_channel">Démasquer</string>
+    <string name="wakan_local_videos_title">Vidéos du téléphone</string>
+    <string name="wakan_local_videos_desc">Les vidéos stockées sur ce téléphone</string>
+    <string name="wakan_local_videos_add">Ajouter un dossier</string>
+    <string name="wakan_local_videos_empty">Choisissez les dossiers où sont vos films, séries et vidéos (par exemple Movies). Seuls ces dossiers apparaîtront ici.</string>
+    <string name="wakan_local_videos_folder_empty">Aucune vidéo dans ce dossier.</string>
+    <string name="wakan_local_videos_remove">Retirer de Wakan</string>
+    <string name="wakan_local_videos_remove_confirm">Ne plus afficher « %1$s » dans Wakan ? Les fichiers restent sur le téléphone.</string>
+    <string name="wakan_tab_music">Musique</string>
 </resources>

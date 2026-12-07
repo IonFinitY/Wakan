@@ -50,7 +50,8 @@ fun WakanVideoProgressEffect(playerConnection: PlayerConnection) {
                 lastDurationMs = 0L
                 resumeChecked = false
             }
-            val isVideo = id != null && withContext(Dispatchers.IO) { WakanVideoHistory.isWakanVideo(id) }
+            val isVideo =
+                id != null && (WakanLocalVideos.isLocalVideoId(id) || withContext(Dispatchers.IO) { WakanVideoHistory.isWakanVideo(id) })
             val durationMs = playerConnection.duration.value
             if (isVideo && id != null && durationMs > 0) {
                 val positionMs = playerConnection.currentPositionMs()

@@ -5,6 +5,7 @@
 
 package com.metrolist.android.di
 
+import com.metrolist.android.wakan.WakanLocalVideos
 import coil3.ImageLoader
 import coil3.imageLoader
 import com.metrolist.android.playback.AudioCacheManager
@@ -62,6 +63,8 @@ val appModule =
 
         single<LocalAudioSource> {
             LocalAudioSource { id, song ->
+                // Wakan: the phone's own videos are read straight from their files.
+                WakanLocalVideos.playbackResource(id)?.let { return@LocalAudioSource it }
                 val storedSong = song ?: get<MusicDatabase>().dao().getSongById(id)?.toSongItem()
                 storedSong?.let { get<AudioCacheManager>().getCachedPlaybackResource(it) }
             }
