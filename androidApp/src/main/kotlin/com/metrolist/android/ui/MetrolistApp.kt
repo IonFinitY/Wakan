@@ -278,6 +278,7 @@ import com.metrolist.shared.generated.resources.error
 import com.metrolist.shared.generated.resources.filter_library
 import com.metrolist.shared.generated.resources.home
 import com.metrolist.shared.generated.resources.wakan_tab_music
+import com.metrolist.shared.generated.resources.wakan_tv
 import com.metrolist.shared.generated.resources.wakan_videos
 import com.metrolist.shared.generated.resources.lastfm_session_expired_description
 import com.metrolist.shared.generated.resources.lastfm_session_expired_title
@@ -500,7 +501,7 @@ fun MetrolistApp(
             onRejectPairing = AndroidDeviceConnect.manager::rejectPairing,
         )
         val initialStartRoute = remember { resolveAndPersistStartupScreen() }
-        val topLevelRoutes = remember { setOf(Screen.Home, Screen.Videos, Screen.Search, Screen.Library, Screen.EasterEgg) }
+        val topLevelRoutes = remember { setOf(Screen.Home, Screen.Videos, Screen.Tv, Screen.Search, Screen.Library, Screen.EasterEgg) }
         val navigationState =
             key(navigationSaveKey) {
                 rememberNavigationState(
@@ -859,7 +860,7 @@ fun MetrolistApp(
         val immersiveContent = remember { mutableStateOf(false) }
         val shouldRenderMiniPlayer = shouldShowMiniPlayer && !shouldHideMiniPlayerForIme
 
-        val topLevelScreens = remember { setOf(Screen.Home, Screen.Videos, Screen.Library, Screen.EasterEgg) }
+        val topLevelScreens = remember { setOf(Screen.Home, Screen.Videos, Screen.Tv, Screen.Library, Screen.EasterEgg) }
         val shouldShowTopBar =
             navigationState.topLevelRoute in topLevelScreens && currentRoute in topLevelScreens
 
@@ -1049,6 +1050,9 @@ fun MetrolistApp(
                             onNavigateToStatistics = { navigator.navigate(Screen.Statistics) },
                             onNavigateToIntegrations = { navigator.navigate(Screen.Integrations) },
                             onNavigateToSettings = { navigator.navigate(Screen.Settings) },
+                            onNavigateToTv = {
+                                navigator.navigate(if (Settings.shared.wakanIptvAccount.isBlank()) Screen.TvSetup else Screen.Tv)
+                            },
                             onLogout = {
                                 coroutineScope.launch {
                                     authManager.clearAllCredentials()
@@ -1552,6 +1556,10 @@ fun MetrolistApp(
 
                                                                 Screen.Videos -> {
                                                                     stringResource(Res.string.wakan_videos)
+                                                                }
+
+                                                                Screen.Tv -> {
+                                                                    stringResource(Res.string.wakan_tv)
                                                                 }
 
                                                                 Screen.Library -> {
@@ -2585,7 +2593,7 @@ fun resolveAndPersistStartupScreen(): Screen {
 
 fun NavKey.isVisibleNavigationScreen(): Boolean =
     when (this) {
-        Screen.Home, Screen.Videos, Screen.Search, Screen.Library, Screen.EasterEgg -> true
+        Screen.Home, Screen.Videos, Screen.Tv, Screen.Search, Screen.Library, Screen.EasterEgg -> true
         else -> false
     }
 

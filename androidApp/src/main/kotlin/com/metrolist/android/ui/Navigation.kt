@@ -1,6 +1,7 @@
 package com.metrolist.android.ui
 
 import com.metrolist.shared.generated.resources.wakan_tab_music
+import com.metrolist.shared.generated.resources.wakan_tv
 import com.metrolist.shared.generated.resources.wakan_videos
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -72,6 +73,7 @@ val Screen.labelRes: StringResource?
         when (this) {
             Screen.Home -> Res.string.wakan_tab_music // Wakan: "Music" beside "Videos"
             Screen.Videos -> Res.string.wakan_videos
+            Screen.Tv -> Res.string.wakan_tv
             Screen.Library -> Res.string.filter_library
             Screen.Search -> Res.string.search
             Screen.EasterEgg -> Res.string.mysterious_fourth_tab
@@ -87,6 +89,7 @@ val Screen.icon: ImageVector?
         when (this) {
             Screen.Home -> MetrolistIcons.Outlined.MusicNote // Wakan: the Music tab
             Screen.Videos -> MetrolistIcons.Outlined.SmartDisplay
+            Screen.Tv -> MetrolistIcons.Filled.Tv
             Screen.Library -> MetrolistIcons.Outlined.LibraryMusic
             Screen.Search -> MetrolistIcons.Outlined.Search
             Screen.Settings -> MetrolistIcons.Outlined.Settings
@@ -101,6 +104,7 @@ val Screen.iconFilled: ImageVector?
         when (this) {
             Screen.Home -> MetrolistIcons.Filled.MusicNote
             Screen.Videos -> MetrolistIcons.Filled.SmartDisplay
+            Screen.Tv -> MetrolistIcons.Filled.Tv
             Screen.Library -> MetrolistIcons.Filled.LibraryMusic
             Screen.Search -> MetrolistIcons.Filled.Search
             Screen.EasterEgg -> MetrolistIcons.Filled.QuestionMark
@@ -259,6 +263,8 @@ private fun floatingNavigationItems(): List<Screen> =
     buildList {
         if (Settings.shared.showBottomNavHome) add(Screen.Home)
         add(Screen.Videos)
+        // Wakan: the TV tab only exists once an IPTV subscription is set up.
+        if (Settings.shared.wakanIptvAccount.isNotBlank()) add(Screen.Tv)
         if (Settings.shared.showBottomNavLibrary) add(Screen.Library)
         if (Settings.shared.showBottomNavSearch) add(Screen.Search)
         if (isEmpty()) add(Screen.EasterEgg)
@@ -268,6 +274,8 @@ private fun visibleNavigationItems(): List<Screen> =
     buildList {
         if (Settings.shared.showBottomNavHome) add(Screen.Home)
         add(Screen.Videos)
+        // Wakan: the TV tab only exists once an IPTV subscription is set up.
+        if (Settings.shared.wakanIptvAccount.isNotBlank()) add(Screen.Tv)
         if (Settings.shared.showBottomNavSearch) add(Screen.Search)
         if (Settings.shared.showBottomNavLibrary) add(Screen.Library)
         if (isEmpty()) add(Screen.EasterEgg)

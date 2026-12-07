@@ -1,0 +1,481 @@
+/**
+ * Wakan — fork of Metrolist (https://github.com/MetrolistGroup/Metrolist)
+ * Copyright (C) 2026 NickDem
+ * Licensed under GPL-3.0
+ */
+
+package com.metrolist.android.wakan
+
+import android.content.pm.ActivityInfo
+import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import com.metrolist.android.playback.LocalPlayerConnection
+import com.metrolist.android.ui.LocalImmersiveContent
+import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.back
+import com.metrolist.shared.generated.resources.wakan_iptv_add_favorite
+import com.metrolist.shared.generated.resources.wakan_iptv_channels
+import com.metrolist.shared.generated.resources.wakan_iptv_next
+import com.metrolist.shared.generated.resources.wakan_iptv_previous_channel
+import com.metrolist.shared.generated.resources.wakan_iptv_remove_favorite
+import com.metrolist.shared.generated.resources.wakan_iptv_stream_failed
+import com.metrolist.shared.ui.components.images.AsyncImage
+import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.wakan.iptv.IptvAccounts
+import com.metrolist.shared.wakan.iptv.IptvApi
+import com.metrolist.shared.wakan.iptv.IptvChannel
+import com.metrolist.shared.wakan.iptv.IptvEpg
+import com.metrolist.shared.wakan.iptv.IptvLive
+import com.metrolist.shared.wakan.iptv.IptvProgram
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import org.jetbrains.compose.resources.stringResource
+import java.text.DateFormat
+import java.util.Date
+import kotlin.math.abs
+
+/**
+ * Live TV, full screen. Zapping as on a TV box: down (remote) or a swipe down opens the channel list
+ * on the left over the picture; choosing a channel shows what it is airing, choosing it again switches.
+ * Left/right (or a sideways swipe) go to the previous/next channel straight away.
+ */
+@Composable
+fun TvPlayerScreen(
+    channelKey: String,
+    onNavigateBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    val account = remember { IptvAccounts.current() } ?: return
+    val catalog by produceState<List<IptvChannel>?>(null) {
+        value = runCatching { IptvLive.visible(IptvLive.catalog(account)) }.getOrNull()
+    }
+    val channels = catalog ?: run {
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        return
+    }
+    val zapList = remember(channels) { WakanTvSession.zapList.ifEmpty { channels } }
+    val start = remember(channels) { channels.firstOrNull { it.key == channelKey } ?: zapList.firstOrNull() } ?: return
+    var current by remember { mutableStateOf(start) }
+    var previous by remember { mutableStateOf<IptvChannel?>(null) }
+    var listOpen by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf<IptvChannel?>(null) }
+    var infoVisible by remember { mutableIntStateOf(1) }
+    var failed by remember { mutableStateOf(false) }
+    var favoriteVersion by remember { mutableIntStateOf(0) }
+
+    FullscreenLandscape()
+
+    // Live TV and music never play together.
+    val playerConnection = LocalPlayerConnection.current
+    LaunchedEffect(Unit) { if (playerConnection?.isPlaying?.value == true) playerConnection.togglePlayPause() }
+
+    val api = remember(account) { IptvApi(account) }
+    val player = remember { ExoPlayer.Builder(context).build().apply { playWhenReady = true } }
+    DisposableEffect(player) { onDispose { player.release() } }
+
+    // Every version of the channel, each as HLS then MPEG-TS: the first that plays wins.
+    LaunchedEffect(current.key) {
+        IptvLive.markWatched(current)
+        failed = false
+        infoVisible++
+        val candidates = current.versions.flatMap { stream -> api.liveUrls(stream) }
+        var index = 0
+        fun start() {
+            val url = candidates[index]
+            val item =
+                MediaItem.Builder().setUri(url).apply {
+                    if (url.endsWith(".m3u8")) setMimeType(MimeTypes.APPLICATION_M3U8)
+                }.build()
+            player.setMediaItem(item)
+            player.prepare()
+        }
+        val listener =
+            object : Player.Listener {
+                override fun onPlayerError(error: PlaybackException) {
+                    index++
+                    if (index < candidates.size) start() else failed = true
+                }
+            }
+        player.addListener(listener)
+        start()
+        try {
+            awaitCancellation()
+        } finally {
+            player.removeListener(listener)
+        }
+    }
+
+    fun switchTo(channel: IptvChannel) {
+        if (channel.key != current.key) {
+            previous = current
+            current = channel
+        }
+        listOpen = false
+        preview = null
+    }
+
+    fun step(delta: Int) {
+        val at = zapList.indexOfFirst { it.key == current.key }
+        if (zapList.isEmpty()) return
+        switchTo(zapList[((if (at < 0) 0 else at) + delta).mod(zapList.size)])
+    }
+
+    BackHandler(enabled = listOpen) {
+        listOpen = false
+        preview = null
+    }
+
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(listOpen) { if (!listOpen) runCatching { focus.requestFocus() } }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .focusRequester(focus)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN || listOpen) return@onPreviewKeyEvent false
+                when (event.nativeKeyEvent.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                        listOpen = true
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        infoVisible++
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_CHANNEL_UP -> {
+                        step(1)
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+                        step(-1)
+                        true
+                    }
+                    KeyEvent.KEYCODE_LAST_CHANNEL -> {
+                        previous?.let { switchTo(it) }
+                        true
+                    }
+                    else -> false
+                }
+            }.pointerInput(Unit) {
+                detectTapGestures { infoVisible++ }
+            }.pointerInput(Unit) {
+                var dx = 0f
+                var dy = 0f
+                detectDragGestures(
+                    onDragStart = {
+                        dx = 0f
+                        dy = 0f
+                    },
+                    onDragEnd = {
+                        when {
+                            dy > 120 && abs(dy) > abs(dx) -> listOpen = true
+                            dx < -120 && abs(dx) > abs(dy) -> step(1)
+                            dx > 120 && abs(dx) > abs(dy) -> step(-1)
+                        }
+                    },
+                ) { _, drag ->
+                    dx += drag.x
+                    dy += drag.y
+                }
+            },
+    ) {
+        AndroidView(
+            factory = {
+                PlayerView(it).apply {
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    keepScreenOn = true
+                    this.player = player
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (failed) {
+            Text(
+                stringResource(Res.string.wakan_iptv_stream_failed),
+                color = Color.White,
+                modifier = Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).padding(16.dp),
+            )
+        }
+        InfoBar(
+            channel = current,
+            visibleToken = infoVisible,
+            hidden = listOpen,
+            isFavorite = remember(current.key, favoriteVersion) { IptvLive.isFavorite(current) },
+            onToggleFavorite = {
+                IptvLive.toggleFavorite(current)
+                favoriteVersion++
+            },
+            onPrevious = previous?.let { { switchTo(it) } },
+            onBack = onNavigateBack,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+        AnimatedVisibility(
+            visible = listOpen,
+            enter = slideInHorizontally { -it } + fadeIn(),
+            exit = slideOutHorizontally { -it } + fadeOut(),
+        ) {
+            ZapPanel(
+                channels = zapList,
+                current = current,
+                preview = preview,
+                onPreview = { preview = it },
+                onChoose = ::switchTo,
+            )
+        }
+    }
+}
+
+/** The channel list over the left of the picture, with what the highlighted channel is airing beside it. */
+@Composable
+private fun ZapPanel(
+    channels: List<IptvChannel>,
+    current: IptvChannel,
+    preview: IptvChannel?,
+    onPreview: (IptvChannel) -> Unit,
+    onChoose: (IptvChannel) -> Unit,
+) {
+    val start = remember(current.key) { channels.indexOfFirst { it.key == current.key }.coerceAtLeast(0) }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (start - 2).coerceAtLeast(0))
+    val firstFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { firstFocus.requestFocus() } }
+    Row(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxHeight()
+                .width(360.dp)
+                .background(Color.Black.copy(alpha = 0.85f)),
+        ) {
+            Text(
+                stringResource(Res.string.wakan_iptv_channels),
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(16.dp),
+            )
+            LazyColumn(state = listState) {
+                itemsIndexed(channels, key = { _, it -> it.key }) { index, channel ->
+                    val shown = preview ?: current
+                    TvChannelRow(
+                        channel = channel,
+                        selected = channel.key == shown.key,
+                        onClick = {
+                            // First choice shows what it airs, the second switches: no blind zapping.
+                            if (preview?.key == channel.key || channel.key == current.key) onChoose(channel) else onPreview(channel)
+                        },
+                        modifier =
+                            Modifier
+                                .then(if (index == start) Modifier.focusRequester(firstFocus) else Modifier)
+                                .onFocusPreview { onPreview(channel) },
+                    )
+                }
+            }
+        }
+        preview?.takeIf { it.key != current.key }?.let { PreviewCard(it, Modifier.padding(24.dp)) }
+    }
+}
+
+/** What a channel is airing, before switching to it. */
+@Composable
+private fun PreviewCard(
+    channel: IptvChannel,
+    modifier: Modifier = Modifier,
+) {
+    val account = remember { IptvAccounts.current() }
+    val programs by produceState(IptvEpg.cached(channel), channel.key) {
+        if (value == null && account != null) value = IptvEpg.nowAndNext(account, channel)
+    }
+    Column(
+        modifier
+            .width(360.dp)
+            .background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(16.dp))
+            .padding(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            channel.logo?.let { AsyncImage(url = it, contentDescription = null, modifier = Modifier.size(64.dp, 40.dp)) }
+            Spacer(Modifier.width(12.dp))
+            Text(channel.name, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+        programs.orEmpty().forEachIndexed { index, program ->
+            Spacer(Modifier.height(12.dp))
+            ProgramLines(program, isNext = index > 0)
+        }
+    }
+}
+
+@Composable
+private fun ProgramLines(
+    program: IptvProgram,
+    isNext: Boolean,
+) {
+    val time = DateFormat.getTimeInstance(DateFormat.SHORT)
+    val span = "${time.format(Date(program.startMs))} – ${time.format(Date(program.endMs))}"
+    Text(
+        if (isNext) stringResource(Res.string.wakan_iptv_next, program.title) else program.title,
+        color = Color.White,
+        style = if (isNext) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
+    Text(span, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
+    if (!isNext && program.description.isNotBlank()) {
+        Text(
+            program.description,
+            color = Color.White.copy(alpha = 0.85f),
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 4,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Name and programme along the bottom, shown a few seconds after each change or tap. */
+@Composable
+private fun InfoBar(
+    channel: IptvChannel,
+    visibleToken: Int,
+    hidden: Boolean,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    onPrevious: (() -> Unit)?,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var visible by remember { mutableStateOf(true) }
+    LaunchedEffect(visibleToken) {
+        visible = true
+        delay(5_000)
+        visible = false
+    }
+    val account = remember { IptvAccounts.current() }
+    val programs by produceState(IptvEpg.cached(channel), channel.key) {
+        if (value == null && account != null) value = IptvEpg.nowAndNext(account, channel)
+    }
+    AnimatedVisibility(visible = visible && !hidden, enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.7f))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.back), tint = Color.White)
+            }
+            channel.number?.let {
+                Text("$it", color = Color.White, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(end = 12.dp))
+            }
+            channel.logo?.let { AsyncImage(url = it, contentDescription = null, modifier = Modifier.size(72.dp, 44.dp)) }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(channel.name, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                programs.orEmpty().forEachIndexed { index, program -> ProgramLines(program, isNext = index > 0) }
+            }
+            IconButton(onClick = onToggleFavorite) {
+                Icon(
+                    if (isFavorite) MetrolistIcons.Filled.Favorite else MetrolistIcons.Filled.FavoriteBorder,
+                    contentDescription = stringResource(if (isFavorite) Res.string.wakan_iptv_remove_favorite else Res.string.wakan_iptv_add_favorite),
+                    tint = Color.White,
+                )
+            }
+            if (onPrevious != null) {
+                IconButton(onClick = onPrevious) {
+                    Icon(
+                        MetrolistIcons.Outlined.History,
+                        contentDescription = stringResource(Res.string.wakan_iptv_previous_channel),
+                        tint = Color.White,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Landscape, without system bars or the app's bars, for as long as the TV plays. */
+@Composable
+private fun FullscreenLandscape() {
+    val activity = LocalActivity.current
+    val view = LocalView.current
+    val immersive = LocalImmersiveContent.current
+    DisposableEffect(activity, view) {
+        immersive.value = true
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        val controller = activity?.window?.let { WindowCompat.getInsetsController(it, view) }
+        controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller?.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose {
+            immersive.value = false
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+}
+
+/** Reports when the remote's focus lands on this line. */
+private fun Modifier.onFocusPreview(onFocused: () -> Unit): Modifier = onFocusChanged { if (it.isFocused) onFocused() }

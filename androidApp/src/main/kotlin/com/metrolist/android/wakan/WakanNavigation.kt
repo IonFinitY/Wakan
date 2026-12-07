@@ -27,6 +27,21 @@ fun EntryProviderScope<NavKey>.wakanVideoEntries(
             onOpenWrapped = { navigator.navigate(Screen.VideoWrapped) },
         )
     }
+    entry<Screen.Tv>(metadata = navTabMetadata) {
+        TvScreen(onOpenChannel = { navigator.navigate(Screen.TvPlayer(it.key)) })
+    }
+    entry<Screen.TvPlayer>(metadata = navTabMetadata + detailViewModelMetadata) { route ->
+        TvPlayerScreen(channelKey = route.channelKey, onNavigateBack = { navigator.goBack() })
+    }
+    entry<Screen.TvSetup>(metadata = navTabMetadata + detailViewModelMetadata) {
+        TvSetupScreen(
+            onNavigateBack = { navigator.goBack() },
+            onConnected = {
+                navigator.goBack()
+                navigator.navigate(Screen.Tv)
+            },
+        )
+    }
     entry<Screen.VideoWatch>(metadata = navTabMetadata + detailViewModelMetadata) { route ->
         VideoWatchScreen(
             videoId = route.videoId,
