@@ -455,6 +455,7 @@ configurations
 
 dependencies {
     implementation(project(":shared"))
+    implementation(libs.mlkit.text.recognition)
 
     implementation(libs.activity)
     implementation(libs.androidx.exifinterface)

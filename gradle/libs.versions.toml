@@ -57,6 +57,8 @@ jmdns = "3.6.5"
 ktlintGradle = "14.2.0"
 
 [libraries]
+# Wakan: reads IPTV codes from a picture, on the device (model from Google Play services).
+mlkit-text-recognition = { module = "com.google.android.gms:play-services-mlkit-text-recognition", version = "19.0.1" }
 kotlin-annotations-jvm = { module = "org.jetbrains.kotlin:kotlin-annotations-jvm", version.ref = "kotlin" }
 robolectric = { module = "org.robolectric:robolectric", version = "4.18.1" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }

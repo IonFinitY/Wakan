@@ -8,6 +8,22 @@ package com.metrolist.android.wakan
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.metrolist.shared.generated.resources.cancel
+import com.metrolist.shared.generated.resources.wakan_iptv_choose_server
+import com.metrolist.shared.generated.resources.wakan_iptv_from_image
+import com.metrolist.shared.generated.resources.wakan_iptv_image_no_text
+import com.metrolist.shared.wakan.iptv.IptvAccount
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -117,12 +133,10 @@ fun TvSetupScreen(
     var account by remember { mutableStateOf(IptvAccounts.current()) }
     var subscription by remember { mutableStateOf<IptvSubscription?>(null) }
 
-    fun connect(input: String) {
-        val parsed = IptvAccounts.parse(input)
-        if (parsed == null) {
-            error = Res.string.wakan_iptv_not_found
-            return
-        }
+    var choices by remember { mutableStateOf<List<IptvAccount>>(emptyList()) }
+
+    fun connectTo(parsed: IptvAccount) {
+        choices = emptyList()
         busy = true
         error = null
         scope.launch {
@@ -144,6 +158,33 @@ fun TvSetupScreen(
             }
         }
     }
+
+    // Several addresses (the provider's backup servers): the user picks one.
+    fun connect(input: String) {
+        val found = IptvAccounts.parseAll(input)
+        when {
+            found.isEmpty() -> error = Res.string.wakan_iptv_not_found
+            found.size == 1 -> connectTo(found.first())
+            else -> choices = found
+        }
+    }
+
+    val imagePicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            busy = true
+            error = null
+            scope.launch {
+                val read = runCatching { readTextFromImage(context, uri) }.getOrNull().orEmpty()
+                busy = false
+                if (read.isBlank()) {
+                    error = Res.string.wakan_iptv_image_no_text
+                } else {
+                    text = read
+                    connect(read)
+                }
+            }
+        }
 
     Column(
         Modifier
@@ -191,6 +232,10 @@ fun TvSetupScreen(
                 },
                 enabled = !busy,
             ) { Text(stringResource(Res.string.wakan_iptv_paste)) }
+            FilledTonalButton(
+                onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                enabled = !busy,
+            ) { Text(stringResource(Res.string.wakan_iptv_from_image)) }
             OutlinedTextField(
                 value = text,
                 onValueChange = {
@@ -212,4 +257,43 @@ fun TvSetupScreen(
             }
         }
     }
+
+    if (choices.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { choices = emptyList() },
+            title = { Text(stringResource(Res.string.wakan_iptv_choose_server)) },
+            text = {
+                Column {
+                    choices.forEach { choice ->
+                        Text(
+                            choice.base,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .tvFocusHighlight(RoundedCornerShape(8.dp))
+                                    .clickable { connectTo(choice) }
+                                    .padding(vertical = 12.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { choices = emptyList() }) { Text(stringResource(Res.string.cancel)) } },
+        )
+    }
 }
+
+/** The text on a picture (a screenshot of the provider's message), read on the device. */
+private suspend fun readTextFromImage(
+    context: Context,
+    uri: Uri,
+): String =
+    suspendCancellableCoroutine { continuation ->
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        recognizer
+            .process(InputImage.fromFilePath(context, uri))
+            .addOnSuccessListener { continuation.resume(it.text) }
+            .addOnFailureListener { continuation.resumeWithException(it) }
+            .addOnCompleteListener { recognizer.close() }
+    }
