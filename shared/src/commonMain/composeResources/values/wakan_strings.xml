@@ -164,4 +164,16 @@
     <string name="wakan_iptv_page_hint">Paste the link or the message from your provider</string>
     <string name="wakan_iptv_page_send">Send to the TV</string>
     <string name="wakan_iptv_page_done">Received. You can go back to the TV.</string>
+    <string name="wakan_pc_entry">PC screen</string>
+    <string name="wakan_pc_entry_desc">Play what Wakan plays in a computer\'s browser</string>
+    <string name="wakan_pc_send">Send to the PC</string>
+    <string name="wakan_pc_hint">On the computer (Windows or Linux), open this address in Chrome, Edge or Firefox:</string>
+    <string name="wakan_pc_direct">If it does not open: %1$s</string>
+    <string name="wakan_pc_waiting">Waiting for the computer…</string>
+    <string name="wakan_pc_connected">The computer is connected: what you play now plays on it, and this phone is the remote.</string>
+    <string name="wakan_pc_no_network">Connect the phone to the home Wi-Fi.</string>
+    <string name="wakan_pc_on_pc">Playing on the PC</string>
+    <string name="wakan_pc_page_start">Click to start</string>
+    <string name="wakan_pc_page_idle">Play something in Wakan on the phone.</string>
+    <string name="wakan_pc_page_fullscreen">Full screen</string>
 </resources>

@@ -163,4 +163,16 @@
     <string name="wakan_iptv_page_hint">Colle le lien ou le message de ton fournisseur</string>
     <string name="wakan_iptv_page_send">Envoyer à la TV</string>
     <string name="wakan_iptv_page_done">Reçu. Tu peux retourner sur la TV.</string>
+    <string name="wakan_pc_entry">Écran du PC</string>
+    <string name="wakan_pc_entry_desc">Lire ce que joue Wakan dans le navigateur d’un ordinateur</string>
+    <string name="wakan_pc_send">Envoyer vers le PC</string>
+    <string name="wakan_pc_hint">Sur l’ordinateur (Windows ou Linux), ouvre cette adresse dans Chrome, Edge ou Firefox :</string>
+    <string name="wakan_pc_direct">Si elle ne s\'ouvre pas : %1$s</string>
+    <string name="wakan_pc_waiting">En attente de l’ordinateur…</string>
+    <string name="wakan_pc_connected">L’ordinateur est connecté : ce que tu lances joue dessus, et ce téléphone sert de télécommande.</string>
+    <string name="wakan_pc_no_network">Connecte le téléphone au Wi-Fi de la maison.</string>
+    <string name="wakan_pc_on_pc">Sur le PC</string>
+    <string name="wakan_pc_page_start">Cliquer pour commencer</string>
+    <string name="wakan_pc_page_idle">Lance quelque chose dans Wakan sur le téléphone.</string>
+    <string name="wakan_pc_page_fullscreen">Plein écran</string>
 </resources>
