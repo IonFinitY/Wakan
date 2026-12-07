@@ -70,6 +70,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusProperties
+import com.metrolist.shared.ui.LocalIsTv
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -340,11 +345,15 @@ private fun PosterCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Back from its sheet, the remote finds itself on this poster again.
     Column(
         modifier
+            .focusReturn("show-${show.id}")
             .tvFocusHighlight(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(2.dp),
+            .clickable {
+                WakanTvSession.opening("show-${show.id}")
+                onClick()
+            }.padding(2.dp),
     ) {
         Box(
             contentAlignment = Alignment.Center,
@@ -400,7 +409,9 @@ fun TvShowScreen(
         contentPadding = PaddingValues(bottom = 32.dp),
     ) {
         item(key = "back") {
-            IconButton(onClick = onNavigateBack) {
+            // The remote has its own Back: on a TV, OK on a first-focused arrow would just close the page.
+            val onTv = LocalIsTv.current
+            IconButton(onClick = onNavigateBack, modifier = Modifier.focusProperties { canFocus = !onTv }) {
                 Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.back))
             }
         }
@@ -440,7 +451,13 @@ fun TvShowScreen(
                         Text(stringResource(if (favorite) Res.string.wakan_iptv_remove_favorite else Res.string.wakan_iptv_add_favorite))
                     }
                     if (!series) {
-                        Button(onClick = { onPlay(current.id, false, current.extension, current.title) }, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp))) {
+                        Button(
+                            onClick = {
+                                WakanTvSession.opening("play-${current.id}")
+                                onPlay(current.id, false, current.extension, current.title)
+                            },
+                            modifier = Modifier.focusReturn("play-${current.id}", first = true).tvFocusHighlight(RoundedCornerShape(20.dp)),
+                        ) {
                             Icon(MetrolistIcons.Rounded.PlayArrow, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(Res.string.wakan_iptv_play))
@@ -489,8 +506,11 @@ fun TvShowScreen(
                         )
                     }
                 }
-                items(list.filter { it.season == chosen }, key = { "ep-${it.id}" }) { episode ->
-                    EpisodeRow(episode, onClick = {
+                val shown = list.filter { it.season == chosen }
+                items(shown, key = { "ep-${it.id}" }) { episode ->
+                    // The sheet opens on the first episode, unless the user comes back from another one.
+                    val first = remember { episode == shown.first() && !WakanTvSession.returningAny("episode-") }
+                    EpisodeRow(episode, first = first, onClick = {
                         onPlay(episode.id, true, episode.extension, "${current.title} · ${episode.title}")
                     })
                 }
@@ -499,18 +519,47 @@ fun TvShowScreen(
     }
 }
 
+/**
+ * Takes the focus back when the user returns from what [key] opened (WakanTvSession.opening),
+ * or whenever its screen shows when [first].
+ */
+@Composable
+private fun Modifier.focusReturn(
+    key: String,
+    first: Boolean = false,
+): Modifier {
+    val focus = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(key) {
+        if (WakanTvSession.returningTo(key) || first) {
+            // The screen we leave hands focus to the first button when it goes, at the end of the
+            // transition: keep it here until then.
+            repeat(15) {
+                if (!focused) runCatching { focus.requestFocus() }
+                delay(100)
+            }
+        }
+    }
+    return focusRequester(focus).onFocusChanged { focused = it.isFocused }
+}
+
 @Composable
 private fun EpisodeRow(
     episode: IptvEpisode,
+    first: Boolean,
     onClick: () -> Unit,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier =
             Modifier
+                .focusReturn("episode-${episode.id}", first)
                 .fillMaxWidth()
                 .tvFocusHighlight(RoundedCornerShape(12.dp))
-                .clickable(onClick = onClick)
+                .clickable {
+                    WakanTvSession.opening("episode-${episode.id}")
+                    onClick()
+                }
                 .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         Box(Modifier.size(width = 112.dp, height = 63.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))) {
@@ -592,7 +641,7 @@ fun TvVodPlayerScreen(
                     this.player = player
                     // The remote drives the controls as soon as the film opens.
                     isFocusable = true
-                    requestFocus()
+                    post { requestFocus() }
                 }
             },
             modifier = Modifier.fillMaxSize(),
@@ -604,7 +653,8 @@ fun TvVodPlayerScreen(
                 modifier = Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).padding(16.dp),
             )
         }
-        IconButton(onClick = onNavigateBack, modifier = Modifier.align(Alignment.TopStart)) {
+        // For touch only: the remote has its own back key, and OK belongs to the player's controls.
+        IconButton(onClick = onNavigateBack, modifier = Modifier.align(Alignment.TopStart).focusProperties { canFocus = false }) {
             Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.back), tint = Color.White)
         }
     }
@@ -633,7 +683,9 @@ fun TvActorScreen(
     }
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onNavigateBack) {
+            // The remote has its own Back: on a TV, OK on a first-focused arrow would just close the page.
+            val onTv = LocalIsTv.current
+            IconButton(onClick = onNavigateBack, modifier = Modifier.focusProperties { canFocus = !onTv }) {
                 Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.back))
             }
             Text(name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)

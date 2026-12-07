@@ -11,7 +11,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.focusGroup
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.metrolist.shared.generated.resources.wakan_iptv_setup_title
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.metrolist.shared.generated.resources.close
 import android.text.format.DateUtils
@@ -69,7 +75,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -113,6 +118,25 @@ object WakanTvSession {
 
     /** Live, films or series: chosen in the app bar, shown by the TV tab. */
     internal var tab by mutableStateOf(TvSectionTab.LIVE)
+
+    /** The line under the app bar, where the remote goes down to from the tabs. */
+    internal val contentFocus = FocusRequester()
+    internal var contentFocusAttached by mutableStateOf(false)
+
+    // What the user opened, one level inside the other (poster, then Play), for the remote to land
+    // on each again on the way back.
+    private val opened = ArrayDeque<String>()
+
+    internal fun opening(key: String) {
+        opened.remove(key)
+        opened.addLast(key)
+        while (opened.size > 4) opened.removeFirst()
+    }
+
+    /** True once, when the screen holding [key] shows again after the user opened it. */
+    internal fun returningTo(key: String): Boolean = opened.remove(key)
+
+    internal fun returningAny(prefix: String): Boolean = opened.any { it.startsWith(prefix) }
 }
 
 internal val IptvTheme.label: StringResource
@@ -138,6 +162,8 @@ private sealed interface TvFilter {
     ) : TvFilter
 }
 
+internal val LocalTvOpenSetup = staticCompositionLocalOf<() -> Unit> { {} }
+
 internal enum class TvSectionTab(
     val label: StringResource,
     val icon: ImageVector,
@@ -162,6 +188,7 @@ fun WakanTvTitle(title: String) {
                     Modifier
                         .clip(RoundedCornerShape(50))
                         .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .focusProperties { if (WakanTvSession.contentFocusAttached) down = WakanTvSession.contentFocus }
                         .tvFocusHighlight(RoundedCornerShape(50))
                         .clickable { WakanTvSession.tab = tab }
                         .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -184,17 +211,18 @@ fun TvScreen(
     onOpenChannel: (IptvChannel) -> Unit,
     onOpenShow: (IptvShow) -> Unit,
     onOpenActor: (String) -> Unit,
+    onOpenSetup: () -> Unit,
 ) {
     val account = remember { IptvAccounts.current() } ?: return
-    val context = LocalContext.current
-    remember { WakanTvLog.install(context) }
     // A day-old copy is updated on its own, in the background.
     LaunchedEffect(account) { if (IptvCatalogs.isStale()) IptvUpdater.start(account) }
     Column(Modifier.fillMaxSize().padding(top = tabContentTopPadding())) {
-        when (WakanTvSession.tab) {
-            TvSectionTab.LIVE -> TvLiveContent(onOpenChannel)
-            TvSectionTab.MOVIES -> TvVodContent(series = false, onOpenShow = onOpenShow, onOpenActor = onOpenActor)
-            TvSectionTab.SERIES -> TvVodContent(series = true, onOpenShow = onOpenShow, onOpenActor = onOpenActor)
+        CompositionLocalProvider(LocalTvOpenSetup provides onOpenSetup) {
+            when (WakanTvSession.tab) {
+                TvSectionTab.LIVE -> TvLiveContent(onOpenChannel)
+                TvSectionTab.MOVIES -> TvVodContent(series = false, onOpenShow = onOpenShow, onOpenActor = onOpenActor)
+                TvSectionTab.SERIES -> TvVodContent(series = true, onOpenShow = onOpenShow, onOpenActor = onOpenActor)
+            }
         }
     }
 }
@@ -231,11 +259,23 @@ internal fun TvFilterBar(
         )
         return
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    DisposableEffect(Unit) {
+        WakanTvSession.contentFocusAttached = true
+        onDispose { WakanTvSession.contentFocusAttached = false }
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.focusRequester(WakanTvSession.contentFocus).focusGroup(),
+    ) {
         filters(Modifier.weight(1f))
         TvUpdateBar(account)
         IconButton(onClick = { searching = true }, modifier = Modifier.tvFocusHighlight(CircleShape)) {
             Icon(MetrolistIcons.Outlined.Search, contentDescription = hint)
+        }
+        // The subscription: change it, send it to a TV, or forget it.
+        val openSetup = LocalTvOpenSetup.current
+        IconButton(onClick = openSetup, modifier = Modifier.tvFocusHighlight(CircleShape)) {
+            Icon(MetrolistIcons.Outlined.Settings, contentDescription = stringResource(Res.string.wakan_iptv_setup_title))
         }
     }
 }
@@ -384,6 +424,7 @@ private fun TvLiveContent(onOpenChannel: (IptvChannel) -> Unit) {
                         channel = channel,
                         onClick = {
                             WakanTvSession.zapList = flat
+                            WakanTvSession.opening("channel-${channel.key}")
                             onOpenChannel(channel)
                         },
                         onLongClick = {
@@ -412,13 +453,19 @@ internal fun TvChannelRow(
     LaunchedEffect(channel.key) {
         if (programs == null && account != null) {
             programs = IptvEpg.nowAndNext(account, channel)
-            WakanTvLog.log("epg ${channel.name} stream=${channel.epgStream.id} -> ${programs?.size} error=${IptvEpg.lastError}")
+        }
+    }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(channel.key) {
+        if (onLongClick != null && WakanTvSession.returningTo("channel-${channel.key}")) {
+            runCatching { focus.requestFocus() }
         }
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier =
             modifier
+                .focusRequester(focus)
                 .fillMaxWidth()
                 .then(if (selected) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
                 .tvFocusHighlight(RoundedCornerShape(12.dp))

@@ -107,6 +107,7 @@ import com.metrolist.shared.generated.resources.wakan_iptv_setup_title
 import com.metrolist.shared.generated.resources.wakan_iptv_unreachable
 import com.metrolist.shared.generated.resources.wakan_iptv_wrong_codes
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.wakan.iptv.IptvAccounts
 import com.metrolist.shared.wakan.iptv.IptvApi
@@ -246,13 +247,22 @@ fun TvSetupScreen(
                     fontWeight = FontWeight.Bold,
                 )
                 Text(current.base, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                SendToTvButton(current)
+                // A TV has no camera to read another TV's code.
+                if (!LocalIsTv.current) SendToTvButton(current)
                 TextButton(onClick = {
                     IptvAccounts.forget()
                     account = null
                     subscription = null
                 }) { Text(stringResource(Res.string.wakan_iptv_forget)) }
                 return@Column
+            }
+            // On a TV the phone is the easy way: its code comes first.
+            val onTv = LocalIsTv.current
+            if (onTv) {
+                PairingQrCode(onReceived = { received ->
+                    text = received
+                    connect(received)
+                })
             }
             Text(stringResource(Res.string.wakan_iptv_setup_desc), style = MaterialTheme.typography.bodyMedium)
             FilledTonalButton(
@@ -289,11 +299,13 @@ fun TvSetupScreen(
                     CircularProgressIndicator()
                 }
             }
-            // From the phone: what a TV needs, where typing with the remote is a chore.
-            PairingQrCode(onReceived = { received ->
-                text = received
-                connect(received)
-            })
+            // From another phone or a tablet.
+            if (!onTv) {
+                PairingQrCode(onReceived = { received ->
+                    text = received
+                    connect(received)
+                })
+            }
         }
     }
 
