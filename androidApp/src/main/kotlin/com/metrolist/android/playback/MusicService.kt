@@ -1,6 +1,8 @@
 package com.metrolist.android.playback
 
 import com.metrolist.android.wakan.installWakanPlaybackLogFile
+import com.metrolist.android.wakan.WakanTvTogether
+import com.metrolist.android.wakan.isWakanVideo
 import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.app.PendingIntent
@@ -3180,6 +3182,8 @@ class MusicService :
         queueCoordinator.playSongRadio(song, startPositionMs, startPlaying, startVideo)
     }
 
+    private var wakanRoomShowsVideo = false
+
     suspend fun playQueueFromRemote(
         songs: List<SongItem>,
         startIndex: Int,
@@ -3193,6 +3197,17 @@ class MusicService :
         }
         player.pause()
         player.cancelPendingQueuePlayback()
+        // Wakan: a host watching a YouTube video (not a music clip) has its guests watch it too, and
+        // back to music, the picture the room turned on goes away again.
+        val roomSong = songs.getOrNull(startIndex)
+        if (roomSong?.isWakanVideo == true) {
+            if (!videoMode.isVideoViewerVisible.value) wakanRoomShowsVideo = true
+            videoMode.selectVideoForQueue(roomSong)
+            WakanTvTogether.showVideo.tryEmit(Unit)
+        } else if (wakanRoomShowsVideo) {
+            wakanRoomShowsVideo = false
+            videoMode.clearVideoMode(resetViewerPreference = true)
+        }
         val requestId = player.latestQueuePlaybackRequestId
         val loaded =
             queueCoordinator.playQueueFromRemote(songs, startIndex, title) { song, isCurrent ->

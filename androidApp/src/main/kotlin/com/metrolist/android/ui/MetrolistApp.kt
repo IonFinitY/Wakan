@@ -4,6 +4,8 @@ package com.metrolist.android.ui
 
 import com.metrolist.android.wakan.WakanLocalVideos
 import com.metrolist.android.wakan.WakanSmartShuffleEffect
+import com.metrolist.android.wakan.WakanTvTogether
+import com.metrolist.android.wakan.WakanTvTogetherRoutes
 import com.metrolist.android.wakan.WakanVideoProgressEffect
 import com.metrolist.android.wakan.wakanVideoEntries
 import android.app.SearchManager
@@ -516,6 +518,7 @@ fun MetrolistApp(
         val startupPresentation = LocalStartupPresentation.current
         SideEffect { startupPresentation?.homeRequired = currentRoute == Screen.Home }
         val navigator = remember(navigationState) { Navigator(navigationState) }
+        WakanTvTogetherRoutes(navigator, currentRoute)
         val homeScrollToTopEvents =
             remember {
                 MutableSharedFlow<Long>(
@@ -1385,6 +1388,8 @@ fun MetrolistApp(
                             pendingOpenPlayer = false
                         }
                     }
+                    // Wakan: a Listen Together guest is shown the video its host started.
+                    LaunchedEffect(Unit) { WakanTvTogether.showVideo.collect { pendingOpenPlayer = true } }
 
                     LaunchedEffect(miniPlayerCollapsedBound) {
                         if (shouldShowMiniPlayer && !playerBottomSheetState.isExpanded &&

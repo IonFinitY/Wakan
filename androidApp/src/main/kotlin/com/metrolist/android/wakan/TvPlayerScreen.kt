@@ -78,6 +78,7 @@ import androidx.media3.ui.PlayerView
 import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.ui.LocalImmersiveContent
 import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.wakan_tv
 import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.wakan_iptv_add_favorite
 import com.metrolist.shared.generated.resources.wakan_iptv_channels
@@ -186,6 +187,20 @@ fun TvPlayerScreen(
         }
         listOpen = false
         preview = null
+    }
+
+    // Listen Together: the room sees this channel, and a guest's player follows the host's zapping.
+    TvTogetherEffect(
+        player = player,
+        target = WakanTvTogether.Target.Live(current.key),
+        title = current.name,
+        subtitle = stringResource(Res.string.wakan_tv),
+        thumbnail = current.logo,
+    )
+    DisposableEffect(channels) {
+        val switch = { key: String -> channels.firstOrNull { it.key == key }?.let(::switchTo) != null }
+        WakanTvTogether.switchLive = switch
+        onDispose { if (WakanTvTogether.switchLive === switch) WakanTvTogether.switchLive = null }
     }
 
     fun step(delta: Int) {
@@ -479,17 +494,26 @@ internal fun FullscreenLandscape() {
     val view = LocalView.current
     val immersive = LocalImmersiveContent.current
     DisposableEffect(activity, view) {
+        FullscreenHolders.count++
         immersive.value = true
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         val controller = activity?.window?.let { WindowCompat.getInsetsController(it, view) }
         controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller?.hide(WindowInsetsCompat.Type.systemBars())
         onDispose {
-            immersive.value = false
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            controller?.show(WindowInsetsCompat.Type.systemBars())
+            // One player can replace another (a Listen Together guest following the host): the one
+            // leaving last must not undo the one that just came.
+            if (--FullscreenHolders.count == 0) {
+                immersive.value = false
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                controller?.show(WindowInsetsCompat.Type.systemBars())
+            }
         }
     }
+}
+
+private object FullscreenHolders {
+    var count = 0
 }
 
 /** Reports when the remote's focus lands on this line. */
