@@ -192,6 +192,7 @@ fun VideosScreen(
     onOpenChannel: (String) -> Unit,
     onSignIn: () -> Unit,
     onOpenWrapped: () -> Unit,
+    onOpenPhoneVideos: () -> Unit,
     viewModel: VideosViewModel = viewModel { VideosViewModel() },
 ) {
     val playerConnection = LocalPlayerConnection.current
@@ -267,6 +268,7 @@ fun VideosScreen(
                             if (isHome) {
                                 {
                                     wakanContinueWatchingShelf(unfinished, ::playVideo)
+                                    item(key = "phone-videos") { WakanPhoneVideosEntry(onClick = onOpenPhoneVideos) }
                                     item(key = "video-wrapped") { WakanVideoWrappedCard(onClick = onOpenWrapped) }
                                     wakanHiddenChannelsEntry(hiddenChannelCount) { showHiddenChannels = true }
                                 }

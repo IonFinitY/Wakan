@@ -25,6 +25,7 @@ fun EntryProviderScope<NavKey>.wakanVideoEntries(
             onOpenChannel = { navigator.navigate(Screen.VideoChannel(it)) },
             onSignIn = { navigator.navigate(Screen.Login) },
             onOpenWrapped = { navigator.navigate(Screen.VideoWrapped) },
+            onOpenPhoneVideos = { navigator.navigate(Screen.LocalVideos()) },
         )
     }
     entry<Screen.VideoWatch>(metadata = navTabMetadata + detailViewModelMetadata) { route ->
@@ -56,8 +57,9 @@ fun EntryProviderScope<NavKey>.wakanVideoEntries(
         LocalVideosScreen(
             folder = folder,
             onNavigateBack = { navigator.goBack() },
-            onOpenFolder = { navigator.navigate(Screen.LocalVideos(it.treeUri, it.documentId, it.name)) },
+            onOpenFolder = { navigator.navigate(Screen.LocalVideos(it.treeUri, it.documentId, it.name, route.music)) },
             onOpenPlayer = { navigator.navigate(Screen.LocalVideoWatch) },
+            kind = if (route.music) WakanLocalKind.MUSIC else WakanLocalKind.VIDEO,
         )
     }
     entry<Screen.LocalVideoWatch>(metadata = navTabMetadata + detailViewModelMetadata) {
