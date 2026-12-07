@@ -73,4 +73,10 @@
     <string name="wakan_local_videos_remove">Remove from Wakan</string>
     <string name="wakan_local_videos_remove_confirm">Stop showing “%1$s” in Wakan? The files stay on the phone.</string>
     <string name="wakan_tab_music">Music</string>
+    <string name="wakan_local_music_title">Phone music</string>
+    <string name="wakan_local_music_desc">Songs stored on this phone</string>
+    <string name="wakan_local_music_empty">Choose the folders holding your music (for example Music). Only those folders show up here.</string>
+    <string name="wakan_local_music_folder_empty">No songs in this folder.</string>
+    <string name="wakan_local_play_all">Play all</string>
+    <string name="wakan_local_shuffle">Shuffle</string>
 </resources>

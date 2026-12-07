@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -66,7 +67,14 @@ import com.metrolist.shared.generated.resources.wakan_local_videos_remove
 import com.metrolist.shared.generated.resources.wakan_local_videos_remove_confirm
 import com.metrolist.shared.generated.resources.wakan_local_videos_title
 import com.metrolist.shared.ui.screens.LibraryAutoPlaylist
+import com.metrolist.shared.generated.resources.wakan_local_music_desc
+import com.metrolist.shared.generated.resources.wakan_local_music_empty
+import com.metrolist.shared.generated.resources.wakan_local_music_folder_empty
+import com.metrolist.shared.generated.resources.wakan_local_music_title
+import com.metrolist.shared.generated.resources.wakan_local_play_all
+import com.metrolist.shared.generated.resources.wakan_local_shuffle
 import com.metrolist.shared.generated.resources.wakan_local_videos_desc
+import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.wakan.WakanVideo
@@ -90,20 +98,24 @@ fun LocalVideosScreen(
     onNavigateBack: () -> Unit,
     onOpenFolder: (WakanLocalFolder) -> Unit,
     onOpenPlayer: () -> Unit,
+    kind: WakanLocalKind = WakanLocalKind.VIDEO,
 ) {
     val context = LocalContext.current
     val playerConnection = LocalPlayerConnection.current
     val bottomInset = LocalMiniPlayerBottomInset.current
+    val music = kind == WakanLocalKind.MUSIC
     var revision by remember { mutableStateOf(0) }
     var folders by remember { mutableStateOf<List<WakanLocalFolder>?>(null) }
     var videos by remember { mutableStateOf<List<WakanLocalVideo>>(emptyList()) }
-    val thumbnails = remember { mutableStateMapOf<String, Pair<String?, Long?>>() }
+    val thumbnails = remember { mutableStateMapOf<String, WakanLocalDetails>() }
     var folderToRemove by remember { mutableStateOf<WakanLocalFolder?>(null) }
+
+    fun songOf(file: WakanLocalVideo) = WakanLocalVideos.toSongItem(file, thumbnails[file.id])
 
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null) {
-                WakanLocalVideos.addFolder(context, uri)
+                WakanLocalVideos.addFolder(context, uri, kind)
                 revision++
             }
         }
@@ -111,18 +123,18 @@ fun LocalVideosScreen(
     LaunchedEffect(folder?.key, revision) {
         withContext(Dispatchers.IO) {
             if (folder == null) {
-                folders = WakanLocalVideos.folders(context)
+                folders = WakanLocalVideos.folders(context, kind)
                 videos = emptyList()
             } else {
-                val (subfolders, files) = WakanLocalVideos.list(context, folder)
+                val (subfolders, files) = WakanLocalVideos.list(context, folder, kind)
                 folders = subfolders
                 videos = files
             }
         }
-        // Thumbnails and durations come one by one so the list shows up at once.
+        // Pictures, durations and tags come one by one so the list shows up at once.
         withContext(Dispatchers.IO) {
             videos.forEach { video ->
-                if (video.id !in thumbnails) thumbnails[video.id] = WakanLocalVideos.thumbnail(context, video)
+                if (video.id !in thumbnails) thumbnails[video.id] = WakanLocalVideos.details(context, video)
             }
         }
     }
@@ -133,7 +145,7 @@ fun LocalVideosScreen(
                 Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.back))
             }
             Text(
-                text = folder?.name ?: stringResource(Res.string.wakan_local_videos_title),
+                text = folder?.name ?: stringResource(if (music) Res.string.wakan_local_music_title else Res.string.wakan_local_videos_title),
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -151,7 +163,7 @@ fun LocalVideosScreen(
         ) {
             if (folder == null) {
                 if (shownFolders.isEmpty()) {
-                    item { WakanMessage(stringResource(Res.string.wakan_local_videos_empty)) }
+                    item { WakanMessage(stringResource(if (music) Res.string.wakan_local_music_empty else Res.string.wakan_local_videos_empty)) }
                 }
                 item {
                     FilledTonalButton(
@@ -164,17 +176,50 @@ fun LocalVideosScreen(
                     }
                 }
             } else if (shownFolders.isEmpty() && videos.isEmpty()) {
-                item { WakanMessage(stringResource(Res.string.wakan_local_videos_folder_empty)) }
+                item {
+                    WakanMessage(
+                        stringResource(if (music) Res.string.wakan_local_music_folder_empty else Res.string.wakan_local_videos_folder_empty),
+                    )
+                }
+            } else if (music && videos.isNotEmpty()) {
+                item {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        FilledTonalButton(onClick = { playerConnection?.playLocalMusic(videos.map { songOf(it) }, 0, shuffle = false) }) {
+                            Icon(MetrolistIcons.Rounded.PlayArrow, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(Res.string.wakan_local_play_all))
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        FilledTonalButton(onClick = {
+                            val queue = videos.map { songOf(it) }
+                            playerConnection?.playLocalMusic(queue, queue.indices.random(), shuffle = true)
+                        }) {
+                            Icon(MetrolistIcons.Rounded.Shuffle, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(Res.string.wakan_local_shuffle))
+                        }
+                    }
+                }
             }
             itemsIndexed(shownFolders, key = { _, it -> "folder-${it.key}" }) { _, item ->
                 FolderRow(
                     folder = item,
+                    music = music,
                     onClick = { onOpenFolder(item) },
                     onRemove = if (folder == null) ({ folderToRemove = item }) else null,
                 )
             }
             itemsIndexed(videos, key = { _, it -> it.id }) { index, video ->
-                val (thumbnail, durationMs) = thumbnails[video.id] ?: (null to null)
+                val details = thumbnails[video.id]
+                if (music) {
+                    LocalSongRow(
+                        song = songOf(video),
+                        onClick = { playerConnection?.playLocalMusic(videos.map { songOf(it) }, index, shuffle = false) },
+                    )
+                    return@itemsIndexed
+                }
+                val thumbnail = details?.thumbnail
+                val durationMs = details?.durationMs
                 WakanVideoRow(
                     video =
                         WakanVideo(
@@ -187,8 +232,7 @@ fun LocalVideosScreen(
                             metadata = video.sizeBytes.takeIf { it > 0 }?.let { Formatter.formatShortFileSize(context, it) },
                         ),
                     onClick = {
-                        val queue =
-                            videos.map { WakanLocalVideos.toSongItem(it, thumbnails[it.id]?.first, thumbnails[it.id]?.second) }
+                        val queue = videos.map { songOf(it) }
                         playerConnection?.playLocalVideos(queue, index)
                         onOpenPlayer()
                     },
@@ -204,7 +248,7 @@ fun LocalVideosScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        WakanLocalVideos.removeFolder(context, target)
+                        WakanLocalVideos.removeFolder(context, target, kind)
                         folderToRemove = null
                         revision++
                     },
@@ -218,6 +262,7 @@ fun LocalVideosScreen(
 @Composable
 private fun FolderRow(
     folder: WakanLocalFolder,
+    music: Boolean,
     onClick: () -> Unit,
     onRemove: (() -> Unit)?,
 ) {
@@ -225,7 +270,11 @@ private fun FolderRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
-        Icon(MetrolistIcons.Filled.Movie, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Icon(
+            if (music) MetrolistIcons.Rounded.MusicNote else MetrolistIcons.Filled.Movie,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+        )
         Spacer(Modifier.width(16.dp))
         Text(
             text = folder.name,
@@ -326,6 +375,117 @@ fun LocalVideoWatchScreen(onNavigateBack: () -> Unit) {
         }
     }
 }
+
+/** Plays the folder's songs from [startIndex] as music, without any YouTube radio after them. */
+fun PlayerConnection.playLocalMusic(
+    queue: List<SongItem>,
+    startIndex: Int,
+    shuffle: Boolean,
+) {
+    if (queue.isEmpty()) return
+    playQueue(songs = queue, startIndex = startIndex.coerceIn(queue.indices), finite = true, shuffleModeEnabled = shuffle)
+}
+
+/** A song of the phone: its cover (or a note), title, artist and length. */
+@Composable
+private fun LocalSongRow(
+    song: SongItem,
+    onClick: () -> Unit,
+) {
+    val playing = LocalPlayerConnection.current?.currentSong?.collectAsState()?.value?.id == song.id
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .then(if (playing) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier
+                    .size(48.dp)
+                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)),
+        ) {
+            if (song.thumbnail == null) {
+                Icon(MetrolistIcons.Rounded.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                AsyncImage(
+                    url = song.thumbnail,
+                    contentDescription = song.title,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = song.title,
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = song.artists.joinToString { it.name },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        song.duration?.let { seconds ->
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = formatClock(seconds * 1000),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** The way to the phone's videos from the Videos tab, so they are found where videos are watched. */
+@Composable
+fun WakanPhoneVideosEntry(onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(20.dp))
+                .clickable(onClick = onClick)
+                .padding(16.dp),
+    ) {
+        Icon(MetrolistIcons.Filled.Movie, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(Res.string.wakan_local_videos_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                stringResource(Res.string.wakan_local_videos_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** The library tile that opens the phone's music. */
+@Composable
+fun wakanLocalMusicTile() =
+    LibraryAutoPlaylist(
+        WakanLocalVideos.MUSIC_LIBRARY_TILE,
+        stringResource(Res.string.wakan_local_music_title),
+        stringResource(Res.string.wakan_local_music_desc),
+        MetrolistIcons.Rounded.MusicNote,
+    )
 
 /** The library tile that opens the phone's videos. */
 @Composable

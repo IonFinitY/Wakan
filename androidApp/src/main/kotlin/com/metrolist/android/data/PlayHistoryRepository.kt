@@ -174,7 +174,7 @@ class PlayHistoryRepository(
         if (song.id.isBlank()) return@withContext
         // Wakan: videos from the Videos tab go to Wakan's own video history, not to music statistics.
         if (WakanVideoHistory.recordWatch(song.id, playTimeMs)) return@withContext
-        if (WakanLocalVideos.isLocalVideoId(song.id)) return@withContext
+        if (WakanLocalVideos.isLocalId(song.id)) return@withContext
         database.withDatabaseTransaction {
             dao.upsertHistorySong(song)
             dao.incrementTotalPlayTime(song.id, playTimeMs)

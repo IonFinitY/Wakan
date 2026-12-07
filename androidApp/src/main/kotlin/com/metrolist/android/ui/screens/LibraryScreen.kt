@@ -6,6 +6,7 @@
 
 package com.metrolist.android.ui.screens
 
+import com.metrolist.android.wakan.wakanLocalMusicTile
 import com.metrolist.android.wakan.wakanLocalVideosTile
 import android.content.Context
 import android.content.Intent
@@ -297,8 +298,13 @@ fun LibraryScreen(
     val topPadding = tabContentTopPadding()
     val hasNewUploads by UploadNotificationState.hasNewUploads.collectAsStateWithLifecycle()
     val moreOptionsLabel = stringResource(Res.string.more_options)
-    // Wakan: the phone's own videos sit with the other built-in collections.
-    val autoPlaylists = libraryAutoPlaylists(hasNewUploads) + wakanLocalVideosTile()
+    // Wakan: the phone's own music and videos sit right after the downloads, with the other built-in collections.
+    val wakanPhoneTiles = listOf(wakanLocalMusicTile(), wakanLocalVideosTile())
+    val autoPlaylists =
+        libraryAutoPlaylists(hasNewUploads).let { tiles ->
+            val at = tiles.indexOfFirst { it.type == "downloaded" }.let { if (it >= 0) it + 1 else tiles.indexOfFirst { it.type == "liked" } + 1 }
+            tiles.take(at) + wakanPhoneTiles + tiles.drop(at)
+        }
 
     fun share(
         url: String,

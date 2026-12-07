@@ -9,6 +9,7 @@ package com.metrolist.android.wakan
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -19,6 +20,25 @@ import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.youtube.playback.PlaybackResource
 import java.io.File
 import java.security.MessageDigest
+
+/** What a set of phone folders holds: the library has one tile for each. */
+enum class WakanLocalKind(
+    internal val idPrefix: String,
+    internal val prefsKey: String,
+    internal val extensions: Set<String>,
+    internal val mimePrefix: String,
+) {
+    VIDEO("wakanlocal:", "folders", setOf("mp4", "mkv", "webm", "mov", "avi", "m4v", "3gp", "ts"), "video/"),
+    MUSIC("wakanlocalaudio:", "music_folders", setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma"), "audio/"),
+}
+
+/** What the file itself says: a picture (video frame or album art), duration, and for music its tags. */
+data class WakanLocalDetails(
+    val thumbnail: String?,
+    val durationMs: Long?,
+    val title: String? = null,
+    val artist: String? = null,
+)
 
 /** A folder of the phone shown in Wakan's library: one the user picked, or a subfolder of it. */
 data class WakanLocalFolder(
@@ -37,6 +57,7 @@ data class WakanLocalVideo(
     val folderName: String,
     val sizeBytes: Long,
     val modifiedAt: Long,
+    val kind: WakanLocalKind = WakanLocalKind.VIDEO,
 )
 
 /**
@@ -45,19 +66,30 @@ data class WakanLocalVideo(
  */
 object WakanLocalVideos {
     const val LIBRARY_TILE = "wakan_local_videos"
-    private const val ID_PREFIX = "wakanlocal:"
+    const val MUSIC_LIBRARY_TILE = "wakan_local_music"
     private const val PREFS = "wakan_local_videos"
-    private const val KEY_FOLDERS = "folders"
-    private val VIDEO_EXTENSIONS = setOf("mp4", "mkv", "webm", "mov", "avi", "m4v", "3gp", "ts")
 
-    fun isLocalVideoId(id: String?): Boolean = id?.startsWith(ID_PREFIX) == true
+    /** Separates the fields of a cached details file; taken out of the tags before they are written. */
+    private const val FIELD = "|~|"
 
-    fun idFor(uri: String): String = ID_PREFIX + uri
+    fun kindOf(id: String?): WakanLocalKind? =
+        id?.let { value -> WakanLocalKind.entries.firstOrNull { value.startsWith(it.idPrefix) } }
+
+    /** A phone video (not music): it resumes where it stopped and is played with its picture. */
+    fun isLocalVideoId(id: String?): Boolean = kindOf(id) == WakanLocalKind.VIDEO
+
+    /** Any phone file, video or music: never looked up on YouTube nor written to the watch history. */
+    fun isLocalId(id: String?): Boolean = kindOf(id) != null
+
+    fun idFor(
+        uri: String,
+        kind: WakanLocalKind = WakanLocalKind.VIDEO,
+    ): String = kind.idPrefix + uri
 
     /** What the player plays for [id]: the file itself, picture and sound in one stream. */
     fun playbackResource(id: String): PlaybackResource? {
-        if (!isLocalVideoId(id)) return null
-        val uri = id.removePrefix(ID_PREFIX)
+        val kind = kindOf(id) ?: return null
+        val uri = id.removePrefix(kind.idPrefix)
         return PlaybackResource(
             videoId = id,
             url = uri,
@@ -67,12 +99,15 @@ object WakanLocalVideos {
             requireBoundedRange = false,
             clientName = "wakan_local",
             profileId = "wakan_local",
-            videoUrl = uri,
+            videoUrl = if (kind == WakanLocalKind.VIDEO) uri else null,
         )
     }
 
-    fun folders(context: Context): List<WakanLocalFolder> {
-        val stored = prefs(context).getStringSet(KEY_FOLDERS, emptySet()).orEmpty()
+    fun folders(
+        context: Context,
+        kind: WakanLocalKind = WakanLocalKind.VIDEO,
+    ): List<WakanLocalFolder> {
+        val stored = stored(context, kind)
         val granted = context.contentResolver.persistedUriPermissions.map { it.uri.toString() }.toSet()
         return stored
             .filter { it in granted }
@@ -86,29 +121,31 @@ object WakanLocalVideos {
     fun addFolder(
         context: Context,
         treeUri: Uri,
+        kind: WakanLocalKind = WakanLocalKind.VIDEO,
     ) {
         context.contentResolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        val prefs = prefs(context)
-        val current = prefs.getStringSet(KEY_FOLDERS, emptySet()).orEmpty()
-        prefs.edit { putStringSet(KEY_FOLDERS, current + treeUri.toString()) }
+        prefs(context).edit { putStringSet(kind.prefsKey, stored(context, kind) + treeUri.toString()) }
     }
 
     fun removeFolder(
         context: Context,
         folder: WakanLocalFolder,
+        kind: WakanLocalKind = WakanLocalKind.VIDEO,
     ) {
-        val prefs = prefs(context)
-        val current = prefs.getStringSet(KEY_FOLDERS, emptySet()).orEmpty()
-        prefs.edit { putStringSet(KEY_FOLDERS, current - folder.treeUri) }
-        runCatching {
-            context.contentResolver.releasePersistableUriPermission(folder.treeUri.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        prefs(context).edit { putStringSet(kind.prefsKey, stored(context, kind) - folder.treeUri) }
+        // The same folder may also be chosen for the other kind: keep the access it still needs.
+        if (WakanLocalKind.entries.none { folder.treeUri in stored(context, it) }) {
+            runCatching {
+                context.contentResolver.releasePersistableUriPermission(folder.treeUri.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
         }
     }
 
-    /** The subfolders holding at least one video, and the videos, of [folder]. Blocking: call off the main thread. */
+    /** The subfolders holding at least one file of [kind], and those files, of [folder]. Blocking: call off the main thread. */
     fun list(
         context: Context,
         folder: WakanLocalFolder,
+        kind: WakanLocalKind = WakanLocalKind.VIDEO,
     ): Pair<List<WakanLocalFolder>, List<WakanLocalVideo>> {
         val folders = mutableListOf<WakanLocalFolder>()
         val videos = mutableListOf<WakanLocalVideo>()
@@ -116,19 +153,20 @@ object WakanLocalVideos {
             when {
                 child.isDirectory -> {
                     val sub = WakanLocalFolder(folder.treeUri, child.documentId, child.name)
-                    if (containsVideo(context, sub, depth = 3)) folders += sub
+                    if (contains(context, sub, kind, depth = 3)) folders += sub
                 }
 
-                child.isVideo -> {
+                child.isOf(kind) -> {
                     val uri = DocumentsContract.buildDocumentUriUsingTree(folder.treeUri.toUri(), child.documentId).toString()
                     videos +=
                         WakanLocalVideo(
-                            id = idFor(uri),
+                            id = idFor(uri, kind),
                             uri = uri,
                             title = child.name.substringBeforeLast('.'),
                             folderName = folder.name,
                             sizeBytes = child.size,
                             modifiedAt = child.modifiedAt,
+                            kind = kind,
                         )
                 }
             }
@@ -138,48 +176,96 @@ object WakanLocalVideos {
         return folders.sortedWith(compareBy(natural) { it.name }) to videos.sortedWith(compareBy(natural) { it.title })
     }
 
-    /** A frame from the video, cached as a small JPEG; its path serves as the thumbnail everywhere. */
-    fun thumbnail(
+    /**
+     * A picture (a frame of the video, or the album art of a song) cached as a small JPEG, with the
+     * duration and, for music, the title and artist tags. Blocking: call off the main thread.
+     */
+    fun details(
         context: Context,
-        video: WakanLocalVideo,
-    ): Pair<String?, Long?> {
+        file: WakanLocalVideo,
+    ): WakanLocalDetails {
         val dir = File(context.cacheDir, "wakan-local-thumbs").apply { mkdirs() }
-        val name = sha1(video.uri + video.modifiedAt + video.sizeBytes)
+        val name = sha1(file.uri + file.modifiedAt + file.sizeBytes)
         val image = File(dir, "$name.jpg")
-        val duration = File(dir, "$name.duration")
-        if (image.exists() && duration.exists()) {
-            return image.absolutePath to duration.readText().toLongOrNull()
+        val info = File(dir, "$name.info")
+        if (info.exists()) {
+            val fields = info.readText().split(FIELD)
+            return WakanLocalDetails(
+                thumbnail = image.takeIf { it.exists() }?.let { "file://" + it.absolutePath },
+                durationMs = fields.getOrNull(0)?.toLongOrNull()?.takeIf { it > 0 },
+                title = fields.getOrNull(1)?.ifBlank { null },
+                artist = fields.getOrNull(2)?.ifBlank { null },
+            )
         }
+        val music = file.kind == WakanLocalKind.MUSIC
         val retriever = MediaMetadataRetriever()
         return try {
-            retriever.setDataSource(context, video.uri.toUri())
+            retriever.setDataSource(context, file.uri.toUri())
             val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
-            val at = ((durationMs ?: 0L) / 10).coerceAtMost(60_000L) * 1000
-            val frame = retriever.getScaledFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 480, 270)
-            frame?.let { bitmap -> image.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it) } }
-            duration.writeText((durationMs ?: 0L).toString())
-            (if (frame != null) image.absolutePath else null) to durationMs
+            val picture: Bitmap? =
+                if (music) {
+                    retriever.embeddedPicture?.let { bytes ->
+                        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(bytes, 512) }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                    }
+                } else {
+                    val at = ((durationMs ?: 0L) / 10).coerceAtMost(60_000L) * 1000
+                    retriever.getScaledFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 480, 270)
+                }
+            picture?.let { bitmap -> image.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it) } }
+            val title = if (music) tag(retriever, MediaMetadataRetriever.METADATA_KEY_TITLE) else null
+            val artist =
+                if (music) {
+                    tag(retriever, MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                        ?: tag(retriever, MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
+                } else {
+                    null
+                }
+            info.writeText(listOf((durationMs ?: 0L).toString(), title.orEmpty(), artist.orEmpty()).joinToString(FIELD))
+            WakanLocalDetails(
+                thumbnail = if (picture != null) "file://" + image.absolutePath else null,
+                durationMs = durationMs?.takeIf { it > 0 },
+                title = title,
+                artist = artist,
+            )
         } catch (error: Exception) {
-            null to null
+            WakanLocalDetails(null, null)
         } finally {
             runCatching { retriever.release() }
         }
     }
 
     fun toSongItem(
-        video: WakanLocalVideo,
-        thumbnail: String?,
-        durationMs: Long?,
+        file: WakanLocalVideo,
+        details: WakanLocalDetails?,
     ) = SongItem(
-        id = video.id,
-        title = video.title,
-        thumbnail = thumbnail,
-        artists = listOf(ArtistTiny(id = null, name = video.folderName)),
+        id = file.id,
+        title = details?.title ?: file.title,
+        thumbnail = details?.thumbnail,
+        artists = listOf(ArtistTiny(id = null, name = details?.artist ?: file.folderName)),
         album = null,
-        duration = durationMs?.takeIf { it > 0 }?.div(1000),
-        musicVideoType = MUSIC_VIDEO_TYPE_UGC,
+        duration = details?.durationMs?.div(1000),
+        musicVideoType = if (file.kind == WakanLocalKind.VIDEO) MUSIC_VIDEO_TYPE_UGC else null,
         isLocal = true,
     )
+
+    /** A tag of the file, the field separator taken out so the cache stays readable. */
+    private fun tag(
+        retriever: MediaMetadataRetriever,
+        key: Int,
+    ): String? = retriever.extractMetadata(key)?.replace(FIELD, " ")?.trim()?.ifBlank { null }
+
+    /** The power-of-two shrink that keeps a cover at least [target] pixels on each side. */
+    private fun sampleSize(
+        bytes: ByteArray,
+        target: Int,
+    ): Int {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= target && bounds.outHeight / (sample * 2) >= target) sample *= 2
+        return sample
+    }
 
     private class Child(
         val documentId: String,
@@ -189,7 +275,9 @@ object WakanLocalVideos {
         val modifiedAt: Long,
     ) {
         val isDirectory get() = mime == DocumentsContract.Document.MIME_TYPE_DIR
-        val isVideo get() = mime.startsWith("video/") || name.substringAfterLast('.', "").lowercase() in VIDEO_EXTENSIONS
+
+        fun isOf(kind: WakanLocalKind): Boolean =
+            !isDirectory && (mime.startsWith(kind.mimePrefix) || name.substringAfterLast('.', "").lowercase() in kind.extensions)
     }
 
     private fun children(
@@ -218,18 +306,24 @@ object WakanLocalVideos {
         }.getOrNull().orEmpty()
     }
 
-    private fun containsVideo(
+    private fun contains(
         context: Context,
         folder: WakanLocalFolder,
+        kind: WakanLocalKind,
         depth: Int,
     ): Boolean {
         val children = children(context, folder)
-        if (children.any { it.isVideo }) return true
+        if (children.any { it.isOf(kind) }) return true
         if (depth <= 0) return false
         return children.filter { it.isDirectory }.any {
-            containsVideo(context, WakanLocalFolder(folder.treeUri, it.documentId, it.name), depth - 1)
+            contains(context, WakanLocalFolder(folder.treeUri, it.documentId, it.name), kind, depth - 1)
         }
     }
+
+    private fun stored(
+        context: Context,
+        kind: WakanLocalKind,
+    ): Set<String> = prefs(context).getStringSet(kind.prefsKey, emptySet()).orEmpty()
 
     /** "primary:Movies/Series" → "Series". */
     private fun displayName(documentId: String): String =

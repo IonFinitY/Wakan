@@ -2681,6 +2681,8 @@ fun getEntryProvider(
                 onNavigateToAutoPlaylist = { type ->
                     if (type == WakanLocalVideos.LIBRARY_TILE) {
                         navigator.navigate(Screen.LocalVideos())
+                    } else if (type == WakanLocalVideos.MUSIC_LIBRARY_TILE) {
+                        navigator.navigate(Screen.LocalVideos(music = true))
                     } else {
                         // Keep podcast auto playlists on the Library stack so Back returns to the podcast library.
                         navigator.navigate(Screen.Library)
