@@ -1,5 +1,6 @@
 package com.metrolist.android.playback
 
+import com.metrolist.android.wakan.WakanStallLogger
 import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
@@ -879,6 +880,7 @@ class ExoPlaybackPlayer(
         }
 
     private lateinit var networkLoadListener: AnalyticsListener
+    private var wakanStallLogger: WakanStallLogger? = null
 
     private fun createNetworkLoadListener(source: ExoPlayer): AnalyticsListener =
         object : AnalyticsListener {
@@ -1633,6 +1635,7 @@ class ExoPlaybackPlayer(
         offloadListener = createOffloadListener(player)
         player.addListener(playbackListener)
         player.addAnalyticsListener(networkLoadListener)
+        wakanStallLogger = WakanStallLogger(player) { currentResource?.videoId }.also(player::addAnalyticsListener)
         player.addAudioOffloadListener(offloadListener)
         forwardedPlayerListeners.forEach(player::addListener)
         if (BuildConfig.DEBUG) player.addAnalyticsListener(eventLogger)
@@ -1640,6 +1643,8 @@ class ExoPlaybackPlayer(
 
     private fun detachPlayerListeners(player: ExoPlayer) {
         player.removeListener(playbackListener)
+        wakanStallLogger?.let(player::removeAnalyticsListener)
+        wakanStallLogger = null
         player.removeAnalyticsListener(networkLoadListener)
         player.removeAudioOffloadListener(offloadListener)
         forwardedPlayerListeners.forEach(player::removeListener)

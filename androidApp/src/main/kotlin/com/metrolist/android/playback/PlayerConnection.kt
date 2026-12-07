@@ -708,8 +708,11 @@ class PlayerConnection(
                 _playbackState,
                 wantsPlaybackMutableState,
                 _castState.map { it.isConnected to it.isBuffering }.distinctUntilChanged(),
-            ) { resolving, state, wantsPlayback, cast ->
-                resolving || if (cast.first) cast.second else wantsPlayback && state == PlaybackState.BUFFERING
+                service.isReconnecting,
+            ) { resolving, state, wantsPlayback, cast, reconnecting ->
+                // Wakan: waiting for the network shows as loading, not as stopped.
+                resolving || (wantsPlayback && reconnecting) ||
+                    if (cast.first) cast.second else wantsPlayback && state == PlaybackState.BUFFERING
             }.collect { _isPlaybackLoading.value = it }
         }
         scope.launch {
