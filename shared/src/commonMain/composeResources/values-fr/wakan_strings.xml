@@ -150,4 +150,17 @@
     <string name="wakan_iptv_genre_war">Guerre</string>
     <string name="wakan_iptv_genre_western">Western</string>
     <string name="wakan_iptv_continue">Reprendre</string>
+    <string name="wakan_iptv_actor_title">Avec %1$s</string>
+    <string name="wakan_iptv_actor_none">Aucun de ses films ou séries n’est dans ton abonnement.</string>
+    <string name="wakan_iptv_actor_unknown">Ce nom n’a pas été trouvé parmi les acteurs.</string>
+    <string name="wakan_iptv_search_actor">Films et séries avec « %1$s »</string>
+    <string name="wakan_iptv_tv_qr">Sur le téléphone, ouvre Wakan › TV › Envoyer vers une TV et scanne ce code. L’appareil photo de n’importe quel téléphone marche aussi.</string>
+    <string name="wakan_iptv_send_to_tv">Envoyer vers une TV</string>
+    <string name="wakan_iptv_sent_to_tv">Envoyé : la TV se connecte.</string>
+    <string name="wakan_iptv_send_failed">La TV n’a pas répondu. Les deux doivent être sur le même Wi-Fi.</string>
+    <string name="wakan_iptv_not_a_tv_code">Ce code n’est pas un code TV de Wakan.</string>
+    <string name="wakan_iptv_page_title">Wakan : abonnement IPTV</string>
+    <string name="wakan_iptv_page_hint">Colle le lien ou le message de ton fournisseur</string>
+    <string name="wakan_iptv_page_send">Envoyer à la TV</string>
+    <string name="wakan_iptv_page_done">Reçu. Tu peux retourner sur la TV.</string>
 </resources>

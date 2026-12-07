@@ -7,6 +7,36 @@
 package com.metrolist.android.wakan
 
 import android.content.ClipboardManager
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import com.metrolist.shared.generated.resources.wakan_iptv_not_a_tv_code
+import com.metrolist.shared.generated.resources.wakan_iptv_page_done
+import com.metrolist.shared.generated.resources.wakan_iptv_page_hint
+import com.metrolist.shared.generated.resources.wakan_iptv_page_send
+import com.metrolist.shared.generated.resources.wakan_iptv_page_title
+import com.metrolist.shared.generated.resources.wakan_iptv_send_failed
+import com.metrolist.shared.generated.resources.wakan_iptv_send_to_tv
+import com.metrolist.shared.generated.resources.wakan_iptv_sent_to_tv
+import com.metrolist.shared.generated.resources.wakan_iptv_tv_qr
+import com.metrolist.shared.network.createHttpClient
+import com.metrolist.shared.wakan.iptv.IptvPairingPage
+import com.metrolist.shared.wakan.iptv.IptvPairingServer
+import io.ktor.client.request.forms.submitForm
+import io.ktor.http.encodeURLParameter
+import io.ktor.http.isSuccess
+import io.ktor.http.parameters
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -216,6 +246,7 @@ fun TvSetupScreen(
                     fontWeight = FontWeight.Bold,
                 )
                 Text(current.base, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                SendToTvButton(current)
                 TextButton(onClick = {
                     IptvAccounts.forget()
                     account = null
@@ -258,6 +289,11 @@ fun TvSetupScreen(
                     CircularProgressIndicator()
                 }
             }
+            // From the phone: what a TV needs, where typing with the remote is a chore.
+            PairingQrCode(onReceived = { received ->
+                text = received
+                connect(received)
+            })
         }
     }
 
@@ -300,3 +336,93 @@ private suspend fun readTextFromImage(
             .addOnFailureListener { continuation.resumeWithException(it) }
             .addOnCompleteListener { recognizer.close() }
     }
+
+/** The QR code a phone scans to hand the subscription over; shown while this screen is open. */
+@Composable
+private fun PairingQrCode(onReceived: (String) -> Unit) {
+    val page =
+        IptvPairingPage(
+            title = stringResource(Res.string.wakan_iptv_page_title),
+            hint = stringResource(Res.string.wakan_iptv_page_hint),
+            send = stringResource(Res.string.wakan_iptv_page_send),
+            done = stringResource(Res.string.wakan_iptv_page_done),
+        )
+    val latest by rememberUpdatedState(onReceived)
+    val main = remember { Handler(Looper.getMainLooper()) }
+    var address by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(Unit) {
+        val server = IptvPairingServer()
+        val thread =
+            Thread {
+                address = runCatching { server.start(page) { received -> main.post { latest(received) } } }.getOrNull()
+            }.apply { start() }
+        onDispose {
+            thread.join(2_000)
+            Thread { server.stop() }.start()
+        }
+    }
+    val url = address ?: return
+    val qr = remember(url) { qrBitmap(url, 512) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(top = 16.dp),
+    ) {
+        Image(qr, contentDescription = null, modifier = Modifier.size(180.dp).background(Color.White).padding(8.dp))
+        Spacer(Modifier.width(16.dp))
+        Text(stringResource(Res.string.wakan_iptv_tv_qr), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+private fun qrBitmap(
+    text: String,
+    size: Int,
+): ImageBitmap {
+    val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 1))
+    val pixels = IntArray(size * size) { if (matrix[it % size, it / size]) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
+    return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
+/** On the phone: scans the TV's code and sends it the subscription over the home network. */
+@Composable
+private fun SendToTvButton(account: IptvAccount) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var message by remember { mutableStateOf<StringResource?>(null) }
+    FilledTonalButton(onClick = {
+        message = null
+        GmsBarcodeScanning.getClient(context).startScan().addOnSuccessListener { barcode ->
+            val url = barcode.rawValue.orEmpty()
+            val token = url.substringAfter("?t=", "")
+            if (!url.startsWith("http://") || token.isBlank()) {
+                message = Res.string.wakan_iptv_not_a_tv_code
+                return@addOnSuccessListener
+            }
+            scope.launch {
+                message =
+                    if (sendAccount(url.substringBefore("/?t="), token, account)) Res.string.wakan_iptv_sent_to_tv else Res.string.wakan_iptv_send_failed
+            }
+        }
+    }) { Text(stringResource(Res.string.wakan_iptv_send_to_tv)) }
+    message?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) }
+}
+
+private suspend fun sendAccount(
+    origin: String,
+    token: String,
+    account: IptvAccount,
+): Boolean =
+    runCatching {
+        val link = "${account.base}/get.php?username=${account.username.encodeURLParameter()}&password=${account.password.encodeURLParameter()}"
+        val response =
+            pairingClient.submitForm(
+                url = "$origin/pair",
+                formParameters =
+                    parameters {
+                        append("t", token)
+                        append("text", link)
+                    },
+            )
+        response.status.isSuccess()
+    }.getOrDefault(false)
+
+private val pairingClient by lazy { createHttpClient() }

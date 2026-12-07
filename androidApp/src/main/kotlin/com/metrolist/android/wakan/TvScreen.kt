@@ -183,6 +183,7 @@ fun WakanTvTitle(title: String) {
 fun TvScreen(
     onOpenChannel: (IptvChannel) -> Unit,
     onOpenShow: (IptvShow) -> Unit,
+    onOpenActor: (String) -> Unit,
 ) {
     val account = remember { IptvAccounts.current() } ?: return
     val context = LocalContext.current
@@ -192,8 +193,8 @@ fun TvScreen(
     Column(Modifier.fillMaxSize().padding(top = tabContentTopPadding())) {
         when (WakanTvSession.tab) {
             TvSectionTab.LIVE -> TvLiveContent(onOpenChannel)
-            TvSectionTab.MOVIES -> TvVodContent(series = false, onOpenShow = onOpenShow)
-            TvSectionTab.SERIES -> TvVodContent(series = true, onOpenShow = onOpenShow)
+            TvSectionTab.MOVIES -> TvVodContent(series = false, onOpenShow = onOpenShow, onOpenActor = onOpenActor)
+            TvSectionTab.SERIES -> TvVodContent(series = true, onOpenShow = onOpenShow, onOpenActor = onOpenActor)
         }
     }
 }

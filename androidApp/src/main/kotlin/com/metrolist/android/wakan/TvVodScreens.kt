@@ -7,6 +7,16 @@
 package com.metrolist.android.wakan
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AssistChip
+import com.metrolist.shared.generated.resources.wakan_iptv_actor_none
+import com.metrolist.shared.generated.resources.wakan_iptv_actor_unknown
+import com.metrolist.shared.generated.resources.wakan_iptv_search_actor
+import com.metrolist.shared.wakan.iptv.IptvActor
+import com.metrolist.shared.wakan.iptv.IptvActors
+import java.util.Locale
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -151,6 +161,7 @@ internal val IptvGenre.label: StringResource
 fun TvVodContent(
     series: Boolean,
     onOpenShow: (IptvShow) -> Unit,
+    onOpenActor: (String) -> Unit,
 ) {
     val account = remember { IptvAccounts.current() } ?: return
     val section = if (series) IptvSection.SERIES else IptvSection.MOVIES
@@ -211,8 +222,26 @@ fun TvVodContent(
     }
     val header: @Composable () -> Unit = {}
     when {
-        query.isNotBlank() -> PosterGrid(remember(shows, query) { IptvVod.search(shows, query) }, onOpenShow, bottomInset, header)
-        genre == FAVORITES -> PosterGrid(remember(data, favoritesVersion) { IptvVod.favorites(data.shows) }, onOpenShow, bottomInset, header)
+        // A name typed in the search can be an actor: their films are one tap away.
+        query.isNotBlank() ->
+            PosterGrid(remember(shows, query) { IptvVod.search(shows, query) }, onOpenShow, bottomInset) {
+                if (query.trim().length >= 3) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                .clickable { onOpenActor(query.trim()) }
+                                .padding(horizontal = 4.dp, vertical = 12.dp),
+                    ) {
+                        Icon(MetrolistIcons.Filled.Person, contentDescription = null)
+                        Spacer(Modifier.width(12.dp))
+                        Text(stringResource(Res.string.wakan_iptv_search_actor, query.trim()), style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        genre == FAVORITES -> PosterGrid(remember(data, favoritesVersion) { IptvVod.favorites(data.shows) }, onOpenShow, bottomInset, header = header)
         selectedGenre != null ->
             PosterGrid(
                 remember(data, shows, selectedGenre) {
@@ -223,7 +252,7 @@ fun TvVodContent(
                 },
                 onOpenShow,
                 bottomInset,
-                header,
+                header = header,
             )
         else -> ShelfList(data, shelves, shows, onOpenShow, bottomInset, header, favoritesVersion)
     }
@@ -284,6 +313,7 @@ private fun PosterGrid(
     shows: List<IptvShow>,
     onOpenShow: (IptvShow) -> Unit,
     bottomInset: Dp,
+    showEmpty: Boolean = true,
     header: @Composable () -> Unit,
 ) {
     LazyVerticalGrid(
@@ -294,7 +324,7 @@ private fun PosterGrid(
         modifier = Modifier.fillMaxSize(),
     ) {
         item(key = "header", span = { GridItemSpan(maxLineSpan) }) { header() }
-        if (shows.isEmpty()) {
+        if (shows.isEmpty() && showEmpty) {
             item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
                 Text(stringResource(Res.string.wakan_iptv_no_results), modifier = Modifier.padding(24.dp))
             }
@@ -342,11 +372,13 @@ private fun PosterCard(
 
 
 /** A film's or series' sheet: poster, story, cast; a series lists its episodes by season. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TvShowScreen(
     id: Long,
     series: Boolean,
     onNavigateBack: () -> Unit,
+    onOpenActor: (String) -> Unit,
     onPlay: (id: Long, episode: Boolean, extension: String?, title: String) -> Unit,
 ) {
     val account = remember { IptvAccounts.current() } ?: return
@@ -420,8 +452,19 @@ fun TvShowScreen(
         item(key = "about") {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 (details?.plot ?: current.plot)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                (details?.cast ?: current.cast)?.let {
-                    Text(stringResource(Res.string.wakan_iptv_cast, it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // Each actor opens their other films and series in the subscription.
+                (details?.cast ?: current.cast)?.let { cast ->
+                    val names = remember(cast) { cast.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }.take(12) }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        names.forEach { name ->
+                            AssistChip(
+                                onClick = { onOpenActor(name) },
+                                label = { Text(name) },
+                                leadingIcon = { Icon(MetrolistIcons.Filled.Person, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(8.dp)),
+                            )
+                        }
+                    }
                 }
                 details?.director?.takeIf { it.isNotBlank() }?.let {
                     Text(stringResource(Res.string.wakan_iptv_director, it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -563,6 +606,56 @@ fun TvVodPlayerScreen(
         }
         IconButton(onClick = onNavigateBack, modifier = Modifier.align(Alignment.TopStart)) {
             Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.back), tint = Color.White)
+        }
+    }
+}
+
+/** An actor: their photo and the films and series of the subscription they play in. */
+@Composable
+fun TvActorScreen(
+    name: String,
+    onNavigateBack: () -> Unit,
+    onOpenShow: (IptvShow) -> Unit,
+) {
+    val account = remember { IptvAccounts.current() } ?: return
+    val language = remember { Locale.getDefault().language }
+    val result by produceState<Pair<IptvActor?, List<IptvShow>>?>(null, name) {
+        value =
+            runCatching {
+                val actor = IptvActors.find(name, language)
+                val countries = IptvLive.chosenCountries(IptvLive.catalog(account))
+                val shows =
+                    listOf(IptvVod.movies(account), IptvVod.series(account)).flatMap { catalog ->
+                        IptvVod.visibleShows(catalog, IptvVod.visibleShelves(catalog, countries))
+                    }
+                actor to (if (actor != null) IptvActors.matches(actor, shows) else shows.filter { it.cast?.contains(name, ignoreCase = true) == true })
+            }.getOrDefault(null to emptyList())
+    }
+    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onNavigateBack) {
+                Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.back))
+            }
+            Text(name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+        val loaded = result
+        if (loaded == null) {
+            WakanLoading()
+            return@Column
+        }
+        val (actor, shows) = loaded
+        PosterGrid(shows, onOpenShow, 0.dp, showEmpty = false) {
+            Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                actor?.photo?.let { photo ->
+                    Box(Modifier.size(120.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                        TvImage(url = photo, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    }
+                }
+                when {
+                    actor == null && shows.isEmpty() -> Text(stringResource(Res.string.wakan_iptv_actor_unknown))
+                    shows.isEmpty() -> Text(stringResource(Res.string.wakan_iptv_actor_none))
+                }
+            }
         }
     }
 }

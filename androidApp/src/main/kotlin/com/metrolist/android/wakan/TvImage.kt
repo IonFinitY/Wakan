@@ -23,6 +23,20 @@ import okio.Path.Companion.toOkioPath
  * which the app's artwork loader (made for YouTube's image servers) rightly refuses.
  */
 object TvImages {
+    // Wikimedia (actors' photos) turns away clients that do not name themselves.
+    private val client by lazy {
+        sharedOkHttpClient
+            .newBuilder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                if (request.url.host.endsWith("wikimedia.org")) {
+                    chain.proceed(request.newBuilder().header("User-Agent", "Wakan/1.0 (IPTV catalog matching)").build())
+                } else {
+                    chain.proceed(request)
+                }
+            }.build()
+    }
+
     @Volatile
     private var loader: ImageLoader? = null
 
@@ -30,7 +44,7 @@ object TvImages {
         loader ?: synchronized(this) {
             loader ?: ImageLoader
                 .Builder(context.applicationContext)
-                .components { add(OkHttpNetworkFetcherFactory(callFactory = { sharedOkHttpClient })) }
+                .components { add(OkHttpNetworkFetcherFactory(callFactory = { client })) }
                 .diskCache {
                     DiskCache
                         .Builder()

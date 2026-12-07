@@ -31,6 +31,14 @@ fun EntryProviderScope<NavKey>.wakanVideoEntries(
         TvScreen(
             onOpenChannel = { navigator.navigate(Screen.TvPlayer(it.key)) },
             onOpenShow = { navigator.navigate(Screen.TvShow(it.id, it.isSeries)) },
+            onOpenActor = { navigator.navigate(Screen.TvActor(it)) },
+        )
+    }
+    entry<Screen.TvActor>(metadata = navTabMetadata + detailViewModelMetadata) { route ->
+        TvActorScreen(
+            name = route.name,
+            onNavigateBack = { navigator.goBack() },
+            onOpenShow = { navigator.navigate(Screen.TvShow(it.id, it.isSeries)) },
         )
     }
     entry<Screen.TvShow>(metadata = navTabMetadata + detailViewModelMetadata) { route ->
@@ -38,6 +46,7 @@ fun EntryProviderScope<NavKey>.wakanVideoEntries(
             id = route.id,
             series = route.series,
             onNavigateBack = { navigator.goBack() },
+            onOpenActor = { navigator.navigate(Screen.TvActor(it)) },
             onPlay = { id, episode, extension, title -> navigator.navigate(Screen.TvVodPlayer(id, episode, extension, title)) },
         )
     }
