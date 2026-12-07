@@ -13,7 +13,7 @@ import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.wakan.WakanVideo
 
 /** YouTube's own value for a regular (user-uploaded) video, which Metrolist treats as a video. */
-private const val MUSIC_VIDEO_TYPE_UGC = "MUSIC_VIDEO_TYPE_UGC"
+internal const val MUSIC_VIDEO_TYPE_UGC = "MUSIC_VIDEO_TYPE_UGC"
 
 /** Builds the player's item for this video and files it as a Wakan video (see [WakanVideoHistory]). */
 fun WakanVideo.toSongItem(): SongItem {

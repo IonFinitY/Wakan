@@ -1,5 +1,6 @@
 package com.metrolist.android.ui
 
+import com.metrolist.shared.generated.resources.wakan_tab_music
 import com.metrolist.shared.generated.resources.wakan_videos
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -69,7 +70,7 @@ import kotlin.time.Duration.Companion.milliseconds
 val Screen.labelRes: StringResource?
     get() =
         when (this) {
-            Screen.Home -> Res.string.home
+            Screen.Home -> Res.string.wakan_tab_music // Wakan: "Music" beside "Videos"
             Screen.Videos -> Res.string.wakan_videos
             Screen.Library -> Res.string.filter_library
             Screen.Search -> Res.string.search

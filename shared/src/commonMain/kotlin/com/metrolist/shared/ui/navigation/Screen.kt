@@ -52,6 +52,17 @@ sealed class Screen : NavKey {
     @Serializable
     data object VideoWrapped : Screen()
 
+    // Wakan: the phone's own videos. A null folder means the list of chosen folders.
+    @Serializable
+    data class LocalVideos(
+        val treeUri: String? = null,
+        val documentId: String? = null,
+        val name: String? = null,
+    ) : Screen()
+
+    @Serializable
+    data object LocalVideoWatch : Screen()
+
     @Serializable
     data object Settings : Screen()
 

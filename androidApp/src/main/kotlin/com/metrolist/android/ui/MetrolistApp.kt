@@ -2,6 +2,7 @@
 
 package com.metrolist.android.ui
 
+import com.metrolist.android.wakan.WakanLocalVideos
 import com.metrolist.android.wakan.WakanSmartShuffleEffect
 import com.metrolist.android.wakan.WakanVideoProgressEffect
 import com.metrolist.android.wakan.wakanVideoEntries
@@ -276,6 +277,7 @@ import com.metrolist.shared.generated.resources.downloads
 import com.metrolist.shared.generated.resources.error
 import com.metrolist.shared.generated.resources.filter_library
 import com.metrolist.shared.generated.resources.home
+import com.metrolist.shared.generated.resources.wakan_tab_music
 import com.metrolist.shared.generated.resources.lastfm_session_expired_description
 import com.metrolist.shared.generated.resources.lastfm_session_expired_title
 import com.metrolist.shared.generated.resources.listen_together
@@ -1544,7 +1546,7 @@ fun MetrolistApp(
                                                         title =
                                                             when (displayedTopBarRoute) {
                                                                 Screen.Home -> {
-                                                                    stringResource(Res.string.home)
+                                                                    stringResource(Res.string.wakan_tab_music)
                                                                 }
 
                                                                 Screen.Library -> {
@@ -2677,9 +2679,13 @@ fun getEntryProvider(
                 onNavigateToPodcast = { podcastId -> navigator.navigate(Screen.Podcast(podcastId)) },
                 onNavigateToPlaylistImport = { navigator.navigate(Screen.PlaylistImport) },
                 onNavigateToAutoPlaylist = { type ->
-                    // Keep podcast auto playlists on the Library stack so Back returns to the podcast library.
-                    navigator.navigate(Screen.Library)
-                    navigator.navigate(Screen.AutoPlaylist(type))
+                    if (type == WakanLocalVideos.LIBRARY_TILE) {
+                        navigator.navigate(Screen.LocalVideos())
+                    } else {
+                        // Keep podcast auto playlists on the Library stack so Back returns to the podcast library.
+                        navigator.navigate(Screen.Library)
+                        navigator.navigate(Screen.AutoPlaylist(type))
+                    }
                 },
             )
         }

@@ -49,6 +49,20 @@ fun EntryProviderScope<NavKey>.wakanVideoEntries(
             onOpenChannel = { navigator.navigate(Screen.VideoChannel(it)) },
         )
     }
+    entry<Screen.LocalVideos>(metadata = navTabMetadata + detailViewModelMetadata) { route ->
+        val treeUri = route.treeUri
+        val documentId = route.documentId
+        val folder = if (treeUri != null && documentId != null) WakanLocalFolder(treeUri, documentId, route.name.orEmpty()) else null
+        LocalVideosScreen(
+            folder = folder,
+            onNavigateBack = { navigator.goBack() },
+            onOpenFolder = { navigator.navigate(Screen.LocalVideos(it.treeUri, it.documentId, it.name)) },
+            onOpenPlayer = { navigator.navigate(Screen.LocalVideoWatch) },
+        )
+    }
+    entry<Screen.LocalVideoWatch>(metadata = navTabMetadata + detailViewModelMetadata) {
+        LocalVideoWatchScreen(onNavigateBack = { navigator.goBack() })
+    }
     entry<Screen.VideoWrapped>(metadata = navTabMetadata + detailViewModelMetadata) {
         val playerConnection = LocalPlayerConnection.current
         WakanVideoWrappedScreen(
