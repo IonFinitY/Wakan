@@ -45,7 +45,7 @@ On Android TV, in song and player menus, Radio and Add to playlist share the pri
 
 On Android, compare launcher, media-notification and download-notification launches with the app running, stopped and restored after process death. Select a bundled app language, change system display size and font size while the app is in the background, then reopen it through each path. The locale override must preserve the Activity's current density, font scale and window dimensions. Check portrait, landscape and split-screen, including compact scaling and the saved display-density setting.
 
-After Activity, Lifecycle, Navigation3 or Adaptive updates, verify cold starts, deep links, process recreation and predictive Back on Android. Check MainActivity and crash recovery in light and dark themes, with gesture and three-button navigation. MainActivity keeps transparent system bars; crash recovery keeps navigation-bar contrast. Check pane resizing and destination restoration on desktop and iOS too.
+After Activity, Lifecycle, Navigation3 or Adaptive updates, verify cold starts, deep links, process recreation and predictive Back on Android. Swipe Back slowly from both edges on a detail page and a settings subpage: the page shrinks with rounded corners over the dimmed previous page, fades out on completion and restores on cancellation. Check MainActivity and crash recovery in light and dark themes, with gesture and three-button navigation. MainActivity keeps transparent system bars; crash recovery keeps navigation-bar contrast. Check pane resizing and destination restoration on desktop and iOS too.
 
 On Samsung devices with Game Booster app shortcuts, including the Galaxy A13, upgrade from v13 and check that Metrolist appears in the shortcut picker. Open it over a running game, change the playlist and return to the game. Repeat after a cold launch and with a different bundled launcher icon. Check split-screen resizing and picture-in-picture separately. A successful build or a check on another manufacturer's device does not verify Samsung's picker.
 
@@ -170,6 +170,12 @@ For player Back navigation on Android, start predictive Back with the portrait, 
 For Android TV player controls, open the mini-player with D-pad OK and confirm Play/Pause receives visible focus. Traverse and activate playback, like, share/menu, the audio/video switch, Queue, Lyrics and Cast when available in each style. Activate Sleep timer, Shuffle and Repeat from both the main player and queue menu, using the queue for Classic Shuffle. Both locations control the same playback state and open the timer dialog. Repeat in portrait, landscape and tablet layouts, with playback paused, playing and loading; check focus when returning from menus and collapsing/reopening the player.
 
 For Android music videos, check 16:9 playback in every mini-player style, pointer layouts, and portrait and landscape expanded-player artwork slots. Mini-player video fills its artwork slot. Expanded-player video keeps the complete frame, with the player background outside it and PiP/fullscreen buttons inside it. Fullscreen fits the complete video, with letterboxing on a 20:9 screen in landscape and portrait; check split-screen fullscreen too. Enter video fullscreen with Immersive player enabled and auto-rotate both on and off. Video fullscreen survives the rotation; immersive audio artwork keeps its landscape layout. Check track changes and the loading-artwork fade, plus portrait videos and PiP scaling. Switch from audio to video once while playing and paused. After a preparation or early stream failure, recovery must keep requesting video without another tap; cancelling the switch or changing tracks must discard the pending replacement.
+
+On Android and iOS, set Keep screen on to None and play a video in the expanded player and fullscreen. The screen stays awake while the video is visible and playing, but can sleep after pausing, switching to audio or hiding the video. Check the mini-player, queue, background and Android PiP. With Keep screen on set to Player or Player and Lyrics, verify the existing setting still keeps the expanded player awake during audio playback.
+
+On Android, force video playback to rebuffer with Keep screen on set to None. The screen stays awake while playback is requested, then can sleep after pausing or when the final video ends. Cast the video to a receiver and verify the phone can sleep while the receiver plays.
+
+On Android, enable video in the mini-player and check the same wake behavior in each mini-player style that displays video. Open Wrapped while video plays and verify the screen can sleep when the mini-player is hidden. Disable mini-player video and verify the screen can sleep when the player is collapsed. Enter PiP and check that video keeps the screen awake while playing or buffering, but not after pausing or ending.
 
 ### Queue
 
@@ -335,7 +341,7 @@ Each attempted launch uploads a `desktop-smoke-<platform>-<arch>` artifact, with
 
 Android runs ktlint, lint and unit tests. PRs also assemble the debug APK. Desktop verifies Linux x64 with ktlint, shared and desktop tests, and integrity checks. PRs also request desktop compilation. On the daily run, Nightly supplies Android APK and Linux/Windows native builds, so CI omits debug APK assembly and the separate desktop compile task. Tests still compile their dependencies. iOS runs Swift validation and simulator backend tests on macOS. PRs run it only for iOS, Apple, build-input or iOS workflow changes, because macOS minutes cost about ten times Linux ones; common-code changes get iOS coverage from the daily and release runs. Linux cannot compile Apple SDK targets.
 
-ARM64 desktop verification, macOS and Windows packaging, Arch builds, Flatpak validation and packaged launch checks run only through manual workflows or the existing release paths. Native Nightly builds skip launch probes; native stable release jobs run them. Arch compilation can take an hour and Flatpak validation installs extra tools, so neither runs automatically for packaging edits. Dispatch `build-desktop.yml`, `verify-aur-package.yml` or `verify-repository-checks.yml` when changing their inputs. `release.yml` keeps its verification gate, signing, Sentry finalization and publication steps.
+ARM64 desktop verification, Windows JVM packaging, Arch builds, Flatpak validation and packaged launch checks run only through manual workflows or the existing release paths. Nightly also packages macOS arm64 and iOS on scheduled Flex runners; manual nightlies use standard runners. Native Nightly builds skip launch probes; native stable release jobs run them. Arch compilation can take an hour and Flatpak validation installs extra tools, so neither runs automatically for packaging edits. Dispatch `build-desktop.yml`, `verify-aur-package.yml` or `verify-repository-checks.yml` when changing their inputs. `release.yml` keeps its verification gate, signing, Sentry finalization and publication steps.
 
 The table counts jobs that acquire a runner, including selection jobs and Nightly's five jobs on eligible main pushes. It excludes skipped jobs, tags and manual runs. The before counts use the former path rules. The table predates daily CI and Nightly; main pushes now start no runner jobs. The [main desktop run](https://github.com/MetrolistGroup/Metrolist/actions/runs/43665327533) had both Linux architectures. The [sample PR desktop run](https://github.com/MetrolistGroup/Metrolist/actions/runs/43663069470) had Linux x64 only; its four sibling Verify workflows added five runner jobs.
 
@@ -349,7 +355,15 @@ The table counts jobs that acquire a runner, including selection jobs and Nightl
 
 A PR touching global build inputs now runs four jobs. Run `python3 -m unittest discover -s .github/tests` and `actionlint` after workflow edits. Verification uses Ubuntu 26.04; AppImage packaging keeps Ubuntu 24.04 for its older glibc baseline.
 
+## Blacksmith runners
+
+Scheduled Nightly jobs opt into [Flex scheduling](https://docs.blacksmith.sh/blacksmith-runners/flex-scheduling). The reusable build workflows default to standard scheduling, so PR checks, stable releases and manual builds keep on-demand runners. Each queued Flex job can take up to 24 hours to start; the workflow's dependent stages can extend the total wait beyond a day.
+
+Use [right-sizing](https://docs.blacksmith.sh/blacksmith-runners/rightsizing) metrics before changing runner sizes. Review the last seven days with `blacksmith jobs diagnose rightsize --org MetrolistGroup --repo MetrolistGroup/Metrolist --since 7d --objective cost`. Keep runner sizes when no safe downsizing is recommended. Speed recommendations can increase cost and need a separate decision. New Apple nightly jobs need their own run history before right-sizing them.
+
 ## CI cache rules
+
+Blacksmith automatically routes the upstream `actions/cache` and Gradle setup cache requests to its [colocated dependency cache](https://docs.blacksmith.sh/blacksmith-caching/dependencies-actions). Keep the upstream actions; no Blacksmith cache fork, extra cache step or sticky disk is required.
 
 Preserve these rules when changing workflows:
 
