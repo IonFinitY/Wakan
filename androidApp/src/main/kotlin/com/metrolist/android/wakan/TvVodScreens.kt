@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
@@ -144,6 +145,7 @@ import com.metrolist.shared.wakan.iptv.IptvShow
 import com.metrolist.shared.wakan.iptv.IptvUpdater
 import com.metrolist.shared.wakan.iptv.IptvVod
 import com.metrolist.shared.wakan.iptv.IptvVodCatalog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.StringResource
@@ -262,14 +264,31 @@ fun TvVodContent(
         query.isNotBlank() -> {
             val titleHits = remember(shows, query) { IptvVod.search(shows, query) }
             // A name typed in the search brings that actor's films at once, ahead of the title matches.
+            // Wikidata can take ten seconds or more: the actor line spins meanwhile.
+            var actorLoading by remember { mutableStateOf(false) }
             val actorHits by produceState<List<IptvShow>>(emptyList(), query, shows) {
                 value = emptyList()
+                actorLoading = false
                 val typed = query.trim()
                 if (typed.length < 4 || (' ' !in typed && titleHits.isNotEmpty())) return@produceState
                 delay(ACTOR_SEARCH_DELAY_MS)
-                val actor = runCatching { IptvActors.find(typed, Locale.getDefault().language) }.getOrNull() ?: return@produceState
-                value = IptvActors.matches(actor, shows)
-                wakanIptvLog(context, "search actor works=${actor.workCount} found=${value.size}")
+                actorLoading = true
+                try {
+                    val actor =
+                        runCatching { IptvActors.find(typed, Locale.getDefault().language) }
+                            .onFailure {
+                                if (it !is CancellationException) {
+                                    wakanIptvLog(
+                                        context,
+                                        "search actor failed: ${it::class.simpleName}",
+                                    )
+                                }
+                            }.getOrNull() ?: return@produceState
+                    value = IptvActors.matches(actor, shows)
+                    wakanIptvLog(context, "search actor works=${actor.workCount} found=${value.size}")
+                } finally {
+                    actorLoading = false
+                }
             }
             val results = remember(titleHits, actorHits) { (actorHits + titleHits).distinctBy { IptvVod.key(it) } }
             PosterGrid(results, onOpenShow, bottomInset) {
@@ -285,7 +304,12 @@ fun TvVodContent(
                     ) {
                         Icon(MetrolistIcons.Filled.Person, contentDescription = null)
                         Spacer(Modifier.width(12.dp))
-                        Text(stringResource(Res.string.wakan_iptv_search_actor, query.trim()), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(Res.string.wakan_iptv_search_actor, query.trim()),
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (actorLoading) CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
                     }
                 }
             }
