@@ -166,15 +166,25 @@
     <string name="wakan_pc_entry">Écran du PC</string>
     <string name="wakan_pc_entry_desc">Lire ce que joue Wakan dans le navigateur d’un ordinateur</string>
     <string name="wakan_pc_send">Envoyer vers le PC</string>
-    <string name="wakan_pc_hint">Sur l’ordinateur (Windows ou Linux), ouvre cette adresse dans Chrome, Edge ou Firefox :</string>
+    <string name="wakan_pc_hint">Sur l’ordinateur, tape cette adresse dans la barre d’adresse de Chrome, Edge ou Firefox :</string>
     <string name="wakan_pc_direct">Si elle ne s\'ouvre pas : %1$s</string>
     <string name="wakan_pc_waiting">En attente de l’ordinateur…</string>
     <string name="wakan_pc_connected">L’ordinateur est connecté : ce que tu lances joue dessus, et ce téléphone sert de télécommande.</string>
-    <string name="wakan_pc_no_network">Connecte le téléphone au Wi-Fi de la maison.</string>
+    <string name="wakan_pc_no_network">Le téléphone n’est sur aucun Wi-Fi. Connecte-le au même Wi-Fi que l’ordinateur. Sans Wi-Fi commun : active le partage de connexion du téléphone et connecte l’ordinateur dessus.</string>
     <string name="wakan_pc_on_pc">Sur le PC</string>
     <string name="wakan_pc_page_start">Cliquer pour commencer</string>
     <string name="wakan_pc_page_idle">Lance quelque chose dans Wakan sur le téléphone.</string>
     <string name="wakan_pc_page_fullscreen">Plein écran</string>
+    <string name="wakan_pc_same_wifi">L’ordinateur doit être sur le même Wi-Fi que le téléphone.</string>
+    <string name="wakan_pc_pair_title">Autoriser cet ordinateur ?</string>
+    <string name="wakan_pc_pair_text">%1$s demande à afficher Wakan. Une fois autorisé, il se reconnectera sans redemander.</string>
+    <string name="wakan_pc_pair_unknown">Un ordinateur</string>
+    <string name="wakan_pc_pair_allow">Autoriser</string>
+    <string name="wakan_pc_pair_deny">Refuser</string>
+    <string name="wakan_pc_forget">Retirer l’accès aux ordinateurs déjà autorisés</string>
+    <string name="wakan_pc_forgotten">Accès retirés : chaque ordinateur devra redemander.</string>
+    <string name="wakan_pc_page_pair">Accepte la demande sur le téléphone.</string>
+    <string name="wakan_pc_page_denied">Refusé sur le téléphone. Recharge la page pour redemander.</string>
     <string name="wakan_seek_seconds">%1$d s</string>
     <string name="wakan_iptv_language">Langue : %1$s</string>
     <string name="wakan_iptv_language_all">Toutes les langues</string>
@@ -183,4 +193,5 @@
         <item quantity="one">Ton abonnement permet %1$d écran à la fois, et il est déjà utilisé ailleurs.</item>
         <item quantity="other">Ton abonnement permet %1$d écrans à la fois, et ils sont tous déjà utilisés ailleurs.</item>
     </plurals>
+    <string name="wakan_radio_started">Radio lancée : des titres proches de « %1$s » vont suivre.</string>
 </resources>

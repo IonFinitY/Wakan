@@ -167,15 +167,25 @@
     <string name="wakan_pc_entry">PC screen</string>
     <string name="wakan_pc_entry_desc">Play what Wakan plays in a computer\'s browser</string>
     <string name="wakan_pc_send">Send to the PC</string>
-    <string name="wakan_pc_hint">On the computer (Windows or Linux), open this address in Chrome, Edge or Firefox:</string>
+    <string name="wakan_pc_hint">On the computer, type this address in the address bar of Chrome, Edge or Firefox:</string>
     <string name="wakan_pc_direct">If it does not open: %1$s</string>
     <string name="wakan_pc_waiting">Waiting for the computer…</string>
     <string name="wakan_pc_connected">The computer is connected: what you play now plays on it, and this phone is the remote.</string>
-    <string name="wakan_pc_no_network">Connect the phone to the home Wi-Fi.</string>
+    <string name="wakan_pc_no_network">The phone is on no Wi-Fi. Connect it to the same Wi-Fi as the computer. With no shared Wi-Fi: turn on the phone’s hotspot and connect the computer to it.</string>
     <string name="wakan_pc_on_pc">Playing on the PC</string>
     <string name="wakan_pc_page_start">Click to start</string>
     <string name="wakan_pc_page_idle">Play something in Wakan on the phone.</string>
     <string name="wakan_pc_page_fullscreen">Full screen</string>
+    <string name="wakan_pc_same_wifi">The computer must be on the same Wi-Fi as the phone.</string>
+    <string name="wakan_pc_pair_title">Allow this computer?</string>
+    <string name="wakan_pc_pair_text">%1$s asks to show Wakan. Once allowed, it will reconnect without asking again.</string>
+    <string name="wakan_pc_pair_unknown">A computer</string>
+    <string name="wakan_pc_pair_allow">Allow</string>
+    <string name="wakan_pc_pair_deny">Deny</string>
+    <string name="wakan_pc_forget">Remove access for computers already allowed</string>
+    <string name="wakan_pc_forgotten">Access removed: each computer will have to ask again.</string>
+    <string name="wakan_pc_page_pair">Accept the request on the phone.</string>
+    <string name="wakan_pc_page_denied">Denied on the phone. Reload the page to ask again.</string>
     <string name="wakan_seek_seconds">%1$d s</string>
     <string name="wakan_iptv_language">Language: %1$s</string>
     <string name="wakan_iptv_language_all">All languages</string>
@@ -184,4 +194,5 @@
         <item quantity="one">Your subscription allows %1$d screen at a time, and it is already in use elsewhere.</item>
         <item quantity="other">Your subscription allows %1$d screens at a time, and they are all in use elsewhere.</item>
     </plurals>
+    <string name="wakan_radio_started">Radio started: songs like “%1$s” come next.</string>
 </resources>

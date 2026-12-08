@@ -40,6 +40,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +68,19 @@ import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.wakan.pc.PcNow
 import com.metrolist.shared.wakan.pc.PcPageTexts
+import com.metrolist.shared.wakan.pc.PcPairRequest
+import com.metrolist.shared.generated.resources.wakan_pc_forget
+import com.metrolist.shared.generated.resources.wakan_pc_forgotten
+import com.metrolist.shared.generated.resources.wakan_pc_page_denied
+import com.metrolist.shared.generated.resources.wakan_pc_page_pair
+import com.metrolist.shared.generated.resources.wakan_pc_pair_allow
+import com.metrolist.shared.generated.resources.wakan_pc_pair_deny
+import com.metrolist.shared.generated.resources.wakan_pc_pair_text
+import com.metrolist.shared.generated.resources.wakan_pc_pair_title
+import com.metrolist.shared.generated.resources.wakan_pc_pair_unknown
+import com.metrolist.shared.generated.resources.wakan_pc_same_wifi
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import com.metrolist.shared.wakan.pc.PcReport
 import com.metrolist.shared.wakan.pc.WakanPcServer
 import kotlinx.coroutines.Dispatchers
@@ -112,6 +127,9 @@ object WakanPc {
     /** True while a computer's page is open on the address. */
     val connected = MutableStateFlow(false)
     val report = MutableStateFlow<PcReport?>(null)
+
+    /** Computers waiting for the phone to let them in. */
+    val pairRequests = MutableStateFlow<List<PcPairRequest>>(emptyList())
     val media = MutableStateFlow<Media?>(null)
     val mediaPlaying = MutableStateFlow(true)
 
@@ -145,6 +163,8 @@ object WakanPc {
                 start = getString(Res.string.wakan_pc_page_start),
                 idle = getString(Res.string.wakan_pc_page_idle),
                 fullscreen = getString(Res.string.wakan_pc_page_fullscreen),
+                pair = getString(Res.string.wakan_pc_page_pair),
+                denied = getString(Res.string.wakan_pc_page_denied),
             )
         val created =
             WakanPcServer(token, texts, ::now) { visit ->
@@ -167,6 +187,24 @@ object WakanPc {
         running.value = false
         connected.value = false
         report.value = null
+        pairRequests.value = emptyList()
+    }
+
+    fun answerPair(
+        request: PcPairRequest,
+        allowed: Boolean,
+    ) {
+        server?.answerPair(request.id, allowed)
+        pairRequests.value = pairRequests.value - request
+    }
+
+    /** A new key: every computer let in so far must ask the phone again. */
+    suspend fun forgetComputers(context: Context) {
+        Settings.shared.wakanPcToken = ""
+        if (server != null) {
+            stop()
+            start(context)
+        }
     }
 
     /** The first of [urls] the provider answers, as the phone's own player would settle on. */
@@ -203,6 +241,7 @@ object WakanPc {
                 atMs = System.currentTimeMillis(),
             )
         connected.value = running.value && System.currentTimeMillis() - lastVisit < 3_000
+        pairRequests.value = server?.pendingPairs().orEmpty()
     }
 
     /** What the page must show: the IPTV stream on screen, otherwise the music player's track. */
@@ -268,6 +307,31 @@ fun WakanPcEffect(player: PlayerConnection?) {
             delay(250)
         }
     }
+    WakanPcPairDialog()
+}
+
+/** "Let this computer in?", wherever the user is in the app, the first time a computer opens the address. */
+@Composable
+private fun WakanPcPairDialog() {
+    val requests by WakanPc.pairRequests.collectAsState()
+    val request = requests.firstOrNull() ?: return
+    val who = request.label.ifBlank { stringResource(Res.string.wakan_pc_pair_unknown) }
+    AlertDialog(
+        onDismissRequest = {},
+        icon = { Icon(MetrolistIcons.Filled.Devices, contentDescription = null) },
+        title = { Text(stringResource(Res.string.wakan_pc_pair_title)) },
+        text = { Text(stringResource(Res.string.wakan_pc_pair_text, who)) },
+        confirmButton = {
+            TextButton(onClick = { WakanPc.answerPair(request, true) }, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp))) {
+                Text(stringResource(Res.string.wakan_pc_pair_allow))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { WakanPc.answerPair(request, false) }, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp))) {
+                Text(stringResource(Res.string.wakan_pc_pair_deny))
+            }
+        },
+    )
 }
 
 /** The profile menu's way to the computer screen. */
@@ -305,6 +369,8 @@ fun WakanPcScreen(onNavigateBack: () -> Unit) {
     var wanted by remember { mutableStateOf(running) }
     val direct by WakanPc.directAddress.collectAsState()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var forgotten by remember { mutableStateOf(false) }
     LaunchedEffect(wanted) { if (wanted) WakanPc.start(context) else WakanPc.stop() }
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -333,6 +399,8 @@ fun WakanPcScreen(onNavigateBack: () -> Unit) {
                 Text(stringResource(Res.string.wakan_pc_no_network), style = MaterialTheme.typography.bodyLarge)
             } else {
                 Text(stringResource(Res.string.wakan_pc_hint), style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.size(4.dp))
+                Text(stringResource(Res.string.wakan_pc_same_wifi), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.size(12.dp))
                 Text(
                     shown,
@@ -355,6 +423,18 @@ fun WakanPcScreen(onNavigateBack: () -> Unit) {
                     style = MaterialTheme.typography.bodyLarge,
                     color = if (connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Spacer(Modifier.size(24.dp))
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            WakanPc.forgetComputers(context)
+                            forgotten = true
+                        }
+                    },
+                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
+                ) {
+                    Text(stringResource(if (forgotten) Res.string.wakan_pc_forgotten else Res.string.wakan_pc_forget))
+                }
             }
         }
     }

@@ -71,6 +71,15 @@ data class PcPageTexts(
     val start: String,
     val idle: String,
     val fullscreen: String,
+    val pair: String,
+    val denied: String,
+)
+
+/** A computer asking to be let in, as the phone shows it. */
+data class PcPairRequest(
+    val id: String,
+    /** The browser and system it says it runs, e.g. "Chrome · Windows"; empty when unknown. */
+    val label: String,
 )
 
 /**
@@ -89,22 +98,52 @@ class WakanPcServer(
     private val nextKey = AtomicLong()
     private val json = Json { encodeDefaults = true }
 
+    private class Pairing(
+        val request: PcPairRequest,
+        val host: String,
+        @Volatile var seenMs: Long,
+        @Volatile var answer: Boolean? = null,
+    )
+
+    // A computer gets the key only once the phone allows it; the page keeps it, and asks again if it changes.
+    private val pairings = ConcurrentHashMap<String, Pairing>()
+
     private var mdns: WakanMdns? = null
 
     /** The address by IP, for a computer that does not resolve the phone's name. */
     var directAddress: String? = null
         private set
 
-    /** Starts listening; returns the address to open on the computer, or null without a home network. */
+    /**
+     * Starts listening; returns the address to type on the computer, as short as it can be, or null when
+     * the phone is on no local network (Wi-Fi, its own hotspot or Ethernet).
+     */
     fun start(): String? {
         val address = localAddress() ?: return null
         val server = listen(PREFERRED_PORT) ?: listen(0) ?: return null
         engine = server
         val port = runBlocking { server.engine.resolvedConnectors().first().port }
-        directAddress = "http://${address.hostAddress}:$port/?t=$token"
+        directAddress = "${address.hostAddress}:$port"
         // Without the name the page still opens by IP, and finds another name for YouTube there.
         mdns = runCatching { WakanMdns(NAME, address).also { it.start() } }.getOrNull()
-        return if (mdns != null) "http://$NAME.local:$port/?t=$token" else directAddress
+        return if (mdns != null) "$NAME.local:$port" else directAddress
+    }
+
+    /** Computers waiting for the phone's answer, oldest first; one whose page closed drops out. */
+    fun pendingPairs(): List<PcPairRequest> {
+        val now = System.currentTimeMillis()
+        pairings.values.removeIf { now - it.seenMs > 60_000 }
+        return pairings.values
+            .filter { it.answer == null && now - it.seenMs < 6_000 }
+            .sortedBy { it.request.id }
+            .map { it.request }
+    }
+
+    fun answerPair(
+        id: String,
+        allowed: Boolean,
+    ) {
+        pairings.values.firstOrNull { it.request.id == id }?.answer = allowed
     }
 
     fun stop() {
@@ -113,6 +152,7 @@ class WakanPcServer(
         engine?.stop(200, 500)
         engine = null
         media.clear()
+        pairings.clear()
     }
 
     /** The page's address for [url], which the computer never sees. */
@@ -133,8 +173,31 @@ class WakanPcServer(
                     module {
                         routing {
                             get("/") {
-                                if (call.request.queryParameters["t"] != token) return@get call.respond(HttpStatusCode.NotFound)
+                                call.response.header(HttpHeaders.CacheControl, "no-store")
                                 call.respondText(page(), ContentType.Text.Html)
+                            }
+                            get("/ping") { call.respondText("ok") }
+                            get("/pair") {
+                                val id = call.request.queryParameters["id"]?.takeIf { it.length in 8..40 } ?: return@get call.respond(HttpStatusCode.BadRequest)
+                                val host = call.request.local.remoteAddress
+                                val now = System.currentTimeMillis()
+                                val pairing =
+                                    pairings[id] ?: run {
+                                        // A reloaded page asks anew: its earlier question goes away.
+                                        pairings.entries.removeIf { it.value.host == host && it.value.answer == null }
+                                        if (pairings.size > 20) return@get call.respond(HttpStatusCode.TooManyRequests)
+                                        val label = describe(call.request.headers[HttpHeaders.UserAgent].orEmpty())
+                                        Pairing(PcPairRequest("$now-$id", label), host, now).also { pairings[id] = it }
+                                    }
+                                pairing.seenMs = now
+                                val answer =
+                                    when (pairing.answer) {
+                                        true -> "{\"state\":\"ok\",\"t\":\"$token\"}"
+                                        false -> "{\"state\":\"no\"}"
+                                        null -> "{\"state\":\"wait\"}"
+                                    }
+                                call.response.header(HttpHeaders.CacheControl, "no-store")
+                                call.respondText(answer, ContentType.Application.Json)
                             }
                             get("/state") {
                                 val params = call.request.queryParameters
@@ -256,12 +319,41 @@ class WakanPcServer(
         }
     }
 
+    /**
+     * The phone's address on the local network. Mobile data often carries a private 10.x address too, which
+     * no computer can reach: only Wi-Fi, the phone's own hotspot and wired networks count.
+     */
     private fun localAddress(): Inet4Address? =
         NetworkInterface.getNetworkInterfaces().toList()
-            .filter { it.isUp && !it.isLoopback && !it.isVirtual }
+            .filter { it.isUp && !it.isLoopback && !it.isVirtual && !it.isPointToPoint }
+            .filterNot { iface -> MOBILE.any { iface.name.startsWith(it) } }
+            .sortedBy { iface -> LOCAL.indexOfFirst { iface.name.startsWith(it) }.let { if (it < 0) LOCAL.size else it } }
             .flatMap { it.inetAddresses.toList() }
             .filterIsInstance<Inet4Address>()
             .firstOrNull { it.isSiteLocalAddress }
+
+    /** "Chrome · Windows" and the like, for the phone's question. */
+    private fun describe(agent: String): String {
+        val browser =
+            when {
+                "Edg/" in agent -> "Edge"
+                "OPR/" in agent -> "Opera"
+                "Firefox/" in agent -> "Firefox"
+                "Chrome/" in agent -> "Chrome"
+                "Safari/" in agent -> "Safari"
+                else -> null
+            }
+        val system =
+            when {
+                "Windows" in agent -> "Windows"
+                "Mac OS" in agent -> "Mac"
+                "Android" in agent -> "Android"
+                "CrOS" in agent -> "ChromeOS"
+                "Linux" in agent -> "Linux"
+                else -> null
+            }
+        return listOfNotNull(browser, system).joinToString(" · ")
+    }
 
     private fun escape(text: String) = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
@@ -272,10 +364,15 @@ class WakanPcServer(
             .replace("%START%", escape(texts.start))
             .replace("%IDLE%", escape(texts.idle))
             .replace("%FULLSCREEN%", escape(texts.fullscreen))
+            .replace("%PAIR%", escape(texts.pair))
+            .replace("%DENIED%", escape(texts.denied))
 
     private companion object {
-        const val PREFERRED_PORT = 8733
+        // Short and familiar, to be typed by hand: wakan.local:8080.
+        const val PREFERRED_PORT = 8080
         const val NAME = "wakan"
+        val MOBILE = listOf("rmnet", "ccmni", "pdp", "ppp", "tun", "wg", "clat", "v4-", "dummy", "ifb", "bt-pan", "p2p")
+        val LOCAL = listOf("wlan", "swlan", "ap", "eth", "en", "wl")
 
         // The YouTube player is YouTube's own embed; HLS streams play through hls.js where the browser cannot.
         val PAGE =
@@ -291,6 +388,8 @@ html,body{margin:0;height:100%;background:#000;color:#eee;font-family:sans-serif
 #start button{font-size:3vmin;padding:2vmin 5vmin;border:0;border-radius:6vmin;background:#f2c14e;color:#111;cursor:pointer}
 #fs{position:absolute;right:16px;bottom:16px;z-index:8;opacity:.25;font-size:14px;padding:8px 14px;border:0;border-radius:16px;background:#333;color:#eee;cursor:pointer}
 #fs:hover{opacity:1}
+#pair{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:2vmin;background:#000;z-index:10;text-align:center;padding:24px}
+#pair h1{margin:0;font-size:5vmin;color:#f2c14e}#pair p{margin:0;font-size:3vmin;opacity:.85}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
 <script src="https://cdn.jsdelivr.net/npm/mpegts.js@1/dist/mpegts.min.js"></script>
@@ -300,14 +399,17 @@ html,body{margin:0;height:100%;background:#000;color:#eee;font-family:sans-serif
 <div id="yt"></div><video id="v" playsinline></video>
 <div id="start"><button id="go">%START%</button></div>
 <button id="fs">%FULLSCREEN%</button>
+<div id="pair"><h1>Wakan</h1><p id="pairText">%PAIR%</p></div>
 <script>
-const T="%TOKEN%";
+let T=localStorage.getItem("wakanT")||"";
 // YouTube refuses its player in a page opened by IP address: go to the phone's name instead.
-if(/^\d+\.\d+\.\d+\.\d+$/.test(location.hostname)){
-  const port=location.port?":"+location.port:"",tail="/"+location.search;
+const byIp=/^\d+\.\d+\.\d+\.\d+$/.test(location.hostname);
+if(byIp){
+  const port=location.port?":"+location.port:"";
   const names=["%NAME%.local",location.hostname.replace(/\./g,"-")+".sslip.io"];
   (async()=>{for(const n of names){try{const c=new AbortController();setTimeout(()=>c.abort(),2500);
-    await fetch("http://"+n+port+"/state?t="+T,{mode:"no-cors",signal:c.signal});location.replace("http://"+n+port+tail);return}catch(e){}}})();
+    await fetch("http://"+n+port+"/ping",{mode:"no-cors",signal:c.signal});location.replace("http://"+n+port+"/");return}catch(e){}}
+    begin()})();
 }
 let ts=null,seq=-1,seekSeq=-1,kind="none",yt=null,ytReady=false,hls=null,want=null,offset=0;
 const v=document.getElementById("v"),ytBox=document.getElementById("yt"),idle=document.getElementById("idle");
@@ -358,12 +460,25 @@ function report(){
   if(kind==="media")return"&pos="+Math.round(v.currentTime*1000)+"&dur="+(isFinite(v.duration)?Math.round(v.duration*1000):0)+"&st="+(v.paused?0:1);
   return"";
 }
-function poll(){
-  fetch("/state?t="+T+report(),{cache:"no-store"}).then(r=>r.json()).then(s=>{offset=s.now-Date.now();want=s;
-    if(document.getElementById("start").style.display==="none")apply(s,false)}).catch(()=>{}).finally(()=>setTimeout(poll,700));
+// The phone lets this computer in once; the key it gives stays in the browser.
+function pair(){
+  const box=document.getElementById("pair"),id=Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2);
+  box.style.display="flex";document.getElementById("pairText").textContent="%PAIR%";
+  const ask=()=>fetch("/pair?id="+id,{cache:"no-store"}).then(r=>r.json()).then(a=>{
+    if(a.state==="ok"){T=a.t;localStorage.setItem("wakanT",T);box.style.display="none";poll()}
+    else if(a.state==="no")document.getElementById("pairText").textContent="%DENIED%";
+    else setTimeout(ask,1000)}).catch(()=>setTimeout(ask,2000));
+  ask();
 }
+function poll(){
+  fetch("/state?t="+T+report(),{cache:"no-store"}).then(r=>{
+    if(r.status===404){localStorage.removeItem("wakanT");T="";pair();throw 0}
+    return r.json()}).then(s=>{offset=s.now-Date.now();want=s;
+    if(document.getElementById("start").style.display==="none")apply(s,false);setTimeout(poll,700)}).catch(e=>{if(e!==0)setTimeout(poll,700)});
+}
+function begin(){if(T)poll();else pair()}
 window.onYouTubeIframeAPIReady=()=>{if(want&&want.kind==="youtube"&&document.getElementById("start").style.display==="none")load(want)};
-poll();
+if(!byIp)begin();
 </script></body></html>
             """.trimIndent()
     }
