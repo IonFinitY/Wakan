@@ -11,6 +11,10 @@ import androidx.media3.exoplayer.trackselection.ExoTrackSelection
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import com.metrolist.android.wakan.WakanBuffering
 
+private const val AUDIO_BURST_TARGET_BYTES = 4 * 1024 * 1024
+private const val AUDIO_BURST_MAX_BUFFER_US = 180_000_000L
+private const val AUDIO_BURST_REFILL_DURATION_US = 20_000_000L
+
 internal fun playbackTargetBufferBytes(hasVideo: Boolean): Int =
     if (hasVideo) {
         WakanBuffering.videoBufferBytes
@@ -54,14 +58,16 @@ private class PlaybackLoadControl(
         trackSelections: Array<out ExoTrackSelection?>,
     ) {
         val windowIndex = parameters.timeline.getPeriodByUid(parameters.mediaPeriodId.periodUid, Timeline.Period()).windowIndex
-        val scheme =
+        val uri =
             parameters.timeline
                 .getWindow(windowIndex, Timeline.Window())
                 .mediaItem.localConfiguration
                 ?.uri
-                ?.scheme
+        val isNetworkAudioUri =
+            uri?.scheme in listOf("http", "https") ||
+                (uri?.scheme == "metrolist" && uri.host == "sabr")
         usesAudioBursts =
-            scheme in listOf("http", "https") &&
+            isNetworkAudioUri &&
             trackSelections.any { it?.trackGroup?.type == C.TRACK_TYPE_AUDIO } &&
             trackSelections.none { it?.trackGroup?.type == C.TRACK_TYPE_VIDEO }
         loadingAudioBurst = false
