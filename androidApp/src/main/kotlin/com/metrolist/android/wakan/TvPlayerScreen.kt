@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -379,11 +380,14 @@ private fun ZapPanel(
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = (start - 2).coerceAtLeast(0))
     val firstFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { firstFocus.requestFocus() } }
+    // An upright phone has no room beside the list: what is airing then shows at the bottom, over it.
+    val upright = LocalConfiguration.current.screenWidthDp < 760
+    Box(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxSize()) {
         Column(
             Modifier
                 .fillMaxHeight()
-                .width(360.dp)
+                .then(if (upright) Modifier.fillMaxWidth() else Modifier.width(360.dp))
                 .background(Color.Black.copy(alpha = 0.85f)),
         ) {
             Text(
@@ -410,7 +414,13 @@ private fun ZapPanel(
                 }
             }
         }
-        preview?.takeIf { it.key != current.key }?.let { PreviewCard(it, Modifier.padding(24.dp)) }
+        if (!upright) preview?.takeIf { it.key != current.key }?.let { PreviewCard(it, Modifier.padding(24.dp)) }
+    }
+    if (upright) {
+        preview?.takeIf { it.key != current.key }?.let {
+            PreviewCard(it, Modifier.align(Alignment.BottomCenter).padding(12.dp), fullWidth = true)
+        }
+    }
     }
 }
 
@@ -419,6 +429,7 @@ private fun ZapPanel(
 private fun PreviewCard(
     channel: IptvChannel,
     modifier: Modifier = Modifier,
+    fullWidth: Boolean = false,
 ) {
     val account = remember { IptvAccounts.current() }
     // Reset on each channel: the previous one's programme must not linger under the new name.
@@ -428,8 +439,8 @@ private fun PreviewCard(
     }
     Column(
         modifier
-            .width(360.dp)
-            .background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(16.dp))
+            .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier.width(360.dp))
+            .background(Color.Black.copy(alpha = if (fullWidth) 0.95f else 0.8f), RoundedCornerShape(16.dp))
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
