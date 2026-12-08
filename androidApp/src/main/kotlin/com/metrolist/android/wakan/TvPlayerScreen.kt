@@ -147,6 +147,7 @@ fun TvPlayerScreen(
                 .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
                 // Takes the sound from the music player (which pauses), even if the music starts later.
                 .setAudioAttributes(wakanMovieAudio, true)
+                .setRenderersFactory(wakanIptvRenderers(context))
                 .build()
                 .apply { playWhenReady = true }
         }

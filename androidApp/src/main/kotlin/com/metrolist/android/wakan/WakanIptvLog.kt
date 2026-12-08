@@ -27,11 +27,3 @@ fun wakanIptvLog(
         file.appendText(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss")) + " " + line + "\n")
     }
 }
-
-/** How the IPTV players play: a film's sound, which asks the music player to stop. */
-internal val wakanMovieAudio: androidx.media3.common.AudioAttributes =
-    androidx.media3.common.AudioAttributes
-        .Builder()
-        .setUsage(androidx.media3.common.C.USAGE_MEDIA)
-        .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE)
-        .build()
