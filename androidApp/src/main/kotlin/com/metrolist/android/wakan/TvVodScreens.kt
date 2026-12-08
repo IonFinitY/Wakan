@@ -260,7 +260,19 @@ fun TvVodContent(
     when {
         // A name typed in the search can be an actor: their films are one tap away.
         query.isNotBlank() -> {
-            PosterGrid(remember(shows, query) { IptvVod.search(shows, query) }, onOpenShow, bottomInset) {
+            val titleHits = remember(shows, query) { IptvVod.search(shows, query) }
+            // A name typed in the search brings that actor's films at once, ahead of the title matches.
+            val actorHits by produceState<List<IptvShow>>(emptyList(), query, shows) {
+                value = emptyList()
+                val typed = query.trim()
+                if (typed.length < 4 || (' ' !in typed && titleHits.isNotEmpty())) return@produceState
+                delay(ACTOR_SEARCH_DELAY_MS)
+                val actor = runCatching { IptvActors.find(typed, Locale.getDefault().language) }.getOrNull() ?: return@produceState
+                value = IptvActors.matches(actor, shows)
+                wakanIptvLog(context, "search actor works=${actor.workCount} found=${value.size}")
+            }
+            val results = remember(titleHits, actorHits) { (actorHits + titleHits).distinctBy { IptvVod.key(it) } }
+            PosterGrid(results, onOpenShow, bottomInset) {
                 if (query.trim().length >= 3) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -304,6 +316,7 @@ fun TvVodContent(
 }
 
 private const val FAVORITES = "favorites"
+private const val ACTOR_SEARCH_DELAY_MS = 700L
 
 /** Which language the films and series are in: one tap opens the languages the catalog has. */
 @Composable

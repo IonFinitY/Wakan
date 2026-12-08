@@ -23,6 +23,9 @@ private const val SAVE_EVERY_TICKS = 3
 
 /** Only a video still near its start is moved to where it was left. */
 private const val RESUME_ONLY_BEFORE_MS = 10_000L
+private const val RESUME_TICK_MS = 500L
+private const val RESUME_TOLERANCE_MS = 3_000L
+private const val MAX_RESUME_ATTEMPTS = 6
 
 /**
  * Follows whatever plays, for as long as the app is open: remembers where each Wakan video was
@@ -36,6 +39,9 @@ fun WakanVideoProgressEffect(playerConnection: PlayerConnection) {
         var lastPositionMs = 0L
         var lastDurationMs = 0L
         var resumeChecked = false
+        // Where the video must go back to, until the player has really got there.
+        var resumeTarget: Long? = null
+        var resumeAttempts = 0
         var ticks = 0
         while (true) {
             val id = playerConnection.currentSong.value?.id
@@ -49,28 +55,52 @@ fun WakanVideoProgressEffect(playerConnection: PlayerConnection) {
                 lastPositionMs = 0L
                 lastDurationMs = 0L
                 resumeChecked = false
+                resumeTarget = null
+                resumeAttempts = 0
             }
             val isVideo =
                 id != null && (WakanLocalVideos.isLocalVideoId(id) || withContext(Dispatchers.IO) { WakanVideoHistory.isWakanVideo(id) })
             val durationMs = playerConnection.duration.value
-            if (isVideo && id != null && durationMs > 0) {
+            // Only once the new video really plays: before that, the duration may still be the last
+            // song's and a seek is lost when the player starts the stream from zero.
+            if (isVideo && id != null && durationMs > 0 && playerConnection.isPlaying.value) {
                 val positionMs = playerConnection.currentPositionMs()
-                if (!resumeChecked) {
-                    resumeChecked = true
-                    val resumeAt = withContext(Dispatchers.IO) { WakanVideoHistory.resumePositionMs(id) }
-                    if (resumeAt != null && positionMs < RESUME_ONLY_BEFORE_MS && resumeAt < durationMs) {
-                        playerConnection.seekTo(resumeAt)
-                        Toast.makeText(context, getString(Res.string.wakan_resumed_at, formatClock(resumeAt)), Toast.LENGTH_SHORT).show()
+                val target = resumeTarget
+                when {
+                    !resumeChecked -> {
+                        resumeChecked = true
+                        val resumeAt = withContext(Dispatchers.IO) { WakanVideoHistory.resumePositionMs(id) }
+                        if (resumeAt != null && positionMs < RESUME_ONLY_BEFORE_MS && resumeAt < durationMs) {
+                            resumeTarget = resumeAt
+                            playerConnection.seekTo(resumeAt)
+                            Toast
+                                .makeText(
+                                    context,
+                                    getString(Res.string.wakan_resumed_at, formatClock(resumeAt)),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                        }
                     }
-                } else {
-                    lastPositionMs = positionMs
-                    lastDurationMs = durationMs
-                    if (++ticks % SAVE_EVERY_TICKS == 0) {
-                        withContext(Dispatchers.IO) { WakanVideoHistory.saveProgress(id, positionMs, durationMs) }
+
+                    target != null -> {
+                        if (positionMs >= target - RESUME_TOLERANCE_MS || resumeAttempts >= MAX_RESUME_ATTEMPTS) {
+                            resumeTarget = null
+                        } else {
+                            resumeAttempts++
+                            playerConnection.seekTo(target)
+                        }
+                    }
+
+                    else -> {
+                        lastPositionMs = positionMs
+                        lastDurationMs = durationMs
+                        if (++ticks % SAVE_EVERY_TICKS == 0) {
+                            withContext(Dispatchers.IO) { WakanVideoHistory.saveProgress(id, positionMs, durationMs) }
+                        }
                     }
                 }
             }
-            delay(TICK_MS)
+            delay(if (resumeTarget != null || !resumeChecked) RESUME_TICK_MS else TICK_MS)
         }
     }
 }
