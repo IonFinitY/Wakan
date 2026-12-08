@@ -80,8 +80,9 @@ private const val SEEK_CHAIN_MS = 900L
 private const val CONTROLS_SHOWN_MS = 3_000L
 
 /**
- * YouTube's controls over a playing video: a tap shows or hides them, a double tap on the left or
- * right skips 10 s, and every further quick tap on that side adds another 10 s.
+ * YouTube's controls over a playing video: a tap pauses or resumes and shows them (they fade out
+ * while playing), a double tap on the left or right skips 10 s, and further quick taps on that
+ * side skip faster (20 s, then 30 s a tap).
  */
 @Composable
 fun WakanVideoControls(
@@ -113,14 +114,20 @@ fun WakanVideoControls(
         val now = SystemClock.uptimeMillis()
         // Chained taps add up from the last target, not from a position the player has not reported yet.
         val base = if (seekSide == side && now - tap.lastSeekAt < SEEK_CHAIN_MS) tap.lastTarget else connection.currentPosition.value
-        if (seekSide != side) seekTotalSeconds = 0
+        val chained = seekSide == side && now - tap.lastSeekAt < SEEK_CHAIN_MS
+        if (!chained) {
+            seekTotalSeconds = 0
+            tap.chainTaps = 0
+        }
+        // Faster the more one taps: 10 s, then 20 s, then 30 s a tap.
+        val step = SEEK_STEP_MS * (++tap.chainTaps).coerceAtMost(3)
         val max = connection.duration.value.takeIf { it > 0 } ?: Long.MAX_VALUE
-        val target = (base + side * SEEK_STEP_MS).coerceIn(0L, max)
+        val target = (base + side * step).coerceIn(0L, max)
         connection.seekTo(target)
         tap.lastTarget = target
         tap.lastSeekAt = now
         seekSide = side
-        seekTotalSeconds += (SEEK_STEP_MS / 1000).toInt()
+        seekTotalSeconds += (step / 1000).toInt()
         tap.seekHide?.cancel()
         tap.seekHide =
             scope.launch {
@@ -164,7 +171,9 @@ fun WakanVideoControls(
                             tap.pendingTap =
                                 scope.launch {
                                     delay(DOUBLE_TAP_MS)
-                                    showControls(!controlsVisible)
+                                    // A plain tap on the picture pauses or resumes, and shows where the video is.
+                                    connection.togglePlayPause()
+                                    showControls(true)
                                 }
                         }
                     }
@@ -377,6 +386,7 @@ private class TapState {
     var lastTapAt = 0L
     var lastSeekAt = 0L
     var lastTarget = 0L
+    var chainTaps = 0
     var pendingTap: Job? = null
     var seekHide: Job? = null
 }
