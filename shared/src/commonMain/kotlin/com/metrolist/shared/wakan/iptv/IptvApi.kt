@@ -204,6 +204,22 @@ class IptvApi(
         )
     }
 
+    /** The film's IMDb and TMDB numbers, as far as the provider knows them. */
+    suspend fun movieIds(id: Long): Pair<String?, String?> {
+        val answer = call("get_vod_info", "&vod_id=$id") as? JsonObject ?: return null to null
+        val info = answer["info"] as? JsonObject
+        val data = answer["movie_data"] as? JsonObject
+        val imdb = listOfNotNull(info, data).firstNotNullOfOrNull { it.string("imdb_id") ?: it.string("imdb") }
+        val tmdb = listOfNotNull(info, data).firstNotNullOfOrNull { it.string("tmdb_id") ?: it.string("tmdb") }
+        return imdb to tmdb
+    }
+
+    /** The series' IMDb and TMDB numbers, as far as the provider knows them. */
+    suspend fun seriesIds(id: Long): Pair<String?, String?> {
+        val info = (call("get_series_info", "&series_id=$id") as? JsonObject)?.get("info") as? JsonObject ?: return null to null
+        return (info.string("imdb_id") ?: info.string("imdb")) to (info.string("tmdb_id") ?: info.string("tmdb"))
+    }
+
     /** A series' seasons and episodes. */
     suspend fun seriesEpisodes(id: Long): List<IptvEpisode> {
         val episodes = (call("get_series_info", "&series_id=$id") as? JsonObject)?.get("episodes") ?: return emptyList()

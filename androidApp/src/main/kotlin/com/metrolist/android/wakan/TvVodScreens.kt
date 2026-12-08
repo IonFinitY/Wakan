@@ -74,6 +74,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.Dispatchers
+import com.metrolist.shared.generated.resources.wakan_iptv_subtitle_label
+import com.metrolist.shared.wakan.iptv.IptvSubtitle
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.C
+import android.net.Uri
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultDataSource
@@ -130,6 +140,7 @@ import com.metrolist.shared.ui.components.ChipShelf
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.wakan.iptv.IptvAccounts
+import com.metrolist.shared.wakan.iptv.IptvSubtitles
 import com.metrolist.shared.wakan.iptv.IptvActor
 import com.metrolist.shared.wakan.iptv.IptvActors
 import com.metrolist.shared.wakan.iptv.IptvApi
@@ -543,7 +554,7 @@ fun TvShowScreen(
     series: Boolean,
     onNavigateBack: () -> Unit,
     onOpenActor: (String) -> Unit,
-    onPlay: (id: Long, episode: Boolean, extension: String?, title: String) -> Unit,
+    onPlay: (id: Long, episode: Boolean, extension: String?, title: String, subtitles: String?) -> Unit,
 ) {
     val account = remember { IptvAccounts.current() } ?: return
     val api = remember(account) { IptvApi(account) }
@@ -626,7 +637,7 @@ fun TvShowScreen(
                         Button(
                             onClick = {
                                 WakanTvSession.opening("play-${current.id}")
-                                onPlay(current.id, false, current.extension, current.title)
+                                onPlay(current.id, false, current.extension, current.title, IptvSubtitles.Ref.movie(current.id, current.year))
                             },
                             modifier = Modifier.focusReturn("play-${current.id}", first = true).tvFocusHighlight(RoundedCornerShape(20.dp)),
                         ) {
@@ -700,7 +711,13 @@ fun TvShowScreen(
                     // The sheet opens on the first episode, unless the user comes back from another one.
                     val first = remember { episode == shown.first() && !WakanTvSession.returningAny("episode-") }
                     EpisodeRow(episode, first = first, onClick = {
-                        onPlay(episode.id, true, episode.extension, "${current.title} · ${episode.title}")
+                        onPlay(
+                            episode.id,
+                            true,
+                            episode.extension,
+                            "${current.title} · ${episode.title}",
+                            IptvSubtitles.Ref.episode(id, episode.season, episode.number, current.year),
+                        )
                     })
                 }
             }
@@ -781,6 +798,7 @@ fun TvVodPlayerScreen(
     episode: Boolean,
     extension: String?,
     title: String,
+    subtitles: String?,
     onNavigateBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -788,6 +806,19 @@ fun TvVodPlayerScreen(
     val api = remember(account) { IptvApi(account) }
     var failed by remember { mutableStateOf(false) }
     FullscreenLandscape()
+    // French subtitles from the internet, for films the provider gives without them.
+    val internetSubs by produceState(emptyList<IptvSubtitle>(), subtitles) {
+        wakanIptvLog(context, "subtitles ref=$subtitles")
+        if (subtitles == null) return@produceState
+        value =
+            withContext(Dispatchers.IO) {
+                runCatching { withTimeout(45_000) { IptvSubtitles.french(api, subtitles, title) { wakanIptvLog(context, it) } } }
+                    .onFailure { wakanIptvLog(context, "subtitles failed: ${it::class.simpleName}") }
+                    .getOrDefault(emptyList())
+            }
+        wakanIptvLog(context, "subtitles ref=$subtitles found=${value.size}")
+    }
+    val subLabel = stringResource(Res.string.wakan_iptv_subtitle_label)
     val playerConnection = LocalPlayerConnection.current
     LaunchedEffect(Unit) { if (playerConnection?.isPlaying?.value == true) playerConnection.togglePlayPause() }
 
@@ -797,6 +828,8 @@ fun TvVodPlayerScreen(
             ExoPlayer
                 .Builder(context)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
+                // Takes the sound from the music player (which pauses), even if the music starts later.
+                .setAudioAttributes(wakanMovieAudio, true)
                 .build()
         }
     val url = remember { if (episode) api.episodeUrl(id, extension) else api.movieUrl(id, extension) }
@@ -805,9 +838,34 @@ fun TvVodPlayerScreen(
     val tvLabel = stringResource(Res.string.wakan_tv)
     // Where the computer was when it left: the phone goes on from there.
     var pcPosition by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(onPc) {
+    LaunchedEffect(onPc, internetSubs) {
         if (!onPc) {
-            player.setMediaItem(MediaItem.fromUri(url), pcPosition ?: IptvResume.position(id, episode))
+            // Subtitles found once the film plays: it goes on from where it is, with them on offer.
+            val position =
+                pcPosition?.takeIf { player.playbackState == Player.STATE_IDLE }
+                    ?: if (player.playbackState == Player.STATE_IDLE) IptvResume.position(id, episode) else player.currentPosition
+            val item =
+                MediaItem
+                    .Builder()
+                    .setUri(url)
+                    .setSubtitleConfigurations(
+                        internetSubs.map { sub ->
+                            MediaItem.SubtitleConfiguration
+                                .Builder(Uri.parse(sub.url))
+                                .setMimeType(
+                                    when (sub.format) {
+                                        "vtt" -> MimeTypes.TEXT_VTT
+                                        "ass", "ssa" -> MimeTypes.TEXT_SSA
+                                        else -> MimeTypes.APPLICATION_SUBRIP
+                                    },
+                                )
+                                // No language: the player never turns them on by itself; see below.
+                                .setLabel(subLabel.replace("%1\$d", sub.number.toString()))
+                                .setId("wakan-sub-${sub.number}")
+                                .build()
+                        },
+                    ).build()
+            player.setMediaItem(item, position)
             player.playWhenReady = true
             player.prepare()
             return@LaunchedEffect
@@ -835,11 +893,35 @@ fun TvVodPlayerScreen(
         subtitle = stringResource(Res.string.wakan_tv),
         thumbnail = null,
     )
+    // Shown at once when no voice is in French and the film has no French subtitles of its own; otherwise
+    // left in the subtitles button. Decided once per film, so the user's own choice then stays.
+    var subsDecided by remember { mutableStateOf(false) }
     DisposableEffect(player) {
         val listener =
             object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
                     failed = true
+                }
+
+                override fun onTracksChanged(tracks: Tracks) {
+                    if (subsDecided) return
+                    val groups = tracks.groups
+                    val internet = groups.firstOrNull { group -> group.type == C.TRACK_TYPE_TEXT && group.getTrackFormat(0).id?.contains("wakan-sub-") == true }
+                    if (internet == null) return
+                    subsDecided = true
+                    fun isFrench(language: String?) = language?.lowercase()?.let { it.startsWith("fr") || it == "fre" || it == "fra" } == true
+                    val audio = groups.filter { it.type == C.TRACK_TYPE_AUDIO }.flatMap { group -> (0 until group.length).map { group.getTrackFormat(it).language } }
+                    val ownText = groups.filter { it.type == C.TRACK_TYPE_TEXT && it != internet }.flatMap { group -> (0 until group.length).map { group.getTrackFormat(it).language } }
+                    val foreign = audio.isNotEmpty() && audio.none(::isFrench) && audio.any { it != null && it != C.LANGUAGE_UNDETERMINED }
+                    wakanIptvLog(context, "subtitles audio=$audio text=$ownText auto=${foreign && ownText.none(::isFrench)}")
+                    if (foreign && ownText.none(::isFrench)) {
+                        player.trackSelectionParameters =
+                            player.trackSelectionParameters
+                                .buildUpon()
+                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                .setOverrideForType(TrackSelectionOverride(internet.mediaTrackGroup, 0))
+                                .build()
+                    }
                 }
             }
         player.addListener(listener)

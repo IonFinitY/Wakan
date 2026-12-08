@@ -39,6 +39,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -68,7 +70,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 import timber.log.Timber
@@ -245,9 +246,11 @@ fun VideosScreen(
                     LaunchedEffect(loader) { loader.loadIfNeeded() }
                     // Re-read when the playing item changes, so a video just left shows up at once.
                     val currentId = playerConnection?.currentSong?.collectAsState()?.value?.id
-                    val unfinished by produceState(emptyList<Pair<WakanVideo, Float>>(), isHome, currentId) {
+                    var removedVersion by remember { mutableStateOf(0) }
+                    val unfinished by produceState(emptyList<Pair<WakanVideo, Float>>(), isHome, currentId, removedVersion) {
                         if (isHome) value = withContext(Dispatchers.IO) { WakanVideoHistory.continueWatching() }
                     }
+                    val removeScope = rememberCoroutineScope()
                     var showHiddenChannels by remember { mutableStateOf(false) }
                     // Counted again whenever the list closes, so showing a channel again updates the link.
                     val hiddenChannelCount by produceState(0, isHome, showHiddenChannels) {
@@ -262,7 +265,12 @@ fun VideosScreen(
                         header =
                             if (isHome) {
                                 {
-                                    wakanContinueWatchingShelf(unfinished, ::playVideo)
+                                    wakanContinueWatchingShelf(unfinished, ::playVideo) { video ->
+                                        removeScope.launch {
+                                            withContext(Dispatchers.IO) { WakanVideoHistory.forgetProgress(video.id) }
+                                            removedVersion++
+                                        }
+                                    }
                                     item(key = "video-wrapped") { WakanVideoWrappedCard(onClick = onOpenWrapped) }
                                     wakanHiddenChannelsEntry(hiddenChannelCount) { showHiddenChannels = true }
                                 }

@@ -145,6 +145,8 @@ fun TvPlayerScreen(
             ExoPlayer
                 .Builder(context)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
+                // Takes the sound from the music player (which pauses), even if the music starts later.
+                .setAudioAttributes(wakanMovieAudio, true)
                 .build()
                 .apply { playWhenReady = true }
         }

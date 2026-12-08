@@ -126,7 +126,7 @@ object IptvActors {
             .sortedByDescending { it.year ?: 0 }
     }
 
-    private suspend fun query(sparql: String): List<JsonObject> {
+    internal suspend fun query(sparql: String): List<JsonObject> {
         val response =
             client.get("https://query.wikidata.org/sparql?format=json&query=${sparql.encodeURLParameter()}") {
                 // Wikidata asks every client to name itself; nothing about the user is sent.
@@ -145,5 +145,5 @@ object IptvActors {
         return bindings?.mapNotNull { it as? JsonObject }.orEmpty()
     }
 
-    private fun JsonObject.value(name: String): String? = ((this[name] as? JsonObject)?.get("value") as? JsonPrimitive)?.contentOrNull
+    internal fun JsonObject.value(name: String): String? = ((this[name] as? JsonObject)?.get("value") as? JsonPrimitive)?.contentOrNull
 }

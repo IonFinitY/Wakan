@@ -31,11 +31,27 @@ import com.metrolist.shared.wakan.WakanVideo
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import com.metrolist.shared.generated.resources.wakan_continue_watching_remove
+import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.tv.tvFocusHighlight
 
-/** Unfinished videos with how far along each one is; a tap plays it from where it was left. */
+/**
+ * Unfinished videos with how far along each one is; a tap plays it from where it was left, the cross on
+ * the picture takes it off the row.
+ */
 fun LazyListScope.wakanContinueWatchingShelf(
     entries: List<Pair<WakanVideo, Float>>,
     onClick: (WakanVideo) -> Unit,
+    onRemove: (WakanVideo) -> Unit,
 ) {
     if (entries.isEmpty()) return
     item(key = "continue-watching") {
@@ -52,12 +68,31 @@ fun LazyListScope.wakanContinueWatchingShelf(
             ) {
                 items(entries, key = { it.first.id }) { (video, progress) ->
                     Column(Modifier.width(220.dp).clickable { onClick(video) }) {
-                        AsyncImage(
-                            url = video.thumbnail,
-                            contentDescription = video.title,
-                            shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
-                            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-                        )
+                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                            AsyncImage(
+                                url = video.thumbnail,
+                                contentDescription = video.title,
+                                shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            IconButton(
+                                onClick = { onRemove(video) },
+                                modifier =
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(4.dp)
+                                        .size(32.dp)
+                                        .background(Color.Black.copy(alpha = 0.6f), CircleShape)
+                                        .tvFocusHighlight(CircleShape),
+                            ) {
+                                Icon(
+                                    MetrolistIcons.Filled.Close,
+                                    contentDescription = stringResource(Res.string.wakan_continue_watching_remove),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
                         LinearProgressIndicator(
                             progress = { progress },
                             modifier = Modifier.fillMaxWidth().height(3.dp),
