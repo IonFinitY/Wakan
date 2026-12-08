@@ -1,0 +1,145 @@
+/**
+ * Wakan — fork of Metrolist (https://github.com/MetrolistGroup/Metrolist)
+ * Copyright (C) 2026 NickDem
+ * Licensed under GPL-3.0
+ */
+
+package com.metrolist.android.wakan
+
+import android.content.Context
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
+import com.metrolist.shared.equalizer.AutoEqCatalog
+import com.metrolist.shared.equalizer.AutoEqModel
+import com.metrolist.shared.equalizer.EqualizerProfiles
+import com.metrolist.shared.equalizer.searchAutoEqModels
+import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.wakan_eq_headphones
+import com.metrolist.shared.settings.Settings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.getString
+
+/**
+ * The equalizer follows the headphones: when Bluetooth headphones connect, the AutoEQ correction for
+ * their model (found by their name) is applied, once fetched; whatever the user then picks for them is
+ * kept for next time, and the phone's own setting comes back when they disconnect.
+ */
+object WakanHeadphoneEq {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val outputs =
+        setOf(
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_BLE_SPEAKER,
+        )
+
+    // "" is the phone without headphones; null until the first look.
+    private var current: String? = null
+    private var started = false
+
+    fun start(context: Context) {
+        if (started) return
+        started = true
+        val app = context.applicationContext
+        val audio = app.getSystemService(AudioManager::class.java) ?: return
+        audio.registerAudioDeviceCallback(
+            object : AudioDeviceCallback() {
+                override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = check(app, audio)
+
+                override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = check(app, audio)
+            },
+            Handler(Looper.getMainLooper()),
+        )
+    }
+
+    private fun check(
+        context: Context,
+        audio: AudioManager,
+    ) {
+        val name =
+            audio
+                .getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                .firstOrNull { it.type in outputs }
+                ?.productName
+                ?.toString()
+                ?.trim()
+                .orEmpty()
+        val previous = current
+        if (name == previous) return
+        current = name
+        scope.launch { runCatching { switch(context, previous, name) } }
+    }
+
+    private suspend fun switch(
+        context: Context,
+        previous: String?,
+        name: String,
+    ) {
+        val choices = load().toMutableMap()
+        // What was in use until now belongs to the headphones (or the phone) that just left.
+        if (previous != null) choices[previous] = Choice(EqualizerProfiles.activeProfileId.orEmpty(), Settings.shared.equalizerEnabled)
+        val known = choices[name]
+        when {
+            known != null -> {
+                EqualizerProfiles.setActive(known.profileId.ifEmpty { null })
+                Settings.shared.equalizerEnabled = known.enabled && known.profileId.isNotEmpty()
+            }
+
+            name.isNotEmpty() -> {
+                val model = match(AutoEqCatalog.models(), name)
+                val entry = model?.entries?.let { entries -> entries.firstOrNull { "ANC on" in it.name } ?: entries.first() }
+                if (entry != null) {
+                    val id = "autoeq:${entry.path}"
+                    if (EqualizerProfiles.profiles.any { it.id == id }) {
+                        EqualizerProfiles.setActive(id)
+                        Settings.shared.equalizerEnabled = true
+                    } else {
+                        EqualizerProfiles.add(AutoEqCatalog.load(entry))
+                    }
+                    choices[name] = Choice(id, true)
+                    Toast.makeText(context, getString(Res.string.wakan_eq_headphones, entry.name), Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        save(choices)
+        wakanIptvLog(context, "headphones '$name' eq=${EqualizerProfiles.activeProfileId} on=${Settings.shared.equalizerEnabled}")
+    }
+
+    /** The AutoEQ model for a Bluetooth name such as "SOUNDPEATS Air5": the longest start of it that names one. */
+    private fun match(
+        models: List<AutoEqModel>,
+        name: String,
+    ): AutoEqModel? {
+        var words = name.lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim().split(' ').filter { it.isNotEmpty() }
+        while (words.size >= 2) {
+            searchAutoEqModels(models, words.joinToString(" ")).firstOrNull()?.let { return it }
+            words = words.dropLast(1)
+        }
+        return null
+    }
+
+    private data class Choice(
+        val profileId: String,
+        val enabled: Boolean,
+    )
+
+    private fun load(): Map<String, Choice> =
+        Settings.shared.wakanHeadphoneEq
+            .lines()
+            .mapNotNull { line ->
+                val parts = line.split('\t')
+                if (parts.size != 3) null else parts[0] to Choice(parts[1], parts[2] == "1")
+            }.toMap()
+
+    private fun save(choices: Map<String, Choice>) {
+        Settings.shared.wakanHeadphoneEq =
+            choices.entries.joinToString("\n") { (name, choice) -> "$name\t${choice.profileId}\t${if (choice.enabled) 1 else 0}" }
+    }
+}

@@ -183,6 +183,8 @@ class App :
             Settings.shared.hasCanvasToggle = true
             // Wakan: the IPTV catalogs are kept in the app's own files.
             IptvCatalogs.storage = IptvFileStorage(filesDir.resolve("wakan-iptv"))
+            // Wakan: the equalizer follows the Bluetooth headphones (AutoEQ).
+            com.metrolist.android.wakan.WakanHeadphoneEq.start(this)
             recovery.run { initializeMainProcess() }
             return
         }
