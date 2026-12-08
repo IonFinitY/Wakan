@@ -459,7 +459,8 @@ internal fun dlnaTrackMetadata(
         append("""xmlns:dc="http://purl.org/dc/elements/1.1/" """)
         append("""xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="0" parentID="0" restricted="1">""")
         append("<dc:title>${xmlEscape(media.title)}</dc:title>")
-        append("<upnp:class>object.item.audioItem.musicTrack</upnp:class>")
+        // Wakan: films and channels sent to a TV are videos, which TVs refuse under the music class.
+        append(if (mimeType.startsWith("video/")) "<upnp:class>object.item.videoItem</upnp:class>" else "<upnp:class>object.item.audioItem.musicTrack</upnp:class>")
         media.artist?.takeIf(String::isNotBlank)?.let {
             append("<upnp:artist>${xmlEscape(it)}</upnp:artist>")
         }

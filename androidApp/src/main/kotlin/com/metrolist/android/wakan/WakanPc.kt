@@ -308,6 +308,7 @@ fun WakanPcEffect(player: PlayerConnection?) {
         }
     }
     WakanPcPairDialog()
+    WakanSendSheet()
 }
 
 /** "Let this computer in?", wherever the user is in the app, the first time a computer opens the address. */

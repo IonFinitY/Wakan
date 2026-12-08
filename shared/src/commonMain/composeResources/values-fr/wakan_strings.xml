@@ -197,4 +197,19 @@
     <string name="wakan_continue_watching_remove">Retirer de « Continuer à regarder »</string>
     <string name="wakan_iptv_subtitle_label">Français %1$d (internet)</string>
     <string name="wakan_eq_headphones">Égaliseur réglé pour tes écouteurs : %1$s (AutoEQ)</string>
+    <string name="wakan_send_title">Envoyer vers</string>
+    <string name="wakan_send_tv_music">Télé, Chromecast ou enceinte</string>
+    <string name="wakan_send_tv_music_desc">Les appareils trouvés sur le Wi-Fi</string>
+    <string name="wakan_send_tvs">Télés</string>
+    <string name="wakan_send_searching">Recherche des télés sur le Wi-Fi…</string>
+    <string name="wakan_send_open_first">Choisis une télé : les chaînes et les films que tu ouvriras s’y afficheront.</string>
+    <string name="wakan_send_playing_on">En cours sur %1$s</string>
+    <string name="wakan_send_failed">%1$s n’a pas pu lire ce programme.</string>
+    <string name="wakan_send_stop_tv">Reprendre sur le téléphone</string>
+    <string name="wakan_pc_off_desc">Dans le navigateur de l’ordinateur, sur le même Wi-Fi</string>
+    <string name="wakan_pc_connected_short">Connecté : ce que tu lances joue sur le PC</string>
+    <string name="wakan_pc_type_address">Tape %1$s dans le navigateur du PC</string>
+    <string name="wakan_pc_stop">Arrêter l’envoi vers le PC</string>
+    <string name="wakan_send_remote_title">Sur %1$s</string>
+    <string name="wakan_send_search_off">La recherche des télés est désactivée.</string>
 </resources>

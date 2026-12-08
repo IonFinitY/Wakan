@@ -6,6 +6,10 @@
 
 package com.metrolist.android.wakan
 
+import com.metrolist.shared.generated.resources.wakan_send_title
+import com.metrolist.shared.cast.WakanIptvCast
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -839,7 +843,24 @@ fun TvVodPlayerScreen(
     val tvLabel = stringResource(Res.string.wakan_tv)
     // Where the computer was when it left: the phone goes on from there.
     var pcPosition by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(onPc, internetSubs) {
+    // Sent to a TV: it plays the film itself; the phone is its remote, then goes on where the TV was.
+    val onTv by WakanSend.tv.collectAsState()
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(onPc, onTv, internetSubs.takeIf { onTv == null }) {
+        onTv?.let { tv ->
+            val start = if (player.playbackState == Player.STATE_IDLE) pcPosition ?: IptvResume.position(id, episode) else player.currentPosition
+            val length = player.duration.takeIf { it > 0 } ?: 0
+            player.stop()
+            WakanSend.sendIptv(tv, IptvSendItem("vod:$id", title, live = false, urls = listOf(url), positionMs = { start }, durationMs = length))
+            try {
+                awaitCancellation()
+            } finally {
+                WakanIptvCast.state.value?.takeIf { it.key == "vod:$id" && it.positionMs > 0 }?.let {
+                    pcPosition = it.positionMs
+                    IptvResume.save(id, episode, it.positionMs, it.durationMs)
+                }
+            }
+        }
         if (!onPc) {
             // Subtitles found once the film plays: it goes on from where it is, with them on offer.
             val position =
@@ -941,7 +962,12 @@ fun TvVodPlayerScreen(
         while (true) {
             delay(30_000)
             val pc = WakanPc.report.value?.takeIf { WakanPc.media.value?.key == "vod:$id" }
+            val tv = WakanIptvCast.state.value?.takeIf { it.key == "vod:$id" && it.positionMs > 0 }
             when {
+                tv != null -> {
+                    IptvResume.save(id, episode, tv.positionMs, tv.durationMs)
+                }
+
                 pc != null -> {
                     IptvResume.save(id, episode, pc.positionMs, pc.durationMs)
                 }
@@ -958,7 +984,17 @@ fun TvVodPlayerScreen(
         }
     }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        if (onPc) {
+        if (onTv != null) {
+            TvRemoteOverlay(
+                title = title,
+                seekable = true,
+                onBackToPhone = { at ->
+                    if (at > 0) pcPosition = at
+                    scope.launch { WakanSend.backToPhone() }
+                },
+                modifier = Modifier.align(Alignment.Center),
+            )
+        } else if (onPc) {
             PcRemoteOverlay(title = title, seekable = true, modifier = Modifier.align(Alignment.Center))
         } else {
             AndroidView(
@@ -991,6 +1027,17 @@ fun TvVodPlayerScreen(
         // For touch only: the remote has its own back key, and OK belongs to the player's controls.
         IconButton(onClick = onNavigateBack, modifier = Modifier.align(Alignment.TopStart).focusProperties { canFocus = false }) {
             Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.back), tint = Color.White)
+        }
+        // "Send to": the PC screen or a TV.
+        IconButton(
+            onClick = { WakanSend.open(WakanSend.Iptv(somethingOpen = true)) },
+            modifier = Modifier.align(Alignment.TopEnd).focusProperties { canFocus = false },
+        ) {
+            Icon(
+                if (onTv != null || onPc) MetrolistIcons.Filled.Cast else MetrolistIcons.Outlined.Cast,
+                contentDescription = stringResource(Res.string.wakan_send_title),
+                tint = Color.White,
+            )
         }
     }
 }

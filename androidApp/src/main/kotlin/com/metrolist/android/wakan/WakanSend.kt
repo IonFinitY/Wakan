@@ -1,0 +1,398 @@
+/**
+ * Wakan — fork of Metrolist (https://github.com/MetrolistGroup/Metrolist)
+ * Copyright (C) 2026 NickDem
+ * Licensed under GPL-3.0
+ */
+
+package com.metrolist.android.wakan
+
+import android.content.Context
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.generated.resources.device_connect_enable
+import com.metrolist.shared.generated.resources.wakan_send_search_off
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.metrolist.android.playback.LocalPlayerConnection
+import com.metrolist.shared.cast.CastDevice
+import com.metrolist.shared.cast.CastProtocol
+import com.metrolist.shared.cast.WakanIptvCast
+import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.close
+import com.metrolist.shared.generated.resources.wakan_pc_connected_short
+import com.metrolist.shared.generated.resources.wakan_pc_entry
+import com.metrolist.shared.generated.resources.wakan_pc_off_desc
+import com.metrolist.shared.generated.resources.wakan_pc_stop
+import com.metrolist.shared.generated.resources.wakan_pc_type_address
+import com.metrolist.shared.generated.resources.wakan_send_failed
+import com.metrolist.shared.generated.resources.wakan_send_open_first
+import com.metrolist.shared.generated.resources.wakan_send_playing_on
+import com.metrolist.shared.generated.resources.wakan_send_remote_title
+import com.metrolist.shared.generated.resources.wakan_send_searching
+import com.metrolist.shared.generated.resources.wakan_send_stop_tv
+import com.metrolist.shared.generated.resources.wakan_send_title
+import com.metrolist.shared.generated.resources.wakan_send_tv_music
+import com.metrolist.shared.generated.resources.wakan_send_tv_music_desc
+import com.metrolist.shared.generated.resources.wakan_send_tvs
+import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.tv.tvFocusHighlight
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
+
+/** An IPTV channel or film that can be sent to a TV. */
+data class IptvSendItem(
+    val key: String,
+    val title: String,
+    val live: Boolean,
+    /** The provider's addresses for it, the preferred first (HLS and MPEG-TS for a channel). */
+    val urls: List<String>,
+    val positionMs: () -> Long = { 0 },
+    val durationMs: Long = 0,
+)
+
+/**
+ * "Send to": one button everywhere, then the choice of the PC screen or a TV. From the music player the
+ * TVs are Wakan's usual device list; from IPTV they are listed here and get the channel or the film.
+ */
+object WakanSend {
+    sealed interface Target
+
+    data class Music(
+        /** Wakan's usual device list; null when casting is turned off in the settings. */
+        val openDevices: (() -> Unit)?,
+    ) : Target
+
+    data class Iptv(
+        /** A channel or film is open: choosing a TV sends it at once. */
+        val somethingOpen: Boolean,
+    ) : Target
+
+    val request = MutableStateFlow<Target?>(null)
+
+    /**
+     * The TV IPTV goes to, until "back to the phone": every channel or film opened meanwhile plays there,
+     * and zapping follows. Chosen from any IPTV screen, even before opening anything.
+     */
+    val tv = MutableStateFlow<CastDevice?>(null)
+
+    /** Back to the phone: the TV stops and IPTV plays here again. */
+    suspend fun backToPhone() {
+        tv.value = null
+        WakanIptvCast.stop()
+    }
+
+    fun open(target: Target) {
+        request.value = target
+    }
+
+    /** Plays [item] on [device], in the format that TV reads. */
+    suspend fun sendIptv(
+        device: CastDevice,
+        item: IptvSendItem,
+    ): Boolean {
+        val hls = WakanIptvCast.prefersHls(device.protocol)
+        val ordered = item.urls.sortedBy { url -> if (url.substringBefore('?').endsWith(".m3u8") == hls) 0 else 1 }
+        val url = WakanPc.firstAnswering(ordered) ?: ordered.firstOrNull() ?: return false
+        return WakanIptvCast.start(
+            device = device,
+            key = item.key,
+            url = url,
+            mimeType = mimeOf(url),
+            title = item.title,
+            live = item.live,
+            positionMs = item.positionMs(),
+            durationMs = item.durationMs,
+        )
+    }
+
+    private fun mimeOf(url: String): String =
+        when (url.substringBefore('?').substringAfterLast('.', "").lowercase()) {
+            "m3u8" -> "application/x-mpegURL"
+            "ts" -> "video/mp2t"
+            "mkv" -> "video/x-matroska"
+            "avi" -> "video/x-msvideo"
+            else -> "video/mp4"
+        }
+}
+
+/** The "send to" choice, shown over whatever screen asked for it. */
+@Composable
+fun WakanSendSheet() {
+    val target by WakanSend.request.collectAsState()
+    val shown = target ?: return
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val dismiss = { WakanSend.request.value = null }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(stringResource(Res.string.wakan_send_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PcChoice(context)
+                when (shown) {
+                    is WakanSend.Music ->
+                        shown.openDevices?.let { openDevices ->
+                        Choice(
+                            icon = MetrolistIcons.Outlined.Cast,
+                            title = stringResource(Res.string.wakan_send_tv_music),
+                            subtitle = stringResource(Res.string.wakan_send_tv_music_desc),
+                            onClick = {
+                                dismiss()
+                                openDevices()
+                            },
+                        )
+                        }
+
+                    is WakanSend.Iptv -> IptvTvChoices(shown.somethingOpen, onChosen = dismiss)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = dismiss, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp))) {
+                Text(stringResource(Res.string.close))
+            }
+        },
+    )
+}
+
+@Composable
+private fun PcChoice(context: Context) {
+    val scope = rememberCoroutineScope()
+    val running by WakanPc.running.collectAsState()
+    val address by WakanPc.address.collectAsState()
+    val connected by WakanPc.connected.collectAsState()
+    Choice(
+        icon = MetrolistIcons.Filled.Devices,
+        title = stringResource(Res.string.wakan_pc_entry),
+        subtitle =
+            when {
+                !running -> stringResource(Res.string.wakan_pc_off_desc)
+                connected -> stringResource(Res.string.wakan_pc_connected_short)
+                address != null -> stringResource(Res.string.wakan_pc_type_address, address.orEmpty())
+                else -> ""
+            },
+        selected = running,
+        onClick = { if (!running) scope.launch { WakanPc.start(context) } },
+    )
+    if (running) {
+        TextButton(onClick = { WakanPc.stop() }, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp))) {
+            Text(stringResource(Res.string.wakan_pc_stop))
+        }
+    }
+}
+
+@Composable
+private fun IptvTvChoices(
+    somethingOpen: Boolean,
+    onChosen: () -> Unit,
+) {
+    val playerConnection = LocalPlayerConnection.current
+    val scope = rememberCoroutineScope()
+    val casting by WakanIptvCast.state.collectAsState()
+    val chosen by WakanSend.tv.collectAsState()
+    // Looking for TVs needs the setting on, and from Android 17 the "local network" permission.
+    var searchOn by remember { mutableStateOf(Settings.shared.castEnabled) }
+    val context = LocalContext.current
+    val permission =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                playerConnection?.stopCastDiscovery()
+                playerConnection?.startCastDiscovery()
+            }
+        }
+    LaunchedEffect(searchOn) {
+        if (searchOn && Build.VERSION.SDK_INT >= 37 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED
+        ) {
+            permission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        }
+    }
+    // The TVs are looked for while the choice is open, as Wakan's device list does.
+    DisposableEffect(playerConnection, searchOn) {
+        playerConnection?.startCastDiscovery()
+        onDispose { playerConnection?.stopCastDiscovery() }
+    }
+    val found by (playerConnection?.castDevices ?: MutableStateFlow(emptyList())).collectAsState()
+    // Speakers cannot show a picture; the chosen TV stays listed even before it answers again.
+    val devices = (listOfNotNull(chosen) + found.filter { it.protocol != CastProtocol.SONOS }).distinctBy { it.id }
+    Text(stringResource(Res.string.wakan_send_tvs), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+    casting?.let { now ->
+        Text(
+            stringResource(if (now.failed) Res.string.wakan_send_failed else Res.string.wakan_send_playing_on, now.deviceName),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (now.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+        )
+    }
+    if (!somethingOpen && chosen == null) {
+        Text(stringResource(Res.string.wakan_send_open_first), style = MaterialTheme.typography.bodyMedium)
+    }
+    devices.forEach { device ->
+        Choice(
+            icon = MetrolistIcons.Outlined.Cast,
+            title = device.name,
+            subtitle =
+                when (device.protocol) {
+                    CastProtocol.GOOGLE_CAST -> "Chromecast / Android TV"
+                    CastProtocol.DLNA -> "DLNA"
+                    CastProtocol.SONOS -> "Sonos"
+                    CastProtocol.FCAST -> "FCast"
+                },
+            selected = chosen?.id == device.id,
+            onClick = {
+                // The open screen sees the new TV and sends what it shows.
+                WakanSend.tv.value = device
+                onChosen()
+            },
+        )
+    }
+    if (!searchOn) {
+        Choice(
+            icon = MetrolistIcons.Outlined.Cast,
+            title = stringResource(Res.string.device_connect_enable),
+            subtitle = stringResource(Res.string.wakan_send_search_off),
+            onClick = {
+                Settings.shared.castEnabled = true
+                searchOn = true
+            },
+        )
+    } else if (found.isEmpty()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(12.dp))
+            Text(stringResource(Res.string.wakan_send_searching), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+    if (chosen != null) {
+        TextButton(onClick = { scope.launch { WakanSend.backToPhone() } }, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp))) {
+            Text(stringResource(Res.string.wakan_send_stop_tv))
+        }
+    }
+}
+
+@Composable
+private fun Choice(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    selected: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .background(
+                    if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                    RoundedCornerShape(16.dp),
+                ).tvFocusHighlight(RoundedCornerShape(16.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+            if (subtitle.isNotEmpty()) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** On the phone while a TV plays the channel or film: what plays where, and its remote. */
+@Composable
+internal fun TvRemoteOverlay(
+    title: String,
+    seekable: Boolean,
+    onBackToPhone: (positionMs: Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    val now by WakanIptvCast.state.collectAsState()
+    val tv by WakanSend.tv.collectAsState()
+    val name = now?.deviceName ?: tv?.name.orEmpty()
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = modifier.background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(24.dp)).padding(24.dp),
+    ) {
+        Icon(MetrolistIcons.Filled.Cast, contentDescription = null, tint = Color.White, modifier = Modifier.size(48.dp))
+        Text(stringResource(Res.string.wakan_send_remote_title, name), color = Color.White, style = MaterialTheme.typography.titleMedium)
+        Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        val state = now
+        when {
+            state == null || (state.buffering && !state.failed) -> CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 3.dp)
+            state.failed -> Text(stringResource(Res.string.wakan_send_failed, name), color = MaterialTheme.colorScheme.error)
+        }
+        if (seekable && state != null && !state.failed) {
+            Text("${remoteClock(state.positionMs)} / ${remoteClock(state.durationMs)}", color = Color.White.copy(alpha = 0.8f))
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilledIconButton(onClick = { scope.launch { WakanIptvCast.seekTo(state.positionMs - 10_000) } }, modifier = Modifier.tvFocusHighlight(CircleShape)) {
+                    Icon(MetrolistIcons.Outlined.Replay, contentDescription = null)
+                }
+                FilledIconButton(
+                    onClick = { scope.launch { if (state.playing) WakanIptvCast.pause() else WakanIptvCast.play() } },
+                    modifier = Modifier.size(64.dp).tvFocusHighlight(CircleShape),
+                ) {
+                    Icon(if (state.playing) MetrolistIcons.Filled.Pause else MetrolistIcons.Rounded.PlayArrow, contentDescription = null)
+                }
+                FilledIconButton(onClick = { scope.launch { WakanIptvCast.seekTo(state.positionMs + 30_000) } }, modifier = Modifier.tvFocusHighlight(CircleShape)) {
+                    Icon(MetrolistIcons.Outlined.FastForward, contentDescription = null)
+                }
+            }
+        }
+        TextButton(onClick = { onBackToPhone(now?.positionMs ?: 0) }, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp))) {
+            Text(stringResource(Res.string.wakan_send_stop_tv), color = Color.White)
+        }
+    }
+}
+
+private fun remoteClock(ms: Long): String {
+    val total = ms.coerceAtLeast(0) / 1000
+    val hours = total / 3600
+    val minutes = total % 3600 / 60
+    val seconds = total % 60
+    return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds) else "%d:%02d".format(minutes, seconds)
+}
