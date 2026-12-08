@@ -10,6 +10,7 @@ import android.content.Context
 import androidx.core.content.edit
 import com.metrolist.shared.settings.MusicVideoQuality
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.state.GlobalYouTube
 
 /**
  * Wakan's own starting choices, applied once per install so a later change in the settings sticks.
@@ -18,11 +19,13 @@ import com.metrolist.shared.settings.Settings
  * 256 kbps on Premium accounts), where AUTO may settle for a lower one.
  * Canvas (the looping video behind the player) comes on, in sharp 1080p.
  * SponsorBlock comes on, so the sponsor reads in videos and podcasts are skipped.
+ * YouTube is asked in French, for France, even on a phone set to English: otherwise it translates
+ * French titles into English. A language or country already picked in the settings is kept.
  */
 object WakanDefaults {
     private const val PREFS = "wakan_defaults"
     private const val APPLIED_VERSION_KEY = "applied_version"
-    private const val VERSION = 3
+    private const val VERSION = 4
 
     fun applyOnce(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -34,6 +37,10 @@ object WakanDefaults {
             Settings.shared.youtubeCanvasQuality = MusicVideoQuality.P1080
         }
         if (applied < 3) Settings.shared.sponsorBlockEnabled = true
+        if (applied < 4) {
+            if (Settings.shared.contentLanguage == GlobalYouTube.SYSTEM) Settings.shared.contentLanguage = "fr"
+            if (Settings.shared.contentCountry == GlobalYouTube.SYSTEM) Settings.shared.contentCountry = "FR"
+        }
         prefs.edit { putInt(APPLIED_VERSION_KEY, VERSION) }
     }
 }
