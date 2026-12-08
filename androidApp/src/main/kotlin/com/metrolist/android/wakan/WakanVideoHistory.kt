@@ -199,6 +199,11 @@ object WakanVideoHistory {
             c.getLong(0).takeIf { isResumable(it, c.getLong(1)) }
         }
 
+    /** Takes [id] off "Continue watching": it will start from the beginning next time. */
+    fun forgetProgress(id: String) {
+        db.delete("progress", "video_id = ?", arrayOf(id))
+    }
+
     /** Unfinished videos, most recently watched first, with how far along each one is (0 to 1). */
     fun continueWatching(limit: Int = 20): List<Pair<WakanVideo, Float>> =
         db

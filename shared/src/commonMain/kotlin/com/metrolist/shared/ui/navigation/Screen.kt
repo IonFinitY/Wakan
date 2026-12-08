@@ -97,6 +97,8 @@ sealed class Screen : NavKey {
         val episode: Boolean,
         val extension: String?,
         val title: String,
+        /** What to find French subtitles by (see IptvSubtitles.Ref); null when unknown. */
+        val subtitles: String? = null,
     ) : Screen()
 
     @Serializable

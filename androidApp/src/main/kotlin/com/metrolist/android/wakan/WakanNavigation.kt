@@ -6,6 +6,7 @@
 
 package com.metrolist.android.wakan
 
+import com.metrolist.shared.wakan.iptv.IptvSubtitles
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import com.metrolist.android.playback.LocalPlayerConnection
@@ -48,11 +49,18 @@ fun EntryProviderScope<NavKey>.wakanVideoEntries(
             series = route.series,
             onNavigateBack = { navigator.goBack() },
             onOpenActor = { navigator.navigate(Screen.TvActor(it)) },
-            onPlay = { id, episode, extension, title -> navigator.navigate(Screen.TvVodPlayer(id, episode, extension, title)) },
+            onPlay = { id, episode, extension, title, subtitles -> navigator.navigate(Screen.TvVodPlayer(id, episode, extension, title, subtitles)) },
         )
     }
     entry<Screen.TvVodPlayer>(metadata = navTabMetadata + detailViewModelMetadata) { route ->
-        TvVodPlayerScreen(id = route.id, episode = route.episode, extension = route.extension, title = route.title, onNavigateBack = { navigator.goBack() })
+        TvVodPlayerScreen(
+            id = route.id,
+            episode = route.episode,
+            extension = route.extension,
+            title = route.title,
+            subtitles = route.subtitles ?: IptvSubtitles.Ref.movie(route.id, null).takeIf { !route.episode },
+            onNavigateBack = { navigator.goBack() },
+        )
     }
     entry<Screen.TvPlayer>(metadata = navTabMetadata + detailViewModelMetadata) { route ->
         TvPlayerScreen(channelKey = route.channelKey, onNavigateBack = { navigator.goBack() })

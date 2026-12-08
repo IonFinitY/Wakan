@@ -195,4 +195,6 @@
         <item quantity="other">Your subscription allows %1$d screens at a time, and they are all in use elsewhere.</item>
     </plurals>
     <string name="wakan_radio_started">Radio started: songs like “%1$s” come next.</string>
+    <string name="wakan_continue_watching_remove">Remove from Continue watching</string>
+    <string name="wakan_iptv_subtitle_label">French %1$d (internet)</string>
 </resources>
