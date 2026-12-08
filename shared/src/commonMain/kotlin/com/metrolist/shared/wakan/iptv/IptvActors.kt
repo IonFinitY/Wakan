@@ -19,13 +19,15 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlin.math.abs
 
-/** An actor as Wikidata knows them: a photo and the films and series they played in. */
+/** An actor as Wikidata knows them: a photo and the films and series they played in or directed. */
 data class IptvActor(
     val name: String,
     val photo: String?,
     /** Every title of each work, in every language, folded, with its year when known. */
     internal val works: List<Pair<Set<String>, Int?>>,
-)
+) {
+    val workCount: Int get() = works.size
+}
 
 /**
  * Who played in what, from Wikidata (free, open, no key): the provider's lists only name the actors
@@ -44,7 +46,7 @@ object IptvActors {
         val key = IptvNames.fold(name)
         if (cache.containsKey(key)) return cache[key]
         val quoted = name.replace("\\", "").replace("\"", "")
-        // The person of that name who played in the most works.
+        // The person of that name with the most works, as actor or director (Eastwood directs too).
         val actorRows =
             query(
                 """
@@ -54,7 +56,7 @@ object IptvActors {
                       mwapi:search "$quoted"; mwapi:language "$language".
                     ?actor wikibase:apiOutputItem mwapi:item.
                   }
-                  ?work wdt:P161 ?actor.
+                  ?work wdt:P161|wdt:P57 ?actor.
                 } GROUP BY ?actor ORDER BY DESC(?n) LIMIT 1
                 """.trimIndent(),
             )
@@ -64,7 +66,7 @@ object IptvActors {
             query(
                 """
                 SELECT ?work (GROUP_CONCAT(DISTINCT ?label; separator="|") AS ?labels) (MIN(YEAR(?date)) AS ?year) ?photo WHERE {
-                  ?work wdt:P161 wd:$id; rdfs:label ?label.
+                  ?work wdt:P161|wdt:P57 wd:$id; rdfs:label ?label.
                   OPTIONAL { ?work wdt:P577 ?date. }
                   OPTIONAL { wd:$id wdt:P18 ?photo. }
                 } GROUP BY ?work ?photo
@@ -72,7 +74,13 @@ object IptvActors {
             )
         val works =
             workRows.mapNotNull { row ->
-                val labels = row.value("labels")?.split('|')?.map { IptvNames.fold(it) }?.filter { it.isNotEmpty() }?.toSet()
+                val labels =
+                    row
+                        .value("labels")
+                        ?.split('|')
+                        ?.map { IptvNames.fold(it) }
+                        ?.filter { it.isNotEmpty() }
+                        ?.toSet()
                 if (labels.isNullOrEmpty()) null else labels to row.value("year")?.toIntOrNull()
             }
         val photo = workRows.firstNotNullOfOrNull { it.value("photo") }?.let { it.replace("http://", "https://") + "?width=400" }
@@ -87,8 +95,22 @@ object IptvActors {
         val byTitle = HashMap<String, MutableList<Int?>>()
         actor.works.forEach { (labels, year) -> labels.forEach { byTitle.getOrPut(it) { mutableListOf() } += year } }
         val folded = IptvNames.fold(actor.name)
+
+        fun yearsOf(title: String): List<Int?>? {
+            val folded = IptvNames.fold(title)
+            byTitle[folded]?.let { return it }
+            // Providers add words after the title ("Gran Torino VF", "Impitoyable Unforgiven"): a long
+            // enough known title at the start counts, the year then deciding between namesakes.
+            val prefixed =
+                byTitle.entries.filter { (label, _) ->
+                    label.length >= 6 && folded.startsWith(label) &&
+                        folded.length - label.length <= 14
+                }
+            return prefixed.flatMap { it.value }.takeIf { prefixed.isNotEmpty() }
+        }
+
         fun gap(show: IptvShow): Int? {
-            val years = byTitle[IptvNames.fold(show.title)] ?: return null
+            val years = yearsOf(show.title) ?: return null
             if (show.year == null || years.any { it == null }) return 0
             return years.minOf { abs(it!! - show.year) }.takeIf { it <= 1 }
         }
@@ -112,7 +134,14 @@ object IptvActors {
                 header("Accept", "application/sparql-results+json")
             }
         check(response.status.isSuccess()) { "Wikidata: ${response.status}" }
-        val bindings = ((json.parseToJsonElement(response.bodyAsText()) as? JsonObject)?.get("results") as? JsonObject)?.get("bindings") as? JsonArray
+        val bindings =
+            (
+                (
+                    json.parseToJsonElement(
+                        response.bodyAsText(),
+                    ) as? JsonObject
+                )?.get("results") as? JsonObject
+            )?.get("bindings") as? JsonArray
         return bindings?.mapNotNull { it as? JsonObject }.orEmpty()
     }
 

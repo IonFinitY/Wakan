@@ -118,9 +118,12 @@ object WakanVideoParser {
                     ?.let { it.text("shortViewCount") ?: it.text("viewCount") },
             dateText = primary?.text("relativeDateText") ?: primary?.text("dateText"),
             description = secondary?.obj("attributedDescription")?.str("content"),
-            channelName = owner?.text("title"),
+            // A video made by several channels has no plain title: "A and B" plus a stack of avatars.
+            channelName = owner?.text("title") ?: owner?.obj("attributedTitle")?.str("content"),
             channelId = owner?.let { findBrowseId(it.obj("navigationEndpoint")) ?: findBrowseId(it.obj("title")) },
-            channelAvatar = owner?.obj("thumbnail")?.let(::thumbnailUrl),
+            channelAvatar =
+                owner?.obj("thumbnail")?.let(::thumbnailUrl)
+                    ?: findFirst(owner?.obj("avatarStack"), "avatarViewModel")?.obj("image")?.let(::largestSource),
             subscriberCountText = owner?.text("subscriberCountText"),
             subscribed = findSubscribed(root),
             likeStatus = findLikeStatus(root),
@@ -157,7 +160,10 @@ object WakanVideoParser {
             avatar = findFirst(pageHeader?.obj("image"), "avatarViewModel")?.obj("image")?.let(::largestSource),
             subtitle = subtitle,
             subscribed = findSubscribed(root),
-            page = feed.copy(videos = feed.videos.map { it.copy(channelName = it.channelName ?: title, channelId = it.channelId ?: channelId) }),
+            page =
+                feed.copy(
+                    videos = feed.videos.map { it.copy(channelName = it.channelName ?: title, channelId = it.channelId ?: channelId) },
+                ),
         )
     }
 
@@ -173,7 +179,13 @@ object WakanVideoParser {
         val durationText = o.text("lengthText") ?: overlayTime?.text("text")
         val isLive =
             overlayStyle == "LIVE" ||
-                o.arr("badges")?.any { it.asObj()?.obj("metadataBadgeRenderer")?.str("style")?.contains("LIVE") == true } == true
+                o.arr("badges")?.any {
+                    it
+                        .asObj()
+                        ?.obj("metadataBadgeRenderer")
+                        ?.str("style")
+                        ?.contains("LIVE") == true
+                } == true
         val isShort =
             overlayStyle == "SHORTS" ||
                 findFirst(o.obj("navigationEndpoint"), "reelWatchEndpoint") != null

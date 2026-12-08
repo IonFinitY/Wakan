@@ -7,6 +7,7 @@ import com.metrolist.android.deviceconnect.AndroidDeviceConnect
 import com.metrolist.android.listentogether.AndroidListenTogetherManager
 import com.metrolist.android.models.PersistPlayerState
 import com.metrolist.android.models.PersistRadioQueueChip
+import com.metrolist.android.wakan.WakanVariety
 import com.metrolist.shared.api.PlaylistPage
 import com.metrolist.shared.api.shouldLoadPlaylistPage
 import com.metrolist.shared.cast.CastState
@@ -959,18 +960,13 @@ internal class AndroidQueueCoordinator(
             }.collect { (mode, following) ->
                 if (mode == Player.REPEAT_MODE_ALL && !following) {
                     autoLoadMoreJob?.cancel()
-                    // Repeat All removes generated tracks; allow the same song to refill once repeat is off.
+                    // Wakan: Repeat All replays the queue as it stands. Metrolist removed the generated
+                    // tracks here, which left a song or two looping when repeat stayed on from an earlier session.
                     lastAutoLoadedSongId = null
                     transitions.cancelNextTrackPreload()
                     if (!isExplicitRadioQueue) {
                         recommendationBootstrapJob?.cancel()
                     }
-                    generatedQueueIndicesToRemoveForRepeat(
-                        player.songQueue.value,
-                        player.currentMediaItemIndex.value,
-                        preserveAutoMix = isExplicitRadioQueue,
-                    ).asReversed()
-                        .forEach(player::removeQueueItem)
                     queuedSongIds.clear()
                     queuedSongIds.addAll(player.songQueue.value.map(SongItem::id))
                     onSave()
@@ -1088,10 +1084,19 @@ internal class AndroidQueueCoordinator(
         scope.launch {
             try {
                 val requestGeneration = ++recommendationRequestGeneration
+                // Wakan: every other refill restarts from one of the user's own favorites (see WakanVariety).
+                val anchorId =
+                    if (continuation != null && !isExplicitRadioQueue && WakanVariety.shouldReanchor(sessionId)) {
+                        WakanVariety.anchorSeed(player.songQueue.value.mapTo(mutableSetOf(), SongItem::id))
+                    } else {
+                        null
+                    }
                 val page =
                     withQueueLoading {
                         withContext(Dispatchers.IO) {
-                            if (continuation != null) {
+                            if (anchorId != null) {
+                                GlobalYouTubeRepository.instance.startRadioQueue(anchorId)
+                            } else if (continuation != null) {
                                 GlobalYouTubeRepository.instance.continueRadioQueue(continuation)
                             } else {
                                 GlobalYouTubeRepository.instance.startRadioQueue(seedId)
@@ -1104,8 +1109,8 @@ internal class AndroidQueueCoordinator(
                     expectedRequestGeneration = requestGeneration,
                     requestClassic = requestClassic,
                     replaceGeneratedSongs = false,
-                    playlistId = radioQueuePlaylistId ?: "RDAMVM$seedId",
-                    params = radioQueueParams,
+                    playlistId = anchorId?.let { "RDAMVM$it" } ?: radioQueuePlaylistId ?: "RDAMVM$seedId",
+                    params = radioQueueParams.takeIf { anchorId == null },
                 )
             } catch (e: CancellationException) {
                 throw e

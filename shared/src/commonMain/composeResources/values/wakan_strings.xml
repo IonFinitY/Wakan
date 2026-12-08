@@ -176,4 +176,12 @@
     <string name="wakan_pc_page_start">Click to start</string>
     <string name="wakan_pc_page_idle">Play something in Wakan on the phone.</string>
     <string name="wakan_pc_page_fullscreen">Full screen</string>
+    <string name="wakan_seek_seconds">%1$d s</string>
+    <string name="wakan_iptv_language">Language: %1$s</string>
+    <string name="wakan_iptv_language_all">All languages</string>
+    <string name="wakan_iptv_language_channels">Same as my channels</string>
+    <plurals name="wakan_iptv_screens_busy">
+        <item quantity="one">Your subscription allows %1$d screen at a time, and it is already in use elsewhere.</item>
+        <item quantity="other">Your subscription allows %1$d screens at a time, and they are all in use elsewhere.</item>
+    </plurals>
 </resources>

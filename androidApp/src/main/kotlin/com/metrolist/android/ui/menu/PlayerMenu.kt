@@ -691,7 +691,7 @@ private fun VideoResolutionPage(
 }
 
 @Composable
-private fun MusicVideoQuality.displayName(): String =
+internal fun MusicVideoQuality.displayName(): String =
     when (this) {
         MusicVideoQuality.AUTO -> stringResource(Res.string.music_video_quality_auto)
         MusicVideoQuality.P2160 -> "4K (2160p)"

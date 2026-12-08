@@ -61,6 +61,7 @@ import com.metrolist.android.ui.LocalImmersiveContent
 import com.metrolist.android.ui.player.MusicVideoSurface
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.back
+import com.metrolist.shared.generated.resources.share
 import com.metrolist.shared.generated.resources.wakan_action_failed
 import com.metrolist.shared.generated.resources.wakan_channel_hidden
 import com.metrolist.shared.generated.resources.wakan_dislike
@@ -341,12 +342,23 @@ fun ShortsScreen(
                                 selectedIcon = MetrolistIcons.Filled.ThumbDown,
                                 upsideDown = false,
                             ) {
-                                detailsViewModel.setLikeStatus(short.id, if (disliked) WakanLikeStatus.INDIFFERENT else WakanLikeStatus.DISLIKE) {
+                                detailsViewModel.setLikeStatus(
+                                    short.id,
+                                    if (disliked) WakanLikeStatus.INDIFFERENT else WakanLikeStatus.DISLIKE,
+                                ) {
                                     Toast.makeText(context, actionFailed, Toast.LENGTH_SHORT).show()
                                 }
                                 // Not for me: YouTube learns from the dislike, and the next Short comes at once.
                                 if (!disliked) skipToNext()
                             }
+                            ShortAction(
+                                selected = false,
+                                label = stringResource(Res.string.share),
+                                description = stringResource(Res.string.share),
+                                icon = MetrolistIcons.Outlined.Share,
+                                selectedIcon = MetrolistIcons.Outlined.Share,
+                                upsideDown = false,
+                            ) { shareWakanVideo(context, short.id, isShort = true) }
                             val channelId = details.channelId
                             if (channelId != null) {
                                 val hiddenMessage = stringResource(Res.string.wakan_channel_hidden)
