@@ -11,6 +11,7 @@ import com.metrolist.shared.model.AlbumTiny
 import com.metrolist.shared.model.ArtistTiny
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.state.GlobalYouTubeRepository
+import com.metrolist.shared.wakan.WakanMusicSeparation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -310,6 +311,7 @@ internal suspend fun MusicDatabase.applyYouTubeHistoryEntry(
     accountKey: String? = null,
 ): Boolean {
     if (entry.song.id.isBlank() || date == null || date.startMs <= 0L) return false
+    if (WakanMusicSeparation.isVideoOnly(entry.song.id)) return false
     val rows = known ?: historySyncIndex(listOf(entry to date), accountKey)
     val token = entry.feedbackToken?.takeIf(String::isNotBlank)
     val existing = rows.match(token, entry.song.id, date.startMs, remoteOrder)

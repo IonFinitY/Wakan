@@ -733,6 +733,7 @@ class Settings(
     var wakanIptvCountries by preference("")
     var wakanIptvResume by preference("")
     var wakanIptvVodFavorites by preference("")
+    var wakanIptvVodCountries by preference("")
     var wakanPcToken by preference("")
     var lastFmEnabled by preference(true)
     var lastFmUseNowPlaying by preference(true)

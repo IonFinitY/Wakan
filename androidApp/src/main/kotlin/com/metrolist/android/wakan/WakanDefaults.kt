@@ -17,11 +17,12 @@ import com.metrolist.shared.settings.Settings
  * Audio goes to HIGH: the highest-bitrate stream YouTube serves (Opus around 160 kbps, up to
  * 256 kbps on Premium accounts), where AUTO may settle for a lower one.
  * Canvas (the looping video behind the player) comes on, in sharp 1080p.
+ * SponsorBlock comes on, so the sponsor reads in videos and podcasts are skipped.
  */
 object WakanDefaults {
     private const val PREFS = "wakan_defaults"
     private const val APPLIED_VERSION_KEY = "applied_version"
-    private const val VERSION = 2
+    private const val VERSION = 3
 
     fun applyOnce(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -32,6 +33,7 @@ object WakanDefaults {
             Settings.shared.playerCanvasEnabled = true
             Settings.shared.youtubeCanvasQuality = MusicVideoQuality.P1080
         }
+        if (applied < 3) Settings.shared.sponsorBlockEnabled = true
         prefs.edit { putInt(APPLIED_VERSION_KEY, VERSION) }
     }
 }

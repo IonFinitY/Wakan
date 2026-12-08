@@ -33,7 +33,8 @@ internal fun canSkipPodcastSegments(
     enabled: Boolean,
 ): Boolean =
     enabled && song != null && !song.isLocal && !song.isUploaded && !song.id.startsWith("local_") &&
-        parseMusicVideoType(song.musicVideoType) == MusicVideoType.PODCAST_EPISODE
+        // Wakan: ordinary YouTube videos (UGC) carry the same sponsor reads as podcasts.
+        parseMusicVideoType(song.musicVideoType) in setOf(MusicVideoType.PODCAST_EPISODE, MusicVideoType.UGC)
 
 internal data class SponsorBlockSegment(
     val startMs: Long,

@@ -175,4 +175,12 @@
     <string name="wakan_pc_page_start">Cliquer pour commencer</string>
     <string name="wakan_pc_page_idle">Lance quelque chose dans Wakan sur le téléphone.</string>
     <string name="wakan_pc_page_fullscreen">Plein écran</string>
+    <string name="wakan_seek_seconds">%1$d s</string>
+    <string name="wakan_iptv_language">Langue : %1$s</string>
+    <string name="wakan_iptv_language_all">Toutes les langues</string>
+    <string name="wakan_iptv_language_channels">Comme mes chaînes</string>
+    <plurals name="wakan_iptv_screens_busy">
+        <item quantity="one">Ton abonnement permet %1$d écran à la fois, et il est déjà utilisé ailleurs.</item>
+        <item quantity="other">Ton abonnement permet %1$d écrans à la fois, et ils sont tous déjà utilisés ailleurs.</item>
+    </plurals>
 </resources>

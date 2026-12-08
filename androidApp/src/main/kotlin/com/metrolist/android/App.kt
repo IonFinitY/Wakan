@@ -54,6 +54,7 @@ import com.metrolist.android.utils.IconUtils
 import com.metrolist.android.utils.SentryManager
 import com.metrolist.android.utils.createAppImageLoader
 import com.metrolist.android.utils.isAndroidTv
+import com.metrolist.android.wakan.WakanVideoHistory
 import com.metrolist.android.widget.ExpressiveWidgetReceiver
 import com.metrolist.android.widget.MetrolistWidgetManager
 import com.metrolist.android.widget.MusicWidgetReceiver
@@ -81,6 +82,9 @@ import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.state.coreModule
 import com.metrolist.shared.utils.isCrashReportingAvailable
+import com.metrolist.shared.wakan.WakanMusicSeparation
+import com.metrolist.shared.wakan.iptv.IptvCatalogs
+import com.metrolist.shared.wakan.iptv.IptvFileStorage
 import com.metrolist.shared.youtube.di.sharedModule
 import com.metrolist.shared.youtube.playback.AndroidContextProvider
 import com.metrolist.shared.youtube.playback.PlaybackEventLevel
@@ -102,8 +106,6 @@ import org.jetbrains.compose.resources.setResourceReaderAndroidContext
 import org.koin.android.ext.android.get
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
-import com.metrolist.shared.wakan.iptv.IptvCatalogs
-import com.metrolist.shared.wakan.iptv.IptvFileStorage
 import timber.log.Timber
 import java.io.File
 import java.io.PrintWriter
@@ -209,7 +211,9 @@ class App :
                     },
                     start = {
                         initializeApp(appStart)
-                        com.metrolist.android.wakan.WakanDefaults.applyOnce(this@App)
+                        com.metrolist.android.wakan.WakanDefaults
+                            .applyOnce(this@App)
+                        WakanMusicSeparation.isVideoOnly = WakanVideoHistory::isWakanVideo
                         infrastructureReady = true
                         withContext(Dispatchers.IO) {
                             Snapshot.withMutableSnapshot { SongLikeState.initialize() }

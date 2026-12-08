@@ -40,9 +40,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -79,7 +79,6 @@ import androidx.media3.ui.PlayerView
 import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.ui.LocalImmersiveContent
 import com.metrolist.shared.generated.resources.Res
-import com.metrolist.shared.generated.resources.wakan_tv
 import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.wakan_iptv_add_favorite
 import com.metrolist.shared.generated.resources.wakan_iptv_channels
@@ -87,6 +86,7 @@ import com.metrolist.shared.generated.resources.wakan_iptv_next
 import com.metrolist.shared.generated.resources.wakan_iptv_previous_channel
 import com.metrolist.shared.generated.resources.wakan_iptv_remove_favorite
 import com.metrolist.shared.generated.resources.wakan_iptv_stream_failed
+import com.metrolist.shared.generated.resources.wakan_tv
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.wakan.iptv.IptvAccounts
 import com.metrolist.shared.wakan.iptv.IptvApi
@@ -116,10 +116,11 @@ fun TvPlayerScreen(
     val catalog by produceState<List<IptvChannel>?>(null) {
         value = runCatching { IptvLive.visible(IptvLive.catalog(account)) }.getOrNull()
     }
-    val channels = catalog ?: run {
-        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        return
-    }
+    val channels =
+        catalog ?: run {
+            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            return
+        }
     val zapList = remember(channels) { WakanTvSession.zapList.ifEmpty { channels } }
     val start = remember(channels) { channels.firstOrNull { it.key == channelKey } ?: zapList.firstOrNull() } ?: return
     var current by remember { mutableStateOf(start) }
@@ -162,7 +163,16 @@ fun TvPlayerScreen(
         if (onPc) {
             player.stop()
             val url = WakanPc.firstAnswering(candidates) ?: candidates.first()
-            val stream = WakanPc.Media("live:${current.key}", url, url.substringBefore('?').endsWith(".m3u8"), live = true, current.name, tvLabel, 0)
+            val stream =
+                WakanPc.Media(
+                    "live:${current.key}",
+                    url,
+                    url.substringBefore('?').endsWith(".m3u8"),
+                    live = true,
+                    current.name,
+                    tvLabel,
+                    0,
+                )
             WakanPc.mediaPlaying.value = true
             WakanPc.media.value = stream
             try {
@@ -172,12 +182,16 @@ fun TvPlayerScreen(
             }
         }
         var index = 0
+
         fun start() {
             val url = candidates[index]
             val item =
-                MediaItem.Builder().setUri(url).apply {
-                    if (url.endsWith(".m3u8")) setMimeType(MimeTypes.APPLICATION_M3U8)
-                }.build()
+                MediaItem
+                    .Builder()
+                    .setUri(url)
+                    .apply {
+                        if (url.endsWith(".m3u8")) setMimeType(MimeTypes.APPLICATION_M3U8)
+                    }.build()
             player.setMediaItem(item)
             player.prepare()
         }
@@ -247,23 +261,30 @@ fun TvPlayerScreen(
                         listOpen = true
                         true
                     }
+
                     KeyEvent.KEYCODE_DPAD_UP -> {
                         infoVisible++
                         true
                     }
+
                     KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_CHANNEL_UP -> {
                         step(1)
                         true
                     }
+
                     KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
                         step(-1)
                         true
                     }
+
                     KeyEvent.KEYCODE_LAST_CHANNEL -> {
                         previous?.let { switchTo(it) }
                         true
                     }
-                    else -> false
+
+                    else -> {
+                        false
+                    }
                 }
             }.pointerInput(Unit) {
                 detectTapGestures { infoVisible++ }
@@ -290,22 +311,27 @@ fun TvPlayerScreen(
     ) {
         if (onPc) {
             PcRemoteOverlay(title = current.name, seekable = false, modifier = Modifier.align(Alignment.Center))
-        } else AndroidView(
-            factory = {
-                PlayerView(it).apply {
-                    useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    keepScreenOn = true
-                    this.player = player
-                }
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
+        } else {
+            AndroidView(
+                factory = {
+                    PlayerView(it).apply {
+                        useController = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        keepScreenOn = true
+                        this.player = player
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         if (failed) {
-            Text(
-                stringResource(Res.string.wakan_iptv_stream_failed),
-                color = Color.White,
-                modifier = Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).padding(16.dp),
+            IptvFailureMessage(
+                modifier =
+                    Modifier
+                        .align(
+                            Alignment.Center,
+                        ).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                        .padding(16.dp),
             )
         }
         InfoBar(
@@ -489,7 +515,10 @@ private fun InfoBar(
             IconButton(onClick = onToggleFavorite) {
                 Icon(
                     if (isFavorite) MetrolistIcons.Filled.Favorite else MetrolistIcons.Filled.FavoriteBorder,
-                    contentDescription = stringResource(if (isFavorite) Res.string.wakan_iptv_remove_favorite else Res.string.wakan_iptv_add_favorite),
+                    contentDescription =
+                        stringResource(
+                            if (isFavorite) Res.string.wakan_iptv_remove_favorite else Res.string.wakan_iptv_add_favorite,
+                        ),
                     tint = Color.White,
                 )
             }

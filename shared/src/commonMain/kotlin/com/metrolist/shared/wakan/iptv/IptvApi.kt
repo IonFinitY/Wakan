@@ -47,7 +47,11 @@ data class IptvSubscription(
     val active: Boolean,
     val expiresAtMs: Long?,
     val maxConnections: Int?,
-)
+    val activeConnections: Int? = null,
+) {
+    /** Every screen the subscription allows is already watching. */
+    val allScreensBusy: Boolean get() = maxConnections != null && activeConnections != null && activeConnections >= maxConnections
+}
 
 class IptvAuthException : Exception()
 
@@ -174,6 +178,7 @@ class IptvApi(
             active = info.string("status")?.equals("Active", ignoreCase = true) != false,
             expiresAtMs = info.long("exp_date")?.times(1000),
             maxConnections = info.long("max_connections")?.toInt(),
+            activeConnections = info.long("active_cons")?.toInt(),
         )
     }
 
@@ -193,7 +198,9 @@ class IptvApi(
             genre = info.string("genre"),
             released = info.string("releasedate") ?: info.string("release_date"),
             duration = info.string("duration"),
-            backdrop = (info["backdrop_path"] as? JsonArray)?.firstNotNullOfOrNull { (it as? JsonPrimitive)?.contentOrNull } ?: info.string("backdrop_path"),
+            backdrop =
+                (info["backdrop_path"] as? JsonArray)?.firstNotNullOfOrNull { (it as? JsonPrimitive)?.contentOrNull }
+                    ?: info.string("backdrop_path"),
         )
     }
 
@@ -206,21 +213,22 @@ class IptvApi(
                 is JsonArray -> episodes.mapIndexed { index, element -> (index + 1).toString() to element }
                 else -> emptyList()
             }
-        return bySeason.flatMap { (season, list) ->
-            (list as? JsonArray).orEmpty().mapNotNull { element ->
-                val item = element as? JsonObject ?: return@mapNotNull null
-                val info = item["info"] as? JsonObject
-                IptvEpisode(
-                    id = item.long("id") ?: return@mapNotNull null,
-                    season = item.long("season")?.toInt() ?: season.toIntOrNull() ?: 1,
-                    number = item.long("episode_num")?.toInt() ?: 0,
-                    title = item.string("title").orEmpty(),
-                    extension = item.string("container_extension"),
-                    image = info?.string("movie_image")?.takeIf { it.startsWith("http") },
-                    plot = info?.string("plot"),
-                )
-            }
-        }.sortedWith(compareBy({ it.season }, { it.number }))
+        return bySeason
+            .flatMap { (season, list) ->
+                (list as? JsonArray).orEmpty().mapNotNull { element ->
+                    val item = element as? JsonObject ?: return@mapNotNull null
+                    val info = item["info"] as? JsonObject
+                    IptvEpisode(
+                        id = item.long("id") ?: return@mapNotNull null,
+                        season = item.long("season")?.toInt() ?: season.toIntOrNull() ?: 1,
+                        number = item.long("episode_num")?.toInt() ?: 0,
+                        title = item.string("title").orEmpty(),
+                        extension = item.string("container_extension"),
+                        image = info?.string("movie_image")?.takeIf { it.startsWith("http") },
+                        plot = info?.string("plot"),
+                    )
+                }
+            }.sortedWith(compareBy({ it.season }, { it.number }))
     }
 
     /** What is on [streamId] now and next. Titles come base64-encoded. */
@@ -238,10 +246,13 @@ class IptvApi(
         val listings = (answer as? JsonObject)?.get("epg_listings") as? JsonArray
         return listings.orEmpty().mapNotNull { element ->
             val item = element as? JsonObject ?: return@mapNotNull null
+
             fun text(key: String) =
-                item.string(key)?.let { value ->
-                    runCatching { Base64.decode(value).decodeToString() }.getOrDefault(value)
-                }.orEmpty()
+                item
+                    .string(key)
+                    ?.let { value ->
+                        runCatching { Base64.decode(value).decodeToString() }.getOrDefault(value)
+                    }.orEmpty()
             val start = item.long("start_timestamp") ?: return@mapNotNull null
             val end = item.long("stop_timestamp") ?: item.long("end_timestamp") ?: return@mapNotNull null
             IptvProgram(text("title"), text("description"), start * 1000, end * 1000)

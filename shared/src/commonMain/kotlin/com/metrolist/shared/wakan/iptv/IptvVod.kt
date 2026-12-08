@@ -163,22 +163,98 @@ object IptvVod {
         countries: Set<String>,
     ): List<IptvShelf> {
         if (countries.isEmpty()) return catalog.shelves
-        val wanted = countries.flatMap { sameLanguage[it] ?: setOf(it) }.toSet()
-        return catalog.shelves.filter { it.country == null || it.country in wanted }
+        val wanted = wanted(countries)
+        return catalog.shelves.filter { shelf ->
+            val country = shelf.country ?: languageOfTitle(shelf.title)
+            if (country != null) return@filter country in wanted
+            // A shelf with no tag ("NETFLIX", "4K"): kept when most of its tagged films are in the language.
+            val tagged = catalog.byShelf[shelf.id].orEmpty().mapNotNull { it.country }
+            tagged.isEmpty() || tagged.count { it in wanted } * 2 >= tagged.size
+        }
     }
 
     fun visibleShows(
         catalog: IptvVodCatalog,
         shelves: List<IptvShelf>,
+        countries: Set<String> = emptySet(),
     ): List<IptvShow> {
         val ids = shelves.mapTo(HashSet()) { it.id }
-        return catalog.shows.filter { it.categoryId in ids }
+        val wanted = if (countries.isEmpty()) null else wanted(countries)
+        // A film tagged with another country is left out even on a mixed shelf.
+        return catalog.shows.filter { it.categoryId in ids && (wanted == null || it.country == null || it.country in wanted) }
+    }
+
+    /** The countries chosen for films: the channels' ones unless the user picked others, empty for all. */
+    fun chosenCountries(channelCountries: Set<String>): Set<String> =
+        when (val chosen = Settings.shared.wakanIptvVodCountries) {
+            "" -> channelCountries
+            ALL_LANGUAGES -> emptySet()
+            else -> chosen.split(',').filter { it.isNotBlank() }.toSet()
+        }
+
+    /** [countries] empty shows every language; null goes back to following the channels. */
+    fun setChosenCountries(countries: Set<String>?) {
+        Settings.shared.wakanIptvVodCountries =
+            when {
+                countries == null -> ""
+                countries.isEmpty() -> ALL_LANGUAGES
+                else -> countries.joinToString(",")
+            }
+    }
+
+    /** The languages the shelves are in, one country per language, the best stocked first. */
+    fun languages(catalog: IptvVodCatalog): List<String> =
+        catalog.shelves
+            .mapNotNull { shelf ->
+                (shelf.country ?: languageOfTitle(shelf.title))?.let {
+                    canonical(it) to
+                        catalog.byShelf[shelf.id].orEmpty().size
+                }
+            }.groupBy({ it.first }, { it.second })
+            .mapValues { it.value.sum() }
+            .entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+
+    private const val ALL_LANGUAGES = "*"
+
+    private fun wanted(countries: Set<String>) = countries.flatMap { sameLanguage[it] ?: setOf(it) }.toSet()
+
+    private fun canonical(country: String) = sameLanguage.entries.firstOrNull { country in it.value }?.key ?: country
+
+    // Untagged shelves often say their language in words ("ENGLISH MOVIES", "FILMS ARABES").
+    private val languageWords =
+        listOf(
+            "FR" to listOf("francais", "french", "vff", "truefrench"),
+            "EN" to listOf("english", "anglais"),
+            "AR" to listOf("arab", "arabic", "arabe"),
+            "TR" to listOf("turk", "turkish", "turc"),
+            "DE" to listOf("deutsch", "german", "allemand"),
+            "ES" to listOf("espanol", "spanish", "espagnol", "latino"),
+            "IT" to listOf("italian", "italiano", "italien"),
+            "PT" to listOf("portugues", "portuguese", "brasil"),
+            "IN" to listOf("hindi", "bollywood", "tamil", "telugu"),
+            "NL" to listOf("dutch", "nederlands"),
+            "PL" to listOf("polski", "polish"),
+        )
+
+    private fun languageOfTitle(title: String): String? {
+        val words = title.split(' ', '|', '-', '/', '_', '(', ')', '[', ']').map { IptvNames.fold(it) }.filter { it.isNotEmpty() }
+        return languageWords
+            .firstOrNull { (_, keys) ->
+                keys.any { key -> words.any { it == key || (key.length >= 5 && it.startsWith(key)) } }
+            }?.first
     }
 
     fun recentlyAdded(
         shows: List<IptvShow>,
         count: Int = 40,
-    ): List<IptvShow> = shows.filter { it.added != null }.sortedByDescending { it.added }.distinctBy { key(it) }.take(count)
+    ): List<IptvShow> =
+        shows
+            .filter { it.added != null }
+            .sortedByDescending { it.added }
+            .distinctBy { key(it) }
+            .take(count)
 
     fun search(
         shows: List<IptvShow>,
@@ -195,7 +271,10 @@ object IptvVod {
 
     private fun favoriteKey(show: IptvShow) = (if (show.isSeries) "s" else "m") + show.id
 
-    private fun favoriteKeys(): List<String> = Settings.shared.wakanIptvVodFavorites.split('\n').filter { it.isNotBlank() }
+    private fun favoriteKeys(): List<String> =
+        Settings.shared.wakanIptvVodFavorites
+            .split('\n')
+            .filter { it.isNotBlank() }
 
     fun isFavorite(show: IptvShow): Boolean = favoriteKey(show) in favoriteKeys()
 

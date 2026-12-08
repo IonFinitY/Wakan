@@ -11,7 +11,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -28,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -59,6 +59,7 @@ import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.ui.LocalImmersiveContent
 import com.metrolist.android.ui.player.MusicVideoSurface
 import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.share
 import com.metrolist.shared.generated.resources.wakan_action_failed
 import com.metrolist.shared.generated.resources.wakan_channel_hidden
 import com.metrolist.shared.generated.resources.wakan_dislike
@@ -72,8 +73,8 @@ import com.metrolist.shared.generated.resources.wakan_subscribed
 import com.metrolist.shared.generated.resources.wakan_up_next
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.isVideoSong
-import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.components.images.AsyncImage
+import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.wakan.WakanLikeStatus
 import com.metrolist.shared.wakan.WakanVideo
 import com.metrolist.shared.wakan.WakanVideoDetails
@@ -183,16 +184,27 @@ fun VideoWatchScreen(
     BackHandler(enabled = fullscreen.isFullscreen) { fullscreen.exit() }
 
     val surface: @Composable (Modifier) -> Unit = { modifier ->
-        MusicVideoSurface(
-            player = if (isConnected) playerConnection?.videoPlayer else null,
-            artworkUrl = currentSong?.thumbnail,
-            modifier = modifier,
-            cornerRadius = 0.dp,
-            fillContainer = fullscreen.isFullscreen,
-            cropVideoToFill = false,
-            showControls = true,
-            onFullscreenClick = fullscreen::toggle,
-        )
+        Box(modifier, contentAlignment = Alignment.Center) {
+            MusicVideoSurface(
+                player = if (isConnected) playerConnection?.videoPlayer else null,
+                artworkUrl = currentSong?.thumbnail,
+                modifier = Modifier.fillMaxSize(),
+                cornerRadius = 0.dp,
+                fillContainer = fullscreen.isFullscreen,
+                cropVideoToFill = false,
+                showControls = false,
+            )
+            if (playerConnection != null) {
+                WakanVideoControls(
+                    connection = playerConnection,
+                    isFullscreen = fullscreen.isFullscreen,
+                    onFullscreenClick = fullscreen::toggle,
+                    title = details?.title ?: currentSong?.title,
+                    channelName = details?.channelName,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
     }
 
     if (fullscreen.isFullscreen) {
@@ -355,9 +367,16 @@ private fun VideoInfo(
                         )
                     },
                 )
+                val context = LocalContext.current
+                Spacer(Modifier.width(8.dp))
+                FilterChip(
+                    selected = false,
+                    onClick = { shareWakanVideo(context, details.videoId) },
+                    label = { Text(stringResource(Res.string.share)) },
+                    leadingIcon = { Icon(MetrolistIcons.Outlined.Share, contentDescription = null) },
+                )
                 val channelId = details.channelId
                 if (channelId != null) {
-                    val context = LocalContext.current
                     val hiddenMessage = stringResource(Res.string.wakan_channel_hidden)
                     Spacer(Modifier.width(8.dp))
                     FilterChip(
