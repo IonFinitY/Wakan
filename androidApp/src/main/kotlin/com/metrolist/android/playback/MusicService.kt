@@ -765,6 +765,7 @@ class MusicService :
                         player,
                         pausePlayback = { media3Player?.pause() },
                         hasRemotePlaybackRoute = { castManager.state.value.isConnected || AndroidDeviceConnect.manager.remote.isFollowing },
+                        isFadeOutEnabled = { sleepTimerController.state.value.fadeOut },
                     ) {
                         transitions.cancelAndroidCrossfade()
                         transitions.cancelNextTrackPreload()
@@ -1390,11 +1391,14 @@ class MusicService :
             ) { _, _, _, _, _ -> Unit }.collect { AndroidDeviceConnect.manager.remote.localStateChanged() }
         }
         serviceScope.launch {
-            merge(
-                player.currentSong.map { Unit },
-                player.currentPosition.map { Unit },
-                player.isPlaying.map { Unit },
-            ).collect { updatePodcastProgress() }
+            player.currentSong.collectLatest { song ->
+                updatePodcastProgress()
+                if (song?.isPodcast != true) return@collectLatest
+                merge(
+                    player.currentPosition.map { Unit },
+                    player.isPlaying.map { Unit },
+                ).collect { updatePodcastProgress() }
+            }
         }
         serviceScope.launch {
             observeSponsorBlockSkipping(
