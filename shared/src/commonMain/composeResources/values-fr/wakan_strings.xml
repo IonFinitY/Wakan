@@ -196,4 +196,5 @@
     <string name="wakan_radio_started">Radio lancée : des titres proches de « %1$s » vont suivre.</string>
     <string name="wakan_continue_watching_remove">Retirer de « Continuer à regarder »</string>
     <string name="wakan_iptv_subtitle_label">Français %1$d (internet)</string>
+    <string name="wakan_eq_headphones">Égaliseur réglé pour tes écouteurs : %1$s (AutoEQ)</string>
 </resources>
