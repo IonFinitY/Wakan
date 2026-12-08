@@ -170,7 +170,7 @@ class AndroidPlayerPlatform(
                     Toast.makeText(context, castPermissionRequiredText, Toast.LENGTH_SHORT).show()
                 }
             }
-        return launch@{
+        val openDevices: () -> Unit = launch@{
             if (!Settings.shared.castEnabled) return@launch
             if (
                 Build.VERSION.SDK_INT < 37 ||
@@ -181,6 +181,8 @@ class AndroidPlayerPlatform(
                 permissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
             }
         }
+        // Wakan: one "send to" button, then the PC screen or a TV.
+        return { com.metrolist.android.wakan.WakanSend.open(com.metrolist.android.wakan.WakanSend.Music(openDevices.takeIf { Settings.shared.castEnabled })) }
     }
 
     @Composable

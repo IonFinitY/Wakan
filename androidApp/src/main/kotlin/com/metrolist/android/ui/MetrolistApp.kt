@@ -267,6 +267,7 @@ import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.db.entities.KIND_DOWNLOAD
 import com.metrolist.shared.db.isHistoryPlaylistId
 import com.metrolist.shared.deviceconnect.DeviceConnectPairingHost
+import com.metrolist.shared.generated.resources.wakan_send_title
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.action_login
 import com.metrolist.shared.generated.resources.action_not_now
@@ -1616,6 +1617,31 @@ fun MetrolistApp(
                                                         emptyList()
                                                     }
                                                 val topBarActions: @Composable RowScope.() -> Unit = {
+                                                    // Wakan: "send to" the PC screen or a TV, for all of IPTV, before opening anything.
+                                                    if (displayedTopBarRoute == Screen.Tv) {
+                                                        val sendingTv by com.metrolist.android.wakan.WakanSend.tv.collectAsState()
+                                                        val sendingPc by com.metrolist.android.wakan.WakanPc.connected.collectAsState()
+                                                        TopBarIconButton(
+                                                            floating = useFloatingTopBar,
+                                                            onClick = {
+                                                                com.metrolist.android.wakan.WakanSend.open(
+                                                                    com.metrolist.android.wakan.WakanSend.Iptv(somethingOpen = false),
+                                                                )
+                                                            },
+                                                            modifier =
+                                                                Modifier.tvFocusHighlight(
+                                                                    CircleShape,
+                                                                    scale = 1.08f,
+                                                                    bringIntoView = false,
+                                                                ),
+                                                        ) {
+                                                            Icon(
+                                                                if (sendingTv != null || sendingPc) MetrolistIcons.Filled.Cast else MetrolistIcons.Outlined.Cast,
+                                                                contentDescription = stringResource(Res.string.wakan_send_title),
+                                                                modifier = Modifier.size(24.dp),
+                                                            )
+                                                        }
+                                                    }
                                                     if (displayedTopBarRoute in setOf(Screen.Home, Screen.Library) &&
                                                         Screen.History !in railScreens
                                                     ) {

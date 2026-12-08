@@ -198,4 +198,19 @@
     <string name="wakan_continue_watching_remove">Remove from Continue watching</string>
     <string name="wakan_iptv_subtitle_label">French %1$d (internet)</string>
     <string name="wakan_eq_headphones">Equalizer set for your headphones: %1$s (AutoEQ)</string>
+    <string name="wakan_send_title">Send to</string>
+    <string name="wakan_send_tv_music">TV, Chromecast or speaker</string>
+    <string name="wakan_send_tv_music_desc">Devices found on the Wi-Fi</string>
+    <string name="wakan_send_tvs">TVs</string>
+    <string name="wakan_send_searching">Looking for TVs on the Wi-Fi…</string>
+    <string name="wakan_send_open_first">Choose a TV: the channels and films you open will show on it.</string>
+    <string name="wakan_send_playing_on">Playing on %1$s</string>
+    <string name="wakan_send_failed">%1$s could not play this.</string>
+    <string name="wakan_send_stop_tv">Back to the phone</string>
+    <string name="wakan_pc_off_desc">In the computer’s browser, on the same Wi-Fi</string>
+    <string name="wakan_pc_connected_short">Connected: what you play plays on the PC</string>
+    <string name="wakan_pc_type_address">Type %1$s in the PC’s browser</string>
+    <string name="wakan_pc_stop">Stop sending to the PC</string>
+    <string name="wakan_send_remote_title">On %1$s</string>
+    <string name="wakan_send_search_off">Looking for TVs is turned off.</string>
 </resources>

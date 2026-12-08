@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,6 +88,7 @@ import com.metrolist.shared.generated.resources.wakan_iptv_next
 import com.metrolist.shared.generated.resources.wakan_iptv_previous_channel
 import com.metrolist.shared.generated.resources.wakan_iptv_remove_favorite
 import com.metrolist.shared.generated.resources.wakan_iptv_stream_failed
+import com.metrolist.shared.generated.resources.wakan_send_title
 import com.metrolist.shared.generated.resources.wakan_tv
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.wakan.iptv.IptvAccounts
@@ -97,6 +99,7 @@ import com.metrolist.shared.wakan.iptv.IptvLive
 import com.metrolist.shared.wakan.iptv.IptvProgram
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import java.text.DateFormat
 import java.util.Date
@@ -157,13 +160,21 @@ fun TvPlayerScreen(
     // Sent to the computer: it plays the channel through the phone, which only shows what is on.
     val onPc by WakanPc.connected.collectAsState()
     val tvLabel = stringResource(Res.string.wakan_tv)
+    // Sent to a TV: it plays the channel itself, zapping included; the phone is its remote.
+    val onTv by WakanSend.tv.collectAsState()
+    val scope = rememberCoroutineScope()
 
     // Every version of the channel, each as HLS then MPEG-TS: the first that plays wins.
-    LaunchedEffect(current.key, onPc) {
+    LaunchedEffect(current.key, onPc, onTv) {
         IptvLive.markWatched(current)
         failed = false
         infoVisible++
         val candidates = current.versions.flatMap { stream -> api.liveUrls(stream) }
+        onTv?.let { tv ->
+            player.stop()
+            WakanSend.sendIptv(tv, IptvSendItem("live:${current.key}", current.name, live = true, urls = candidates))
+            awaitCancellation()
+        }
         if (onPc) {
             player.stop()
             val url = WakanPc.firstAnswering(candidates) ?: candidates.first()
@@ -313,7 +324,14 @@ fun TvPlayerScreen(
                 }
             },
     ) {
-        if (onPc) {
+        if (onTv != null) {
+            TvRemoteOverlay(
+                title = current.name,
+                seekable = false,
+                onBackToPhone = { scope.launch { WakanSend.backToPhone() } },
+                modifier = Modifier.align(Alignment.Center),
+            )
+        } else if (onPc) {
             PcRemoteOverlay(title = current.name, seekable = false, modifier = Modifier.align(Alignment.Center))
         } else {
             AndroidView(
@@ -348,6 +366,8 @@ fun TvPlayerScreen(
                 favoriteVersion++
             },
             onPrevious = previous?.let { { switchTo(it) } },
+            onSend = { WakanSend.open(WakanSend.Iptv(somethingOpen = true)) },
+            sending = onTv != null || onPc,
             onBack = onNavigateBack,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
@@ -490,6 +510,8 @@ private fun InfoBar(
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
     onPrevious: (() -> Unit)?,
+    onSend: () -> Unit,
+    sending: Boolean,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -533,6 +555,13 @@ private fun InfoBar(
                         stringResource(
                             if (isFavorite) Res.string.wakan_iptv_remove_favorite else Res.string.wakan_iptv_add_favorite,
                         ),
+                    tint = Color.White,
+                )
+            }
+            IconButton(onClick = onSend) {
+                Icon(
+                    if (sending) MetrolistIcons.Filled.Cast else MetrolistIcons.Outlined.Cast,
+                    contentDescription = stringResource(Res.string.wakan_send_title),
                     tint = Color.White,
                 )
             }
