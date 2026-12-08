@@ -830,6 +830,7 @@ fun TvVodPlayerScreen(
                 .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
                 // Takes the sound from the music player (which pauses), even if the music starts later.
                 .setAudioAttributes(wakanMovieAudio, true)
+                .setRenderersFactory(wakanIptvRenderers(context))
                 .build()
         }
     val url = remember { if (episode) api.episodeUrl(id, extension) else api.movieUrl(id, extension) }
@@ -964,6 +965,8 @@ fun TvVodPlayerScreen(
                 factory = {
                     PlayerView(it).apply {
                         useController = true
+                        // The subtitles button: off, the film's own, or the French ones found on the internet.
+                        setShowSubtitleButton(true)
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                         keepScreenOn = true
                         this.player = player
