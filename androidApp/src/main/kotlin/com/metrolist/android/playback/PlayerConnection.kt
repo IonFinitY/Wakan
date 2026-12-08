@@ -24,6 +24,7 @@ import com.metrolist.shared.deviceconnect.DeviceConnectManager
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.error_unknown
 import com.metrolist.shared.generated.resources.playlist_unavailable
+import com.metrolist.shared.generated.resources.wakan_radio_started
 import com.metrolist.shared.model.RadioQueueChip
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.isLive
@@ -1443,6 +1444,10 @@ class PlayerConnection(
             return
         }
         musicService?.playMix(song, startPlaying = localSongChangeStartsPlayback())
+        // Wakan: the radio of the song already playing changes only what comes next; say it started.
+        scope.launch {
+            Toast.makeText(context, getString(Res.string.wakan_radio_started, song.title), Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun selectQueueChip(chipId: String) {
