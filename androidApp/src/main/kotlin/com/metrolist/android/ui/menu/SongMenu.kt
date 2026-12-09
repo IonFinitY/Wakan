@@ -51,6 +51,7 @@ import com.metrolist.shared.ui.menu.MediaMenuSheetContent
 import com.metrolist.shared.ui.menu.rememberDeleteUploadAction
 import com.metrolist.shared.ui.menu.songMediaMenuModel
 import com.metrolist.shared.utils.ShareUrls
+import com.metrolist.shared.wakan.WakanLocalIds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -120,6 +121,8 @@ fun SongMenu(
         }
     }
 
+    // Wakan: a phone song has no YouTube counterpart, so links, downloads and refetching are left out.
+    val phoneSong = WakanLocalIds.isLocal(song.id)
     val model =
         songMediaMenuModel(
             song = song,
@@ -157,7 +160,7 @@ fun SongMenu(
                 }
             },
             onShare =
-                onShare ?: {
+                if (phoneSong) null else onShare ?: {
                     val intent =
                         Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
@@ -168,7 +171,7 @@ fun SongMenu(
                     Unit
                 },
             onAltShare =
-                onAltShare ?: {
+                if (phoneSong) null else onAltShare ?: {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                     clipboard?.setPrimaryClip(ClipData.newPlainText("Metrolist", ShareUrls.song(song.id)))
                     Unit
@@ -180,7 +183,7 @@ fun SongMenu(
             onPlayNext = onPlayNext,
             onAddToQueue = onAddToQueue,
             onTogglePin = speedDialToggle.toggle,
-            onDownload = downloadAction.invoke,
+            onDownload = downloadAction.invoke.takeUnless { phoneSong },
             onBlockArtist =
                 song.artists.firstOrNull { it.id != null }?.let { artist ->
                     {
@@ -204,7 +207,7 @@ fun SongMenu(
             trailingPrimaryActions = trailingPrimaryActions,
             additionalActions =
                 listOfNotNull(
-                    onRefetch?.let {
+                    onRefetch?.takeUnless { phoneSong }?.let {
                         PlayerMenuAction(
                             MetrolistIcons.Outlined.Refresh,
                             stringResource(Res.string.refetch),

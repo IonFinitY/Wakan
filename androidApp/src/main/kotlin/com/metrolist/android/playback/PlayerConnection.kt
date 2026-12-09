@@ -48,6 +48,7 @@ import com.metrolist.shared.settings.ResumeOnOpenMode
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.utils.normalizePlaybackTempo
+import com.metrolist.shared.wakan.WakanLocalIds
 import com.metrolist.shared.youtube.playback.PlaybackResource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -1438,6 +1439,8 @@ class PlayerConnection(
     override fun startRadio(song: SongItem) {
         if (deferUntilConnected { startRadio(song) }) return
         if (song.isUnavailable) return
+        // Wakan: no radio (and no "radio started" toast) for a phone song or a blocked seed, which playMix refuses.
+        if (WakanLocalIds.isLocal(song.id) || BlockedContent.isBlocked(song)) return
         cancelPlaylistRequest()
         if (AndroidListenTogetherManager.isGuestPlaybackLocked) {
             listenTogetherPlaybackRequestsState.tryEmit(ListenTogetherPlaybackRequest(song = song))
