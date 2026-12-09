@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -101,16 +102,17 @@ import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.LocalNavigator
 import com.metrolist.shared.ui.navigation.Navigator
 import com.metrolist.shared.ui.navigation.Screen
-import com.metrolist.shared.ui.settings.SettingsPageId
 import com.metrolist.shared.ui.tv.RequestTvFocus
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.wakan.iptv.IptvAccounts
 import com.metrolist.shared.wakan.iptv.IptvCatalogs
 import com.metrolist.shared.wakan.iptv.IptvUpdateStep
 import com.metrolist.shared.wakan.iptv.IptvUpdater
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 import java.util.Locale
 
@@ -142,10 +144,18 @@ object WakanConnections {
     }
 }
 
+/**
+ * Connections and Settings › Wakan lead to each other: back to the one just left rather than a new copy of
+ * it, so Back never goes through them again and again.
+ */
+internal fun Navigator.openOrReturnTo(route: Screen) {
+    if (previousRoute == route) goBack() else navigate(route)
+}
+
 /** Whether something is connected now: the bar's icon then shows it filled. */
 @Composable
 private fun anythingConnected(): Boolean {
-    val pc by WakanPc.running.collectAsState()
+    val pc by WakanPc.connected.collectAsState()
     val tv by WakanSend.tv.collectAsState()
     val cast by (LocalPlayerConnection.current?.castState ?: MutableStateFlow(CastState())).collectAsState()
     return pc || tv != null || cast.isConnected
@@ -221,6 +231,7 @@ fun WakanConnectionsScreen(
     onNavigateBack: () -> Unit,
     onNavigate: (Screen) -> Unit,
 ) {
+    val navigator = LocalNavigator.current
     SettingsSubScreen(title = stringResource(Res.string.wakan_connections_title), onNavigateBack = onNavigateBack) {
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TvCard()
@@ -232,7 +243,7 @@ fun WakanConnectionsScreen(
             HeadphonesCard()
             // Every Wakan option, the ones of the screens above included.
             TextButton(
-                onClick = { onNavigate(Screen.SettingsPage(SettingsPageId.WAKAN)) },
+                onClick = { navigator.openOrReturnTo(Screen.WakanSettings) },
                 modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
             ) {
                 Icon(MetrolistIcons.Outlined.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -255,6 +266,12 @@ private fun TvCard() {
     // With a remote, the screen starts on its first button.
     val firstButton = remember { FocusRequester() }
     RequestTvFocus(firstButton)
+    // Chosen here, the TV is the reason to look for one: searching turns on, with the home network allowed.
+    val openDevices =
+        rememberLocalNetworkGate {
+            Settings.shared.castEnabled = true
+            showDevices = true
+        }
     if (showDevices && player != null) {
         val devices by player.castDevices.collectAsState()
         CastDeviceDialog(
@@ -280,16 +297,8 @@ private fun TvCard() {
         active = castDevice != null || iptvTv != null,
         actions = {
             CardButton(stringResource(Res.string.wakan_conn_tv_choose), primary = true, modifier = Modifier.focusRequester(firstButton)) {
-                WakanSend.open(
-                    WakanSend.Music(
-                        openDevices = {
-                            // Chosen here, the TV is the reason to look for one: searching turns on.
-                            Settings.shared.castEnabled = true
-                            showDevices = true
-                        },
-                        fromConnections = true,
-                    ),
-                )
+                // Music goes to a TV through the player, not there yet right after the app starts.
+                WakanSend.open(WakanSend.Music(openDevices = openDevices.takeIf { player != null }, fromConnections = true))
             }
             if (castDevice != null) {
                 CardButton(stringResource(Res.string.wakan_conn_tv_disconnect)) { player?.disconnectCast() }
@@ -365,7 +374,8 @@ private fun IptvCard(onNavigate: (Screen) -> Unit) {
     val step by IptvUpdater.step.collectAsState()
     val failed by IptvUpdater.failed.collectAsState()
     val version by IptvUpdater.version.collectAsState()
-    val updated = remember(version) { IptvCatalogs.updatedAt() }
+    // Read from the device's storage, off the main thread.
+    val updated by produceState<Long?>(null, version) { value = withContext(Dispatchers.IO) { IptvCatalogs.updatedAt() } }
     ConnectionCard(
         MetrolistIcons.Filled.Tv,
         stringResource(Res.string.wakan_iptv_settings_entry),
@@ -390,6 +400,7 @@ private fun IptvCard(onNavigate: (Screen) -> Unit) {
         // The provider's address only: the user name and password stay out of sight.
         StateLine(stringResource(Res.string.wakan_conn_iptv_provider, account.base.substringAfter("://")))
         val running = step
+        val lastUpdate = updated
         when {
             running != null -> {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -412,11 +423,11 @@ private fun IptvCard(onNavigate: (Screen) -> Unit) {
                 StateLine(stringResource(Res.string.wakan_iptv_update_failed), error = true)
             }
 
-            updated != null -> {
+            lastUpdate != null -> {
                 StateLine(
                     stringResource(
                         Res.string.wakan_conn_iptv_updated,
-                        relativeTime(updated),
+                        relativeTime(lastUpdate),
                     ),
                 )
             }

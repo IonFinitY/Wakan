@@ -108,6 +108,10 @@ object WakanHeadphoneEq {
         if (previous != null) {
             // What was in use until now belongs to the headphones (or the phone) that just left.
             choices[previous] = inUse
+        } else if (lastOutput() == name) {
+            // First look, on the same output as when the app last ran (it may have been closed by the
+            // system): what is in use is the user's latest choice for it, newer than the one on record.
+            choices[name] = inUse
         } else if ("" !in choices && (name.isEmpty() || name !in choices)) {
             // First look, on the phone or on headphones never seen: the setting in use is the phone's own.
             choices[""] = inUse
@@ -142,6 +146,7 @@ object WakanHeadphoneEq {
             }
         }
         save(choices)
+        Settings.shared.wakanHeadphoneEqOutput = OUTPUT_MARK + name
         wakanIptvLog(context, "headphones '$name' eq=${EqualizerProfiles.activeProfileId} on=${Settings.shared.equalizerEnabled}")
     }
 
@@ -157,6 +162,12 @@ object WakanHeadphoneEq {
         }
         return null
     }
+
+    // The output whose equalizer setting is in use, as of the last switch; marked, since "" is the phone.
+    private const val OUTPUT_MARK = ">"
+
+    private fun lastOutput(): String? =
+        Settings.shared.wakanHeadphoneEqOutput.takeIf { it.startsWith(OUTPUT_MARK) }?.removePrefix(OUTPUT_MARK)
 
     private data class Choice(
         val profileId: String,

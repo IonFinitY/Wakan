@@ -17,6 +17,7 @@ import com.metrolist.shared.youtube.playback.AndroidContextProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.concurrent.ConcurrentHashMap
@@ -179,6 +180,9 @@ object WakanVideoHistory {
                 while (c.moveToNext()) add(WakanHiddenChannel(c.getString(0), c.getString(1)))
             }
         }
+
+    /** How many channels are hidden, counted after the hiding and showing again still being written. */
+    suspend fun hiddenChannelCount(): Int = writes.async { runCatching { hiddenChannelList().size }.getOrDefault(0) }.await()
 
     fun unhideChannel(channelId: String) {
         hiddenChannels -= channelId

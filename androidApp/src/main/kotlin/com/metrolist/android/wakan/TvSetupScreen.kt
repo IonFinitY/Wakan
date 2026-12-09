@@ -70,6 +70,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -89,6 +90,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -107,6 +110,7 @@ import com.metrolist.shared.generated.resources.wakan_iptv_unreachable
 import com.metrolist.shared.generated.resources.wakan_iptv_wrong_codes
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.LocalIsTv
+import com.metrolist.shared.ui.tv.RequestTvFocus
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.wakan.iptv.IptvAccounts
 import com.metrolist.shared.wakan.iptv.IptvApi
@@ -208,7 +212,7 @@ fun TvSetupScreen(
             .verticalScroll(rememberScrollState()),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onNavigateBack) {
+            IconButton(onClick = onNavigateBack, modifier = Modifier.tvFocusHighlight(CircleShape)) {
                 Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.back))
             }
             Text(stringResource(Res.string.wakan_iptv_setup_title), style = MaterialTheme.typography.titleLarge)
@@ -230,36 +234,39 @@ fun TvSetupScreen(
                 Text(current.base, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 // A TV has no camera to read another TV's code.
                 if (!LocalIsTv.current) SendToTvButton(current)
-                TextButton(onClick = {
-                    IptvAccounts.forget()
-                    account = null
-                    subscription = null
-                }) { Text(stringResource(Res.string.wakan_iptv_forget)) }
+                val forget = remember { FocusRequester() }
+                RequestTvFocus(forget)
+                TextButton(
+                    onClick = {
+                        IptvAccounts.forget()
+                        account = null
+                        subscription = null
+                    },
+                    modifier = Modifier.focusRequester(forget).tvFocusHighlight(RoundedCornerShape(20.dp)),
+                ) { Text(stringResource(Res.string.wakan_iptv_forget)) }
                 return@Column
             }
             // On a TV the phone is the easy way: its code comes first.
             val onTv = LocalIsTv.current
-            if (onTv) {
-                PairingQrCode(onReceived = { received ->
-                    text = received
-                    connect(received)
-                })
-            }
+            // What comes from the other phone or the clipboard holds the codes: used, never shown on screen.
+            if (onTv) PairingQrCode(onReceived = ::connect)
             Text(stringResource(Res.string.wakan_iptv_setup_desc), style = MaterialTheme.typography.bodyMedium)
+            // With a remote, the screen starts on its first button.
+            val paste = remember { FocusRequester() }
+            RequestTvFocus(paste)
             FilledTonalButton(
                 onClick = {
                     val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
                     val pasted = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                    if (pasted.isNotBlank()) {
-                        text = pasted
-                        connect(pasted)
-                    }
+                    if (pasted.isNotBlank()) connect(pasted)
                 },
                 enabled = !busy,
+                modifier = Modifier.focusRequester(paste).tvFocusHighlight(RoundedCornerShape(20.dp)),
             ) { Text(stringResource(Res.string.wakan_iptv_paste)) }
             FilledTonalButton(
                 onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 enabled = !busy,
+                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
             ) { Text(stringResource(Res.string.wakan_iptv_from_image)) }
             OutlinedTextField(
                 value = text,
@@ -272,7 +279,11 @@ fun TvSetupScreen(
             )
             error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { connect(text) }, enabled = !busy && text.isNotBlank()) {
+                Button(
+                    onClick = { connect(text) },
+                    enabled = !busy && text.isNotBlank(),
+                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
+                ) {
                     Text(stringResource(Res.string.wakan_iptv_connect))
                 }
                 if (busy) {
@@ -281,12 +292,7 @@ fun TvSetupScreen(
                 }
             }
             // From another phone or a tablet.
-            if (!onTv) {
-                PairingQrCode(onReceived = { received ->
-                    text = received
-                    connect(received)
-                })
-            }
+            if (!onTv) PairingQrCode(onReceived = ::connect)
         }
     }
 
@@ -311,7 +317,11 @@ fun TvSetupScreen(
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = { choices = emptyList() }) { Text(stringResource(Res.string.cancel)) } },
+            dismissButton = {
+                TextButton(onClick = { choices = emptyList() }, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp))) {
+                    Text(stringResource(Res.string.cancel))
+                }
+            },
         )
     }
 }
@@ -320,15 +330,18 @@ fun TvSetupScreen(
 private suspend fun readTextFromImage(
     context: Context,
     uri: Uri,
-): String =
-    suspendCancellableCoroutine { continuation ->
+): String {
+    // The picture is decoded off the main thread: a big screenshot would freeze the screen.
+    val image = withContext(Dispatchers.IO) { InputImage.fromFilePath(context, uri) }
+    return suspendCancellableCoroutine { continuation ->
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         recognizer
-            .process(InputImage.fromFilePath(context, uri))
+            .process(image)
             .addOnSuccessListener { continuation.resume(it.text) }
             .addOnFailureListener { continuation.resumeWithException(it) }
             .addOnCompleteListener { recognizer.close() }
     }
+}
 
 /** The QR code a phone scans to hand the subscription over; shown while this screen is open. */
 @Composable
@@ -384,23 +397,28 @@ private fun SendToTvButton(account: IptvAccount) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<StringResource?>(null) }
-    FilledTonalButton(onClick = {
-        message = null
-        GmsBarcodeScanning.getClient(context).startScan().addOnSuccessListener { barcode ->
-            val code = Uri.parse(barcode.rawValue.orEmpty())
-            val token = code.getQueryParameter("t").orEmpty()
-            val host = code.host
-            // The codes go only to a TV of the home network, as its own code gives it.
-            if (code.scheme != "http" || host == null || !isHomeNetworkAddress(host) || code.port <= 0 || token.isBlank()) {
-                message = Res.string.wakan_iptv_not_a_tv_code
-                return@addOnSuccessListener
-            }
-            scope.launch {
-                message =
-                    if (sendAccount("http://$host:${code.port}", token, account)) Res.string.wakan_iptv_sent_to_tv else Res.string.wakan_iptv_send_failed
+    // The codes go to the TV over the home network, which Android 17 lets an app reach only once allowed.
+    val scan =
+        rememberLocalNetworkGate {
+            message = null
+            GmsBarcodeScanning.getClient(context).startScan().addOnSuccessListener { barcode ->
+                val code = Uri.parse(barcode.rawValue.orEmpty())
+                val token = code.getQueryParameter("t").orEmpty()
+                val host = code.host
+                // The codes go only to a TV of the home network, as its own code gives it.
+                if (code.scheme != "http" || host == null || !isHomeNetworkAddress(host) || code.port <= 0 || token.isBlank()) {
+                    message = Res.string.wakan_iptv_not_a_tv_code
+                    return@addOnSuccessListener
+                }
+                scope.launch {
+                    message =
+                        if (sendAccount("http://$host:${code.port}", token, account)) Res.string.wakan_iptv_sent_to_tv else Res.string.wakan_iptv_send_failed
+                }
             }
         }
-    }) { Text(stringResource(Res.string.wakan_iptv_send_to_tv)) }
+    FilledTonalButton(onClick = scan, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp))) {
+        Text(stringResource(Res.string.wakan_iptv_send_to_tv))
+    }
     message?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) }
 }
 

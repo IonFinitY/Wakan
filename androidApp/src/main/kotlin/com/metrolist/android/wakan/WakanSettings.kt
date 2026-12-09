@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.metrolist.android.ui.component.rememberMetroEqProfilePicker
 import com.metrolist.android.ui.screens.settings.SettingsSubScreen
 import com.metrolist.android.ui.screens.settings.SettingsSubScreenGroup
 import com.metrolist.android.ui.screens.settings.SettingsSubScreenItem
@@ -58,12 +59,14 @@ import com.metrolist.shared.generated.resources.wakan_tv
 import com.metrolist.shared.generated.resources.wakan_videos
 import com.metrolist.shared.settings.MusicVideoQuality
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.ui.equalizer.MetroEqDialog
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.LocalNavigator
 import com.metrolist.shared.ui.navigation.Screen
 import com.metrolist.shared.ui.settings.SettingsPageId
 import com.metrolist.shared.wakan.iptv.IptvAccounts
 import com.metrolist.shared.wakan.iptv.IptvCatalogs
+import com.metrolist.shared.wakan.iptv.IptvSection
 import com.metrolist.shared.wakan.iptv.IptvUpdateStep
 import com.metrolist.shared.wakan.iptv.IptvUpdater
 import com.metrolist.shared.wakan.iptv.IptvVod
@@ -81,13 +84,24 @@ private const val ALL_LANGUAGES = "*"
 @Composable
 fun WakanSettingsScreen(
     onNavigateBack: () -> Unit,
-    onNavigate: (SettingsPageId) -> Unit,
+    /** The settings' own pages; null when opened on its own (from the connections), where the equalizer opens over it. */
+    onNavigate: ((SettingsPageId) -> Unit)? = null,
 ) {
     val navigator = LocalNavigator.current
+    var showEqualizer by remember { mutableStateOf(false) }
+    if (showEqualizer) {
+        MetroEqDialog(
+            onDismiss = { showEqualizer = false },
+            rememberProfilePicker = { onPicked -> rememberMetroEqProfilePicker(onPicked) },
+        )
+    }
     SettingsSubScreen(title = stringResource(Res.string.wakan_settings_title), onNavigateBack = onNavigateBack) {
         VideoSettings(onOpenLocalVideos = { navigator.navigate(Screen.LocalVideos()) })
         IptvSettings(onOpenSetup = { navigator.navigate(Screen.TvSetup) })
-        HeadphoneSettings(onOpenEqualizer = { onNavigate(SettingsPageId.EQUALIZER) })
+        HeadphoneSettings(
+            equalizerShown = showEqualizer,
+            onOpenEqualizer = { onNavigate?.invoke(SettingsPageId.EQUALIZER) ?: run { showEqualizer = true } },
+        )
         SettingsSubScreenGroup(
             title = stringResource(Res.string.wakan_connections_title),
             items =
@@ -96,7 +110,7 @@ fun WakanSettingsScreen(
                         title = stringResource(Res.string.wakan_connections_title),
                         description = stringResource(Res.string.wakan_connections_menu_desc),
                         icon = MetrolistIcons.Outlined.Devices,
-                        onClick = { navigator.navigate(Screen.WakanConnections) },
+                        onClick = { navigator.openOrReturnTo(Screen.WakanConnections) },
                     ),
                     SettingsSubScreenItem(
                         title = stringResource(Res.string.wakan_pc_entry),
@@ -116,7 +130,7 @@ private fun VideoSettings(onOpenLocalVideos: () -> Unit) {
     var showHidden by remember { mutableStateOf(false) }
     // Counted again once the list closes: a channel may have been shown again.
     val hiddenCount by produceState(0, showHidden) {
-        if (!showHidden) value = withContext(Dispatchers.IO) { WakanVideoHistory.hiddenChannelList().size }
+        if (!showHidden) value = WakanVideoHistory.hiddenChannelCount()
     }
     if (showHidden) WakanHiddenChannelsDialog(onDismiss = { showHidden = false })
     val autoLabel = stringResource(Res.string.music_video_quality_auto)
@@ -180,10 +194,14 @@ private fun IptvSettings(onOpenSetup: () -> Unit) {
     val step by IptvUpdater.step.collectAsState()
     val failed by IptvUpdater.failed.collectAsState()
     val version by IptvUpdater.version.collectAsState()
-    val updated = remember(version) { IptvCatalogs.updatedAt() }
+    // Read from the device's storage, off the main thread.
+    val updated by produceState<Long?>(null, version) { value = withContext(Dispatchers.IO) { IptvCatalogs.updatedAt() } }
     // The films' languages are read from the catalog, off the main thread: until then, the two general choices.
+    // Only a catalog on the device: looking at the settings never downloads the films (the update does).
     val languages by produceState(emptyList<String>(), account, version) {
-        if (account != null) value = runCatching { IptvVod.languages(IptvVod.movies(account)) }.getOrDefault(emptyList())
+        if (account != null && withContext(Dispatchers.IO) { IptvCatalogs.has(IptvSection.MOVIES) }) {
+            value = runCatching { IptvVod.languages(IptvVod.movies(account)) }.getOrDefault(emptyList())
+        }
     }
     var languageRevision by remember { mutableIntStateOf(0) }
     val language =
@@ -272,10 +290,14 @@ private fun IptvSettings(onOpenSetup: () -> Unit) {
 }
 
 @Composable
-private fun HeadphoneSettings(onOpenEqualizer: () -> Unit) {
+private fun HeadphoneSettings(
+    equalizerShown: Boolean,
+    onOpenEqualizer: () -> Unit,
+) {
     val headphones by WakanHeadphoneEq.headphones.collectAsState()
     val name = headphones?.takeIf { it.isNotEmpty() }
-    val profile = remember(headphones) { EqualizerProfiles.activeProfile?.name?.takeIf { Settings.shared.equalizerEnabled } }
+    // Read again when the headphones change, and once the equalizer closes.
+    val profile = remember(headphones, equalizerShown) { EqualizerProfiles.activeProfile?.name?.takeIf { Settings.shared.equalizerEnabled } }
     val state =
         listOf(
             name?.let { stringResource(Res.string.wakan_conn_eq_headphones, it) } ?: stringResource(Res.string.wakan_conn_eq_none),

@@ -84,6 +84,7 @@ import androidx.compose.material3.TextButton
 import com.metrolist.shared.wakan.pc.PcReport
 import com.metrolist.shared.wakan.pc.WakanPcServer
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -127,6 +128,9 @@ object WakanPc {
     private val lifecycle = Mutex()
     val address = MutableStateFlow<String?>(null)
     val directAddress = MutableStateFlow<String?>(null)
+
+    // Watches the network while on: the address shown must follow Wi-Fi coming back or changing.
+    private var networkWatch: Job? = null
 
     // Android drops multicast packets unless an app holds this: the phone's name is answered through them.
     private var multicastLock: WifiManager.MulticastLock? = null
@@ -192,9 +196,26 @@ object WakanPc {
         server = created
         directAddress.value = created.directAddress?.takeIf { it != address.value }
         running.value = true
+        networkWatch =
+            scope.launch {
+                while (true) {
+                    delay(NETWORK_CHECK_MS)
+                    if (withContext(Dispatchers.IO) { created.networkChanged() }) break
+                }
+                // Started again on the new address, unless it was stopped meanwhile.
+                scope.launch {
+                    lifecycle.withLock {
+                        if (server !== created) return@withLock
+                        stopLocked()
+                        startLocked(context)
+                    }
+                }
+            }
     }
 
     private suspend fun stopLocked() {
+        networkWatch?.cancel()
+        networkWatch = null
         server?.let { stopping ->
             server = null
             withContext(Dispatchers.IO) { stopping.stop() }
@@ -316,6 +337,7 @@ object WakanPc {
     internal fun musicOnPc(): Boolean = connected.value && media.value == null && contentKey?.startsWith("y:") == true
 
     private const val DISCONNECT_MS = 10_000L
+    private const val NETWORK_CHECK_MS = 5_000L
 }
 
 /** Keeps [WakanPc] informed of the music player, and the phone silent while the computer plays. */
@@ -404,9 +426,11 @@ internal fun WakanPcPanel(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var forgotten by remember { mutableStateOf(false) }
+    // The computer finds the phone by its name over the home network; by its address it works without.
+    val start = rememberLocalNetworkGate(required = false) { WakanPc.start(context) }
     val toggle = { on: Boolean ->
         wanted = on
-        if (on) WakanPc.start(context) else WakanPc.stop()
+        if (on) start() else WakanPc.stop()
     }
     Column(modifier) {
         Row(

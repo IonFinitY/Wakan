@@ -6,6 +6,7 @@
 
 package com.metrolist.shared.wakan.pc
 
+import com.metrolist.shared.wakan.homeNetworkAddress
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
@@ -128,6 +129,12 @@ class WakanPcServer(
 
     private var mdns: WakanMdns? = null
 
+    // The home network address the server was started on; null when there was none.
+    @Volatile private var boundAddress: String? = null
+
+    /** Whether the phone's home network address is no longer the one shown (Wi-Fi back, another network). */
+    fun networkChanged(): Boolean = homeNetworkAddress()?.hostAddress != boundAddress
+
     /** The address by IP, for a computer that does not resolve the phone's name. */
     var directAddress: String? = null
         private set
@@ -137,7 +144,8 @@ class WakanPcServer(
      * the phone is on no local network (Wi-Fi, its own hotspot or Ethernet).
      */
     fun start(): String? {
-        val address = localAddress() ?: return null
+        val address = homeNetworkAddress() ?: return null
+        boundAddress = address.hostAddress
         val server = listen(PREFERRED_PORT) ?: listen(0) ?: return null
         engine = server
         val port = runBlocking { server.engine.resolvedConnectors().first().port }
@@ -380,19 +388,6 @@ class WakanPcServer(
         }
     }
 
-    /**
-     * The phone's address on the local network. Mobile data often carries a private 10.x address too, which
-     * no computer can reach: only Wi-Fi, the phone's own hotspot and wired networks count.
-     */
-    private fun localAddress(): Inet4Address? =
-        NetworkInterface.getNetworkInterfaces().toList()
-            .filter { it.isUp && !it.isLoopback && !it.isVirtual && !it.isPointToPoint }
-            .filterNot { iface -> MOBILE.any { iface.name.startsWith(it) } }
-            .sortedBy { iface -> LOCAL.indexOfFirst { iface.name.startsWith(it) }.let { if (it < 0) LOCAL.size else it } }
-            .flatMap { it.inetAddresses.toList() }
-            .filterIsInstance<Inet4Address>()
-            .firstOrNull { it.isSiteLocalAddress }
-
     /** "Chrome · Windows" and the like, for the phone's question. */
     private fun describe(agent: String): String {
         val browser =
@@ -440,8 +435,6 @@ class WakanPcServer(
         const val PREFERRED_PORT = 8080
         const val NAME = "wakan"
         const val MAX_MEDIA = 2_000
-        val MOBILE = listOf("rmnet", "ccmni", "pdp", "ppp", "tun", "wg", "clat", "v4-", "dummy", "ifb", "bt-pan", "p2p")
-        val LOCAL = listOf("wlan", "swlan", "ap", "eth", "en", "wl")
 
         // The YouTube player is YouTube's own embed; HLS streams play through hls.js where the browser cannot.
         val PAGE =
