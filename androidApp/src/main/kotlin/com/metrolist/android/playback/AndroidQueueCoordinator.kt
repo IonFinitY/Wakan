@@ -64,6 +64,8 @@ internal class AndroidQueueCoordinator(
     private val onSave: () -> Unit,
     private val onSessionReset: () -> Unit,
     private val onVideoSelected: (SongItem) -> Unit = {},
+    // Wakan: a queue started without its picture asked for.
+    private val onAudioSelected: () -> Unit = {},
     private val castState: () -> CastState = { CastState() },
     private val onRemotePlay: () -> Unit = {},
 ) {
@@ -482,7 +484,7 @@ internal class AndroidQueueCoordinator(
             return
         }
         replaceQueueSession(playableSongs, adjustedStartIndex, queueTitle, finite ?: true, playlistPage, radioQueue) {
-            if (startVideo && !fromRemote) onVideoSelected(playableSongs[adjustedStartIndex])
+            if (startVideo && !fromRemote) onVideoSelected(playableSongs[adjustedStartIndex]) else if (!fromRemote) onAudioSelected()
             player.setQueue(
                 songs = playableSongs,
                 startIndex = adjustedStartIndex,
@@ -649,6 +651,7 @@ internal class AndroidQueueCoordinator(
                 _shuffleModeEnabled.value = player.isShuffleEnabled
             }
         } else {
+            onAudioSelected()
             playQueue(
                 songs = listOf(seed),
                 queueTitle = title,

@@ -6,6 +6,7 @@ import com.metrolist.android.wakan.WakanLocalVideos
 import com.metrolist.android.wakan.WakanSearch
 import com.metrolist.android.wakan.WakanSmartShuffleEffect
 import com.metrolist.android.wakan.WakanPcEffect
+import com.metrolist.android.wakan.WakanPlaybackStart
 import com.metrolist.android.wakan.WakanConnections
 import com.metrolist.android.wakan.WakanTopBarActions
 import com.metrolist.android.wakan.WakanTvTogether
@@ -819,7 +820,10 @@ fun MetrolistApp(
                 !isPlaying
             ) {
                 continuePlaybackPromptHandled = true
-                if (resumeOnOpenMode == ResumeOnOpenMode.CONTINUE) {
+                // Wakan: a video left playing is not picked up again as sound only when the app opens.
+                if (withContext(Dispatchers.IO) { WakanPlaybackStart.isVideo(currentSong) }) {
+                    playerConnection.clearPendingContinuePlayback()
+                } else if (resumeOnOpenMode == ResumeOnOpenMode.CONTINUE) {
                     playerConnection.clearPendingContinuePlayback(consumePersistedState = false)
                     playerConnection.play()
                 } else {

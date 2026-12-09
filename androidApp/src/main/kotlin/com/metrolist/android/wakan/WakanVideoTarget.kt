@@ -112,8 +112,11 @@ fun WakanVideoSpeedScope(connection: PlayerConnection?) {
     }
 }
 
-private object VideoSpeedHolders {
+internal object VideoSpeedHolders {
     var count = 0
+
+    /** Whether one of Wakan's video screens (a video, a Short, a phone video) is on display. */
+    val videoScreenShown: Boolean get() = count > 0
 }
 
 /** A Media3 player of its own (IPTV films); [onNext] is the next episode, when there is one. */

@@ -348,6 +348,8 @@ class MediaSessionPlayer(
     private val onQueueChanged: (replacesQueue: Boolean) -> Unit = {},
     private val onQueueCleared: () -> Unit = {},
     private val onExplicitPlay: () -> Unit = {},
+    // Wakan: whether a play asked through the session may go ahead (see WakanPlaybackStart).
+    private val mayPlay: () -> Boolean = { true },
     private val onExplicitPause: () -> Unit = {},
     private val artworkUri: (String?) -> Uri? = { it?.let(::canonicalArtworkUrl)?.toUri() },
     private val mediaItemResolver: (MediaItem) -> SongItem? = { null },
@@ -601,6 +603,7 @@ class MediaSessionPlayer(
     override fun play() {
         if (isPlaybackLockedProvider()) return
         if (interceptDeviceConnect(DcPlaybackCommand(DcPlaybackAction.PLAY), expectedQueue = musicPlayer.queueSnapshot())) return
+        if (remotePlaybackState?.value?.isConnected != true && !mayPlay()) return
         onExplicitPlay()
         setTerminalError(null)
         if (remotePlaybackState?.value?.isConnected == true) {

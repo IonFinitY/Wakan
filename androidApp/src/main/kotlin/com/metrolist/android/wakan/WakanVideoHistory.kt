@@ -28,7 +28,7 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * It holds what each video is (title, channel), every watch (when and for how long) and where
  * each video was left, for "continue watching" and the videos Wrapped. [prepare], [markPlaying],
- * [markShortSeen], [isChannelHidden], [hideChannel] and [unhideChannel] are safe on the main thread;
+ * [markShortSeen], [isPrepared], [isChannelHidden], [hideChannel] and [unhideChannel] are safe on the main thread;
  * every other call does disk work: call it off the main thread.
  */
 object WakanVideoHistory {
@@ -109,6 +109,9 @@ object WakanVideoHistory {
     }
 
     fun isWakanVideo(id: String): Boolean = id in sessionIds || id in storedIds
+
+    /** Whether [id] was handed to the player as a Wakan video during this session (main-thread safe). */
+    fun isPrepared(id: String): Boolean = prepared.containsKey(id)
 
     /** Remembers that the Short [id] was shown, so the Shorts feed does not bring it back. */
     fun markShortSeen(id: String) {
