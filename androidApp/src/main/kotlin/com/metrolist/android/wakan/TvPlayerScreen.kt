@@ -81,9 +81,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.utils.isAndroidTv
-import com.metrolist.android.ui.LocalImmersiveContent
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.wakan_iptv_add_favorite
 import com.metrolist.shared.generated.resources.wakan_iptv_channels
@@ -121,22 +119,27 @@ fun TvPlayerScreen(
 ) {
     val context = LocalContext.current
     val account = remember { IptvAccounts.current() } ?: return
-    val catalog by produceState<IptvLiveCatalog?>(null) {
-        value = runCatching { IptvLive.catalog(account) }.getOrNull()
+    // Null while loading; a failure (no network, provider down) says so instead of loading forever.
+    val catalog by produceState<Result<IptvLiveCatalog>?>(null) {
+        value = runCatching { IptvLive.catalog(account) }
     }
-    val all =
+    val loaded =
         catalog ?: run {
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             return
         }
-    val channels = remember(all) { IptvLive.visible(all) }
-    val zapList = remember(channels) { WakanTvSession.zapList.ifEmpty { channels } }
+    val all = loaded.getOrNull()
     // Looked up in the whole list (a channel of another country, sent by Listen Together): never another channel instead.
-    val start = remember(all) { all.channels.firstOrNull { it.key == channelKey } }
-    if (start == null) {
-        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { IptvFailureMessage() }
+    val start = remember(all) { all?.channels?.firstOrNull { it.key == channelKey } }
+    if (all == null || start == null) {
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            IptvFailureMessage()
+            WakanControlsTopBar(title = null, subtitle = null, onBack = onNavigateBack, modifier = Modifier.align(Alignment.TopStart)) {}
+        }
         return
     }
+    val channels = remember(all) { IptvLive.visible(all) }
+    val zapList = remember(channels) { WakanTvSession.zapList.ifEmpty { channels } }
     var current by remember { mutableStateOf(start) }
     var previous by remember { mutableStateOf<IptvChannel?>(null) }
     var listOpen by remember { mutableStateOf(false) }
@@ -148,8 +151,7 @@ fun TvPlayerScreen(
     FullscreenLandscape()
 
     // Live TV and music never play together.
-    val playerConnection = LocalPlayerConnection.current
-    LaunchedEffect(Unit) { if (playerConnection?.isPlaying?.value == true) playerConnection.togglePlayPause() }
+    PauseLocalMusic()
 
     val api = remember(account) { IptvApi(account) }
     val quality = remember { if (context.isAndroidTv()) IptvLive.TV_QUALITY else IptvLive.PHONE_QUALITY }
@@ -174,6 +176,22 @@ fun TvPlayerScreen(
     // Sent to a TV: it plays the channel itself, zapping included; the phone is its remote.
     val onTv by WakanSend.tv.collectAsState()
     val scope = rememberCoroutineScope()
+
+    // Back to what is on now: after a pause (the music took the sound, the remote's pause key) or a stop.
+    fun resumeLive() {
+        if (player.currentMediaItem == null) return
+        player.seekToDefaultPosition()
+        player.playWhenReady = true
+        player.prepare()
+    }
+
+    // Home, another app or the screen off: the sound stops (nothing is kept of a live channel), and the
+    // channel comes back live when the user does.
+    IptvBackgroundEffect(
+        playsElsewhere = onTv != null || onPc,
+        onLeave = { player.stop() },
+        onReturn = { resumeLive() },
+    )
 
     // Every version of the channel, each as HLS then MPEG-TS: the first that plays wins.
     LaunchedEffect(current.key, onPc, onTv) {
@@ -221,6 +239,8 @@ fun TvPlayerScreen(
                         if (url.endsWith(".m3u8")) setMimeType(MimeTypes.APPLICATION_M3U8)
                     }.build()
             player.setMediaItem(item)
+            // Zapping plays the new channel even when the last one was paused.
+            player.playWhenReady = true
             player.prepare()
         }
         val listener =
@@ -281,9 +301,11 @@ fun TvPlayerScreen(
     }
 
     fun step(delta: Int) {
-        val at = zapList.indexOfFirst { it.key == current.key }
         if (zapList.isEmpty()) return
-        switchTo(zapList[((if (at < 0) 0 else at) + delta).mod(zapList.size)])
+        val at = zapList.indexOfFirst { it.key == current.key }
+        // A channel outside the list (sent by Listen Together): next is the list's first, previous its last.
+        val to = if (at < 0) (if (delta > 0) 0 else zapList.lastIndex) else (at + delta).mod(zapList.size)
+        switchTo(zapList[to])
     }
 
     val onStep by rememberUpdatedState<(Int) -> Unit> { step(it) }
@@ -310,6 +332,19 @@ fun TvPlayerScreen(
             .focusRequester(focus)
             .focusable()
             .onPreviewKeyEvent { event ->
+                // The remote's play/pause keys act on the channel, not on the music paused behind it.
+                if (event.nativeKeyEvent.keyCode in MEDIA_PLAY_KEYS && onTv == null && !onPc) {
+                    if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && event.nativeKeyEvent.repeatCount == 0) {
+                        val playing = player.playWhenReady && player.playbackState != Player.STATE_IDLE
+                        when (event.nativeKeyEvent.keyCode) {
+                            KeyEvent.KEYCODE_MEDIA_PAUSE -> player.pause()
+                            KeyEvent.KEYCODE_MEDIA_PLAY -> if (!playing) resumeLive()
+                            else -> if (playing) player.pause() else resumeLive()
+                        }
+                        infoVisible++
+                    }
+                    return@onPreviewKeyEvent true
+                }
                 if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN || listOpen) return@onPreviewKeyEvent false
                 // In the bar, left/right move between its buttons and OK presses them; down goes back to the picture.
                 if (barFocused) {
@@ -362,7 +397,11 @@ fun TvPlayerScreen(
                 }
             }.wakanSwipes(swipes, zapSwipe)
             .pointerInput(Unit) {
-                detectTapGestures { infoVisible++ }
+                detectTapGestures {
+                    // A channel paused (the music took the sound) plays again with a tap.
+                    if (!player.playWhenReady && onTv == null && !onPc) resumeLive()
+                    infoVisible++
+                }
             },
     ) {
         if (onTv != null) {
@@ -652,10 +691,9 @@ private fun InfoBar(
 internal fun FullscreenLandscape() {
     val activity = LocalActivity.current
     val view = LocalView.current
-    val immersive = LocalImmersiveContent.current
+    WakanImmersiveScreen()
     DisposableEffect(activity, view) {
-        FullscreenHolders.count++
-        immersive.value = true
+        WakanScreenHolders.landscape++
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         val controller = activity?.window?.let { WindowCompat.getInsetsController(it, view) }
         controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -669,8 +707,7 @@ internal fun FullscreenLandscape() {
         onDispose {
             // One player can replace another (a Listen Together guest following the host): the one
             // leaving last must not undo the one that just came.
-            if (--FullscreenHolders.count == 0) {
-                immersive.value = false
+            if (--WakanScreenHolders.landscape == 0) {
                 activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 controller?.show(WindowInsetsCompat.Type.systemBars())
                 if (window != null && cutoutBefore != null) window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = cutoutBefore }
@@ -685,9 +722,7 @@ internal fun FullscreenLandscape() {
     }
 }
 
-private object FullscreenHolders {
-    var count = 0
-}
-
 /** Reports when the remote's focus lands on this line. */
 private fun Modifier.onFocusPreview(onFocused: () -> Unit): Modifier = onFocusChanged { if (it.isFocused) onFocused() }
+
+private val MEDIA_PLAY_KEYS = setOf(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK)
