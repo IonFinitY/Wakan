@@ -1,6 +1,7 @@
 package com.metrolist.android.playback
 
 import com.metrolist.android.wakan.installWakanPlaybackLogFile
+import com.metrolist.android.wakan.WakanPlaybackStart
 import com.metrolist.android.wakan.WakanTvTogether
 import com.metrolist.android.wakan.isWakanVideo
 import android.annotation.SuppressLint
@@ -377,6 +378,7 @@ class MusicService :
                 )
             ) {
                 queueCoordinator.replaceQueueSession(songs, startIndex, queueTitle, finite = true, playlistPage = playlistPage) {
+                    videoMode.clearVideoMode(resetViewerPreference = true) // Wakan: music from the car or the assistant starts as music
                     when {
                         intent.selectedSongOnly -> queueCoordinator.lockRecommendationsForSelectedSong()
                         intent.radioSeed -> queueCoordinator.lockRecommendationsForRadioSeed()
@@ -659,7 +661,10 @@ class MusicService :
                     streamRecoveryVideoId = null
                     streamRecoveryBudget = null
                 },
-                onVideoSelected = { song -> videoMode.selectVideoForQueue(song) },
+                onVideoSelected = { song ->
+                    if (WakanPlaybackStart.startsAsVideo(song)) videoMode.selectVideoForQueue(song) else videoMode.clearVideoMode(resetViewerPreference = true)
+                },
+                onAudioSelected = { videoMode.clearVideoMode(resetViewerPreference = true) },
                 castState = { castManager.state.value },
                 onRemotePlay = { serviceScope.launch { castManager.play() } },
             )
@@ -718,6 +723,9 @@ class MusicService :
                 onExplicitPlay = {
                     Settings.shared.pendingContinuePlayback = false
                     playingAtStop = null
+                },
+                mayPlay = {
+                    WakanPlaybackStart.allowsOutsidePlay(player.currentSong.value, "play", mediaSession?.controllerForCurrentRequest?.packageName)
                 },
                 onExplicitPause = {
                     if (!isDestroying && isRunning) {
@@ -3973,6 +3981,10 @@ class MusicService :
                         state.currentIndex,
                         player.currentPosition.value,
                     )
+                }
+                playbackRestoreJob.join()
+                if (!WakanPlaybackStart.allowsOutsidePlay(player.currentSong.value, "resumption", controller.packageName)) {
+                    throw CancellationException()
                 }
                 val generation = automotivePlaybackRequestGate.start(AndroidListenTogetherManager.isGuestPlaybackLocked)
                 resolveVoicePlayback(VoiceSearchRequest(""), generation)
