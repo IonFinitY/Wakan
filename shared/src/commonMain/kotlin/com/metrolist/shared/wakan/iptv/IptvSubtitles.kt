@@ -17,6 +17,9 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.math.abs
 
 /** A French subtitle file found on the internet for a film or an episode. */
 data class IptvSubtitle(
@@ -50,6 +53,7 @@ object IptvSubtitles {
     private val json = Json { ignoreUnknownKeys = true }
     private val client by lazy { createHttpClient() }
     private val cache = HashMap<String, List<IptvSubtitle>>()
+    private val cacheLock = Mutex()
     private val languages = setOf("fre", "fra", "fr")
     private val formats = setOf("srt", "vtt")
 
@@ -60,7 +64,7 @@ object IptvSubtitles {
         title: String,
         log: (String) -> Unit = {},
     ): List<IptvSubtitle> {
-        cache[ref]?.let { return it }
+        cacheLock.withLock { cache[ref] }?.let { return it }
         val parts = ref.split(':')
         val series = parts.firstOrNull() == "s"
         val id = parts.getOrNull(1)?.toLongOrNull() ?: return emptyList()
@@ -94,17 +98,22 @@ object IptvSubtitles {
                     val fps =
                         when (item.text("fpsMilli")?.toIntOrNull()) {
                             25000 -> IptvSubtitleTiming.PAL_FPS
-                            23976, 24000 -> IptvSubtitleTiming.FILM_FPS
+                            23976 -> IptvSubtitleTiming.FILM_FPS
+                            24000 -> IptvSubtitleTiming.CINEMA_FPS
                             else -> null
                         }
                     Triple(url, fps, fileName)
                 }.distinctBy { it.first }
                 .take(MAX_DOWNLOADED)
+        var downloadFailed = false
         val read =
             found.mapNotNull { (url, fps, fileName) ->
                 val cues =
                     runCatching { IptvSubtitleTiming.parse(client.get(url).bodyAsText()) }
-                        .onFailure { log("subtitles download failed: ${it::class.simpleName}") }
+                        .onFailure {
+                            downloadFailed = true
+                            log("subtitles download failed: ${it::class.simpleName}")
+                        }
                         .getOrNull()
                         ?.takeIf { it.size >= MIN_CUES }
                         ?: return@mapNotNull null
@@ -127,7 +136,9 @@ object IptvSubtitles {
                 .sortedBy { (_, fps) -> if (fps == IptvSubtitleTiming.FILM_FPS) 0 else if (fps != null) 1 else 2 }
                 .take(5)
                 .mapIndexed { index, (cues, fps) -> IptvSubtitle(cues, fps, index + 1) }
-        return result.also { cache[ref] = it }
+        // A network failure is not remembered: the next opening of the film tries again.
+        if (!downloadFailed && result.isNotEmpty()) cacheLock.withLock { cache[ref] = result }
+        return result
     }
 
     private suspend fun imdbFromTmdb(
@@ -176,7 +187,7 @@ object IptvSubtitles {
             .mapNotNull { byItem[it] }
             .firstOrNull { row ->
                 val found = row.value("year")?.toIntOrNull()
-                year == null || found == null || kotlin.math.abs(found - year) <= 1
+                year == null || found == null || abs(found - year) <= 1
             }?.value("imdb")
     }
 
