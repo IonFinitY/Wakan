@@ -64,6 +64,7 @@ object WakanIptvCast {
         mutex.withLock {
             closeLocked()
             _state.value = IptvCastState(device.name, key, title, live, positionMs = positionMs, durationMs = durationMs)
+            WakanCastLog.line("IPTV \"$title\" → ${device.name} (${device.protocol}) $mimeType ${WakanCastLog.safe(url)}")
             runCatching {
                 val next =
                     withContext(Dispatchers.IO) {
@@ -97,6 +98,7 @@ object WakanIptvCast {
                     )
                 next.load(url, CastMedia(title, null, resource, durationMs), if (live) 0 else positionMs, true, 1f, ++generation)
             }.onFailure {
+                WakanCastLog.line("IPTV to ${device.name} (${device.protocol}) failed: ${it::class.simpleName} ${it.message}")
                 closeLocked()
                 _state.value = IptvCastState(device.name, key, title, live, failed = true)
             }.isSuccess

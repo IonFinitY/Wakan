@@ -39,10 +39,13 @@ data class CastMedia(
 }
 
 // Sonos can't decode WebM/Opus; YouTube's AAC (m4a) rendition of the same track plays natively.
-fun castAudioQuality(protocol: CastProtocol?): AudioQuality? = AudioQuality.MP4.takeIf { protocol == CastProtocol.SONOS }
+// Wakan: nor can many DLNA TVs (Samsung), while every DLNA renderer reads AAC.
+private fun wantsAac(protocol: CastProtocol?) = protocol == CastProtocol.SONOS || protocol == CastProtocol.DLNA
+
+fun castAudioQuality(protocol: CastProtocol?): AudioQuality? = AudioQuality.MP4.takeIf { wantsAac(protocol) }
 
 fun PlaybackResource.isPlayableOn(protocol: CastProtocol?): Boolean =
-    protocol != CastProtocol.SONOS || mimeType?.startsWith("audio/mp4", ignoreCase = true) == true
+    !wantsAac(protocol) || mimeType?.startsWith("audio/mp4", ignoreCase = true) == true
 
 internal data class CastSessionState(
     val connected: Boolean = false,

@@ -3,6 +3,7 @@ package com.metrolist.shared.cast
 import com.metrolist.shared.utils.Logger
 import com.metrolist.shared.youtube.playback.PlaybackEventKind
 import com.metrolist.shared.youtube.playback.PlaybackEventLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -41,6 +42,8 @@ internal data class DlnaDescriptor(
     val renderingControlType: String?,
     val renderingControlUrl: String?,
     val isSonos: Boolean = false,
+    val manufacturer: String? = null,
+    val model: String? = null,
 )
 
 internal suspend fun fetchDlnaDescriptor(location: String): DlnaDescriptor =
@@ -66,7 +69,17 @@ internal suspend fun fetchDlnaDescriptor(location: String): DlnaDescriptor =
         val avTransportUrl = resolveLocalControlUrl(locationUri, requireNotNull(avTransport.text("controlURL")))
         val renderingType = renderingControl?.text("serviceType")
         val renderingUrl = renderingControl?.text("controlURL")?.let { resolveLocalControlUrl(locationUri, it) }
-        DlnaDescriptor(id, name, avTransportType, avTransportUrl, renderingType, renderingUrl, isSonos)
+        DlnaDescriptor(
+            id,
+            name,
+            avTransportType,
+            avTransportUrl,
+            renderingType,
+            renderingUrl,
+            isSonos,
+            device.text("manufacturer")?.trim(),
+            device.text("modelName")?.trim(),
+        )
     }
 
 internal class DlnaSession(
@@ -115,42 +128,58 @@ internal class DlnaSession(
         if (::descriptor.isInitialized) {
             val _ = runCatching { stop() }
         } else {
-            descriptor = fetchDlnaDescriptor(descriptorLocation)
+            descriptor =
+                runCatching { fetchDlnaDescriptor(descriptorLocation) }
+                    .onFailure { WakanCastLog.line("DLNA description of the TV unreadable: ${it::class.simpleName} ${it.message}") }
+                    .getOrThrow()
         }
         lastPoll = null
         lastVolumePoll = null
         lastPlayingPositionMs = null
         lastPlayingTrackUri = null
         stopRequested = false
-        val didl = dlnaTrackMetadata(mediaUrl, media)
-        val setUriResult =
-            runCatching {
-                soap(
-                    descriptor.avTransportUrl,
-                    descriptor.avTransportType,
-                    "SetAVTransportURI",
-                    "<InstanceID>0</InstanceID><CurrentURI>${xmlEscape(
-                        mediaUrl,
-                    )}</CurrentURI><CurrentURIMetaData>${xmlEscape(didl)}</CurrentURIMetaData>",
-                    logFailure = false,
-                )
+        WakanCastLog.line(
+            "DLNA ${descriptor.name} [${descriptor.manufacturer} ${descriptor.model}] ← ${media.resource.mimeType} ${WakanCastLog.safe(mediaUrl)} at ${positionMs / 1000}s",
+        )
+        // Wakan: TVs differ in the description they accept (Samsung wants the DLNA flags and its own
+        // name for some formats); try the plain one, then the TV-friendly one, then none at all.
+        val descriptions =
+            listOf(dlnaTrackMetadata(mediaUrl, media), dlnaTrackMetadata(mediaUrl, media, tvFriendly = true), "").distinct()
+        var setUriError: Throwable? = null
+        for (didl in descriptions) {
+            val result =
+                runCatching {
+                    soap(
+                        descriptor.avTransportUrl,
+                        descriptor.avTransportType,
+                        "SetAVTransportURI",
+                        "<InstanceID>0</InstanceID><CurrentURI>${xmlEscape(
+                            mediaUrl,
+                        )}</CurrentURI><CurrentURIMetaData>${xmlEscape(didl)}</CurrentURIMetaData>",
+                        logFailure = false,
+                    )
+                }
+            WakanCastLog.line("  SetAVTransportURI (${didlKind(didl)}): ${result.exceptionOrNull()?.message ?: "OK"}")
+            if (result.isSuccess) {
+                setUriError = null
+                break
             }
-        if (setUriResult.isFailure) {
-            soap(
-                descriptor.avTransportUrl,
-                descriptor.avTransportType,
-                "SetAVTransportURI",
-                "<InstanceID>0</InstanceID><CurrentURI>${xmlEscape(
-                    mediaUrl,
-                )}</CurrentURI><CurrentURIMetaData></CurrentURIMetaData>",
-                logFailure = false,
-            )
+            setUriError = result.exceptionOrNull()
         }
+        setUriError?.let { throw it }
         normalizeSonosPlayMode()
-        if (positionMs > 0L) {
-            seekTo(positionMs)
+        // Wakan: many TVs (Samsung) refuse Seek and Play while they are still opening the stream
+        // (UPnP 701, "transition not available"): Play is asked again for a few seconds, and a seek
+        // refused before playing is asked again once playing.
+        val seekedFirst = positionMs <= 0L || runCatching { seekTo(positionMs) }.isSuccess
+        if (autoplay) retryWhileOpening("Play") { play() }
+        if (!seekedFirst) {
+            // Never left playing from the wrong place: a TV that keeps refusing the position is stopped.
+            runCatching { retryWhileOpening("Seek") { seekTo(positionMs) } }.onFailure { error ->
+                runCatching { stop() }
+                throw error
+            }
         }
-        if (autoplay) play()
         _state.value =
             CastSessionState(
                 connected = true,
@@ -179,6 +208,27 @@ internal class DlnaSession(
                         }
                     }
                 }
+        }
+    }
+
+    private suspend fun retryWhileOpening(
+        action: String,
+        block: suspend () -> Unit,
+    ) {
+        var attempt = 0
+        while (true) {
+            val result = runCatching { block() }
+            if (result.isSuccess) {
+                WakanCastLog.line("  $action: OK${if (attempt > 0) " (attempt ${attempt + 1})" else ""}")
+                return
+            }
+            val error = result.exceptionOrNull()!!
+            if (error is CancellationException) throw error
+            if (++attempt >= OPENING_ATTEMPTS) {
+                WakanCastLog.line("  $action: ${error.message}")
+                throw error
+            }
+            delay(OPENING_RETRY_MS.milliseconds)
         }
     }
 
@@ -423,7 +473,12 @@ internal class DlnaSession(
                 throw error
             }
         if (response.status !in 200..299) {
-            val error = IllegalStateException("SOAP $action failed with HTTP ${response.status}")
+            // Wakan: the TV's own reason (UPnP error code), so a refusal can be told from a TV that is busy.
+            val fault =
+                runCatching { parseXml(response.body) }.getOrNull()?.let { doc ->
+                    listOfNotNull(doc.text("errorCode")?.trim(), doc.text("errorDescription")?.trim()).joinToString(" ")
+                }?.takeIf(String::isNotEmpty)
+            val error = IllegalStateException("SOAP $action failed with HTTP ${response.status}${fault?.let { " (UPnP $it)" }.orEmpty()}")
             if (logFailure) {
                 PlaybackEventLog.error(PlaybackEventKind.NETWORK, "DlnaSession", "SOAP $action request failed", error)
             }
@@ -450,8 +505,26 @@ internal class DlnaSession(
 internal fun dlnaTrackMetadata(
     mediaUrl: String,
     media: CastMedia,
+    tvFriendly: Boolean = false,
 ): String {
-    val mimeType = requireNotNull(media.resource.mimeType).substringBefore(';').trim()
+    val declared = requireNotNull(media.resource.mimeType).substringBefore(';').trim()
+    // Wakan: TVs (Samsung first) know Matroska under an older name, and want the DLNA flags
+    // telling them whether they may seek (a live channel cannot).
+    val mimeType =
+        if (!tvFriendly) {
+            declared
+        } else {
+            when (declared.lowercase()) {
+                "video/x-matroska" -> "video/x-mkv"
+                else -> declared
+            }
+        }
+    val dlnaFlags =
+        when {
+            !tvFriendly -> "*"
+            media.durationMs > 0L -> "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
+            else -> "DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
+        }
     // Sonos never ends a track with an explicit zero duration, so omit unknown durations.
     val durationAttribute = if (media.durationMs > 0L) " duration=\"${formatDlnaTime(media.durationMs)}\"" else ""
     return buildString {
@@ -470,10 +543,17 @@ internal fun dlnaTrackMetadata(
         media.artworkUrl?.takeIf(String::isNotBlank)?.let {
             append("<upnp:albumArtURI>${xmlEscape(it)}</upnp:albumArtURI>")
         }
-        append("""<res protocolInfo="http-get:*:${xmlEscape(mimeType)}:*"$durationAttribute>""")
+        append("""<res protocolInfo="http-get:*:${xmlEscape(mimeType)}:${xmlEscape(dlnaFlags)}"$durationAttribute>""")
         append("${xmlEscape(mediaUrl)}</res></item></DIDL-Lite>")
     }
 }
+
+private fun didlKind(didl: String): String =
+    when {
+        didl.isEmpty() -> "no description"
+        "DLNA.ORG_OP" in didl -> "TV-friendly description"
+        else -> "plain description"
+    }
 
 internal fun formatDlnaTime(positionMs: Long): String {
     val totalSeconds = positionMs.coerceAtLeast(0L) / 1000L
@@ -695,6 +775,8 @@ private const val MAX_HTTP_HEADER_BYTES = 32_768
 private const val MAX_HTTP_LINE_BYTES = 8_192
 private const val HTTP_TIMEOUT_MS = 8_000
 private const val POLL_INTERVAL_MS = 1_000L
+private const val OPENING_ATTEMPTS = 8
+private const val OPENING_RETRY_MS = 750L
 private const val IDLE_POLL_INTERVAL_MS = 5_000L
 private const val VOLUME_POLL_INTERVAL_MS = 15_000L
 private const val MAX_CONSECUTIVE_POLL_ERRORS = 5
