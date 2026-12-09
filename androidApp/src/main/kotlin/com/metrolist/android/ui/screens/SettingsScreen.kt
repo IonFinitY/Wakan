@@ -1,5 +1,6 @@
 package com.metrolist.android.ui.screens
 
+import com.metrolist.android.wakan.WakanSettingsScreen
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -356,6 +357,7 @@ fun SettingsScreen(
                 add(SettingsPageId.PLAYBACK_BENCHMARK)
             }
             add(SettingsPageId.ANDROID_AUTO)
+            add(SettingsPageId.WAKAN) // Wakan: its own page
         }
 
     fun openSupportedLinks() {
@@ -497,6 +499,10 @@ fun SettingsScreen(
                             LocalViewModelStoreOwner provides rememberViewModelStoreOwner(page, pageViewModels),
                         ) {
                             when (page) {
+                                SettingsPageId.WAKAN -> {
+                                    WakanSettingsScreen(onBack, onNavigate) // Wakan
+                                }
+
                                 SettingsPageId.ANDROID_AUTO -> {
                                     AndroidAutoScreen(onNavigateBack = onBack)
                                 }

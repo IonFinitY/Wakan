@@ -355,7 +355,7 @@ private fun TvLanguageChip(
 }
 
 /** "FR" → "français", in the device's language; country codes that are not languages by country name. */
-private fun iptvLanguageName(code: String): String {
+internal fun iptvLanguageName(code: String): String {
     val language = Locale.forLanguageTag(code.lowercase())
     val name = language.getDisplayLanguage(Locale.getDefault())
     if (name.isNotBlank() && !name.equals(code, ignoreCase = true)) return name.replaceFirstChar { it.titlecase(Locale.getDefault()) }

@@ -167,7 +167,7 @@
     <string name="wakan_pc_entry_desc">Lire ce que joue Wakan dans le navigateur d’un ordinateur</string>
     <string name="wakan_pc_send">Envoyer vers le PC</string>
     <string name="wakan_pc_hint">Sur l’ordinateur, tape cette adresse dans la barre d’adresse de Chrome, Edge ou Firefox :</string>
-    <string name="wakan_pc_direct">Si elle ne s\'ouvre pas : %1$s</string>
+    <string name="wakan_pc_direct">Si elle ne s’ouvre pas : %1$s</string>
     <string name="wakan_pc_waiting">En attente de l’ordinateur…</string>
     <string name="wakan_pc_connected">L’ordinateur est connecté : ce que tu lances joue dessus, et ce téléphone sert de télécommande.</string>
     <string name="wakan_pc_no_network">Le téléphone n’est sur aucun Wi-Fi. Connecte-le au même Wi-Fi que l’ordinateur. Sans Wi-Fi commun : active le partage de connexion du téléphone et connecte l’ordinateur dessus.</string>
@@ -253,4 +253,14 @@
     <string name="wakan_conn_eq_off">Égaliseur éteint</string>
     <string name="wakan_conn_eq_auto">Quand un casque se connecte, Wakan règle l’égaliseur pour lui, tout seul.</string>
     <string name="wakan_conn_eq_open">Égaliseur</string>
+    <string name="wakan_settings_title">Wakan</string>
+    <string name="wakan_settings_overview">Vidéos, TV, casque, connexions, écran du PC</string>
+    <string name="wakan_settings_open">Réglages Wakan</string>
+    <string name="wakan_settings_video_quality">Qualité des vidéos</string>
+    <string name="wakan_settings_sponsorblock">Passer les passages sponsorisés</string>
+    <string name="wakan_settings_sponsorblock_desc">Saute les pubs glissées dans les vidéos et les podcasts (SponsorBlock)</string>
+    <string name="wakan_settings_hidden_desc">Les chaînes que vous avez masquées de l’accueil Vidéos et des Shorts</string>
+    <string name="wakan_settings_iptv_language">Langue des films et séries</string>
+    <string name="wakan_settings_iptv_update">Mettre à jour les listes</string>
+    <string name="wakan_conn_lt_title">Écouter ensemble</string>
 </resources>

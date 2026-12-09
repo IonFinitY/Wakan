@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.metrolist.shared.generated.resources.*
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.wakan.registerWakanSettings
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -250,6 +251,7 @@ fun rememberMetrolistSettingsRegistry(
         SettingsTone.BLUE,
     )
 
+    builder.registerWakanSettings(host) // Wakan: its own page, first
     builder.rootGroup(
         stringResource(Res.string.settings_interface),
         SettingsPageId.APPEARANCE,

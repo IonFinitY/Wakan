@@ -65,6 +65,9 @@ enum class SettingsPageId {
     DEVICE_CONNECT,
     LISTEN_TOGETHER,
     EQUALIZER,
+
+    // Wakan: everything Wakan adds, on one page.
+    WAKAN,
 }
 
 enum class SettingsChangeEffect {

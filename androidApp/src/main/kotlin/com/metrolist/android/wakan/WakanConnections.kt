@@ -51,7 +51,6 @@ import com.metrolist.android.ui.screens.settings.SettingsSubScreen
 import com.metrolist.shared.cast.CastState
 import com.metrolist.shared.equalizer.EqualizerProfiles
 import com.metrolist.shared.generated.resources.Res
-import com.metrolist.shared.generated.resources.listen_together
 import com.metrolist.shared.generated.resources.wakan_conn_eq_auto
 import com.metrolist.shared.generated.resources.wakan_conn_eq_headphones
 import com.metrolist.shared.generated.resources.wakan_conn_eq_none
@@ -70,6 +69,7 @@ import com.metrolist.shared.generated.resources.wakan_conn_lt_guest
 import com.metrolist.shared.generated.resources.wakan_conn_lt_host
 import com.metrolist.shared.generated.resources.wakan_conn_lt_off
 import com.metrolist.shared.generated.resources.wakan_conn_lt_people
+import com.metrolist.shared.generated.resources.wakan_conn_lt_title
 import com.metrolist.shared.generated.resources.wakan_conn_open
 import com.metrolist.shared.generated.resources.wakan_conn_tv_choose
 import com.metrolist.shared.generated.resources.wakan_conn_tv_disconnect
@@ -91,6 +91,7 @@ import com.metrolist.shared.generated.resources.wakan_iptv_updating_series
 import com.metrolist.shared.generated.resources.wakan_pc_entry
 import com.metrolist.shared.generated.resources.wakan_send_stop_tv
 import com.metrolist.shared.generated.resources.wakan_send_title
+import com.metrolist.shared.generated.resources.wakan_settings_open
 import com.metrolist.shared.listentogether.ListenTogetherConnectionState
 import com.metrolist.shared.listentogether.ListenTogetherRoomRole
 import com.metrolist.shared.settings.Settings
@@ -100,6 +101,7 @@ import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.LocalNavigator
 import com.metrolist.shared.ui.navigation.Navigator
 import com.metrolist.shared.ui.navigation.Screen
+import com.metrolist.shared.ui.settings.SettingsPageId
 import com.metrolist.shared.ui.tv.RequestTvFocus
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.wakan.iptv.IptvAccounts
@@ -110,6 +112,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+import java.util.Locale
 
 /**
  * One place for everything Wakan connects to: the TV, the PC screen, listening together, the IPTV
@@ -227,6 +230,15 @@ fun WakanConnectionsScreen(
             ListenTogetherCard(onNavigate)
             IptvCard(onNavigate)
             HeadphonesCard()
+            // Every Wakan option, the ones of the screens above included.
+            TextButton(
+                onClick = { onNavigate(Screen.SettingsPage(SettingsPageId.WAKAN)) },
+                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
+            ) {
+                Icon(MetrolistIcons.Outlined.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(Res.string.wakan_settings_open))
+            }
         }
     }
 }
@@ -315,7 +327,7 @@ private fun ListenTogetherCard(onNavigate: (Screen) -> Unit) {
     val current = room?.takeIf { inRoom }
     ConnectionCard(
         MetrolistIcons.Outlined.Group,
-        stringResource(Res.string.listen_together),
+        stringResource(Res.string.wakan_conn_lt_title),
         active = current != null,
         actions = {
             CardButton(stringResource(Res.string.wakan_conn_open), primary = true) {
@@ -404,7 +416,7 @@ private fun IptvCard(onNavigate: (Screen) -> Unit) {
                 StateLine(
                     stringResource(
                         Res.string.wakan_conn_iptv_updated,
-                        DateUtils.getRelativeTimeSpanString(updated, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString(),
+                        relativeTime(updated),
                     ),
                 )
             }
@@ -480,6 +492,13 @@ private fun ConnectionCard(
         }
     }
 }
+
+/** "7 minutes ago", to follow other words: "Il y a" is written mid-sentence in French. */
+internal fun relativeTime(atMs: Long): String =
+    DateUtils
+        .getRelativeTimeSpanString(atMs, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
+        .toString()
+        .replaceFirstChar { it.lowercase(Locale.getDefault()) }
 
 @Composable
 private fun StateLine(
