@@ -653,7 +653,7 @@
     <string name="discord_rich_presence">Rich presence</string>
     <string name="discord_state">Trạng thái</string>
     <string name="discord_button1_text_default">Nghe trên YouTube Music</string>
-    <string name="discord_button2_text_default">Truy cập Wakan</string>
+    <string name="discord_button2_text_default">Truy cập Metrolist</string>
     <string name="discord_status_authorizing">Đang ủy quyền…</string>
     <string name="discord_status_not_initialized">Chưa khởi tạo</string>
     <string name="discord_status_authorized">Đã ủy quyền</string>
@@ -2287,7 +2287,7 @@
     <string name="playback_event_log_raw_description">Chẩn đoán phát nhạc luôn bật. Hãy sao chép hoặc xuất nhật ký thô này khi việc phát nhạc gặp sự cố.</string>
     <string name="playback_event_log_raw_empty">Chưa ghi nhận sự kiện phát nào. Hãy phát một bài để thu thập chẩn đoán.</string>
     <string name="audio_boost">Bộ tiền khuếch đại</string>
-    <string name="equalizer_usage_warning">Nhóm Wakan không chịu trách nhiệm về việc bạn sử dụng MetroEQ.</string>
+    <string name="equalizer_usage_warning">Nhóm Metrolist không chịu trách nhiệm về việc bạn sử dụng MetroEQ.</string>
     <string name="playlist_cover_updated">Đã cập nhật ảnh bìa danh sách phát</string>
     <string name="playlist_cover_removed">Đã xóa ảnh bìa tùy chỉnh</string>
     <string name="login">Đăng nhập</string>

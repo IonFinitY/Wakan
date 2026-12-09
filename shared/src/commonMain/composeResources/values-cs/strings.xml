@@ -277,7 +277,7 @@
     <string name="discord_rich_presence">Rich presence</string>
     <string name="discord_state">Stav</string>
     <string name="discord_button1_text_default">Poslouchejte na YouTube Music</string>
-    <string name="discord_button2_text_default">Navštivte Wakan</string>
+    <string name="discord_button2_text_default">Navštivte Metrolist</string>
     <string name="discord_status_authorizing">Probíhá autorizace…</string>
     <string name="discord_status_not_initialized">Neinicializováno</string>
     <string name="discord_status_authorized">Autorizováno</string>
@@ -2600,7 +2600,7 @@
     <string name="devtools_render_backend">Vykreslovací backend</string>
     <string name="devtools_render_backend_description">Změny se projeví po restartu. Přednost mají předvolby z prostředí a JVM renderovacího API. Pokud se vybraný backend nepodaří inicializovat, Skiko může přepnout na záložní.</string>
     <string name="support_prompt_title">Užíváte si aplikaci?</string>
-    <string name="support_prompt_message">Podpořte vývoj aplikace Wakan tím, že podpoříte její vývojáře. Klepnutím na někoho otevřete jeho stránku podpory.</string>
+    <string name="support_prompt_message">Podpořte vývoj aplikace Metrolist tím, že podpoříte její vývojáře. Klepnutím na někoho otevřete jeho stránku podpory.</string>
     <string name="support_prompt_never_show">Už znovu nezobrazovat</string>
     <string name="lyrics_active_by_real_timing">Zvýrazňovat text skladby podle časových značek</string>
     <string name="lyrics_plus_lighter">Aditivní zesvětlení</string>
@@ -2661,7 +2661,7 @@
     <string name="settings_cast_title">Odesílání</string>
     <string name="about_play_favorite_song">Chcete přehrát jejich oblíbenou skladbu?</string>
     <string name="audio_boost">Předzesilovač</string>
-    <string name="equalizer_usage_warning">Tým Wakan nenese žádnou odpovědnost za vaše používání MetroEQ.</string>
+    <string name="equalizer_usage_warning">Tým Metrolist nenese žádnou odpovědnost za vaše používání MetroEQ.</string>
     <string name="together">Společné</string>
     <string name="equalizer_create_custom">Vytvořit vlastní ekvalizér</string>
     <string name="credits">Poděkování</string>

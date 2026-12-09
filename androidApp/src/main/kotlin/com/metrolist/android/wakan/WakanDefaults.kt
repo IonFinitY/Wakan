@@ -21,6 +21,8 @@ import com.metrolist.shared.state.GlobalYouTube
  * SponsorBlock comes on, so the sponsor reads in videos and podcasts are skipped.
  * YouTube is asked in French, for France, even on a phone set to English: otherwise it translates
  * French titles into English. A language or country already picked in the settings is kept.
+ * Metrolist's "support the developers" prompt never shows: its links go to Metrolist's team. That one is
+ * checked at every start, so restoring an older backup cannot bring it back.
  */
 object WakanDefaults {
     private const val PREFS = "wakan_defaults"
@@ -28,6 +30,7 @@ object WakanDefaults {
     private const val VERSION = 4
 
     fun applyOnce(context: Context) {
+        if (!Settings.shared.supportPromptDismissed) Settings.shared.supportPromptDismissed = true
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val applied = prefs.getInt(APPLIED_VERSION_KEY, 0)
         if (applied >= VERSION) return

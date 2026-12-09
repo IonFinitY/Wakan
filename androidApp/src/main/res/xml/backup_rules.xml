@@ -10,6 +10,8 @@
     <exclude domain="file" path="audio_cache" />
     <exclude domain="file" path="exoplayer" />
     <exclude domain="file" path="animated_cover_video_cache" />
+    <!-- Wakan: IPTV catalogs, re-downloaded from the provider and big enough to stop the whole backup. -->
+    <exclude domain="file" path="wakan-iptv" />
     <exclude domain="root" path="app_webview" />
     <exclude domain="database" path="exoplayer_internal.db" />
     <exclude domain="external" path="Metrolist/Downloads" />

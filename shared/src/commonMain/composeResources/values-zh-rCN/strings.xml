@@ -230,7 +230,7 @@
     <string name="discord_listen_to_metrolist">收听 Wakan</string>
     <string name="discord_login_description">连接您的 Discord 账号</string>
     <string name="discord_button1_text_default">在 YouTube Music 上收听</string>
-    <string name="discord_button2_text_default">访问 Wakan</string>
+    <string name="discord_button2_text_default">访问 Metrolist</string>
     <string name="discord_status_authorizing">正在授权…</string>
     <string name="discord_status_not_initialized">未初始化</string>
     <string name="discord_status_authorized">已授权</string>
@@ -1256,8 +1256,8 @@
     <string name="playlist_cover_local_description">更改此设备上的封面而不更改 YouTube Music。</string>
     <string name="playlist_cover_youtube">与 YouTube Music 同步</string>
     <string name="external_activity_unavailable">没有可用的应用可以打开此操作，或者访问被拒绝。</string>
-    <string name="classic_recommendations_desc">从您自己的收听记录中生成猜你喜欢，然后按顺序播放您专属的 YouTube 接下来播放，就像 Wakan 13 那样</string>
-    <string name="classic_recommendations_desc_desktop">按顺序播放您专属的 YouTube 接下来播放，就像 Wakan 13 那样</string>
+    <string name="classic_recommendations_desc">从您自己的收听记录中生成猜你喜欢，然后按顺序播放您专属的 YouTube 接下来播放，就像 Metrolist 13 那样</string>
+    <string name="classic_recommendations_desc_desktop">按顺序播放您专属的 YouTube 接下来播放，就像 Metrolist 13 那样</string>
     <string name="no_new_playlist_suggestions">没有新的播放列表建议</string>
     <string name="share_song_to_story">分享到故事</string>
     <string name="song_share_link">歌曲链接</string>

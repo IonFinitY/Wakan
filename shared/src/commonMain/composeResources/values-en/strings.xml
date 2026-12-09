@@ -117,7 +117,7 @@
 <string name="equalizer_create_custom">Create custom EQ</string>
 <string name="metroeq_preset_bass">Bass boost</string>
 <string name="metroeq_presets">Presets</string>
-<string name="equalizer_usage_warning">The Wakan team assumes no responsibility for your use of MetroEQ.</string>
+<string name="equalizer_usage_warning">The Metrolist team assumes no responsibility for your use of MetroEQ.</string>
 <string name="library_grid_columns">Library grid columns</string>
     <string name="verified_artists">Verified artists</string>
     <string name="onboarding_welcome_privacy_description">Set up your privacy preferences before your first listen.</string>

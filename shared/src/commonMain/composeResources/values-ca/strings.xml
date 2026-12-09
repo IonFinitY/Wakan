@@ -263,7 +263,7 @@
     <string name="discord_rich_presence">Rich Presence</string>
     <string name="discord_state">Estat</string>
     <string name="discord_button1_text_default">Escolta a YouTube Music</string>
-    <string name="discord_button2_text_default">Visita Wakan</string>
+    <string name="discord_button2_text_default">Visita Metrolist</string>
     <string name="discord_status_authorizing">Autoritzant…</string>
     <string name="discord_status_not_initialized">No inicialitzat</string>
     <string name="discord_status_authorized">Autoritzat</string>
@@ -2321,7 +2321,7 @@
     <string name="playback_event_log_raw_description">Diagnòstics de reproducció sempre actius. Copia o exporta aquest registre en brut quan falli la reproducció.</string>
     <string name="playback_event_log_raw_empty">Encara no s’ha registrat cap esdeveniment de reproducció. Reprodueix una pista per recopilar informació de diagnòstic.</string>
     <string name="audio_boost">Preamplificació</string>
-    <string name="equalizer_usage_warning">L’equip de Wakan no es fa responsable de l’ús que facis de MetroEQ.</string>
+    <string name="equalizer_usage_warning">L’equip de Metrolist no es fa responsable de l’ús que facis de MetroEQ.</string>
     <string name="playlist_cover_updated">S’ha actualitzat la portada de la llista de reproducció</string>
     <string name="playlist_cover_removed">S’ha eliminat la portada personalitzada</string>
     <string name="login">Inicia la sessió</string>

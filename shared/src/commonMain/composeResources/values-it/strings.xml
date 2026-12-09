@@ -268,7 +268,7 @@
     <string name="discord_rich_presence">Rich Presence</string>
     <string name="discord_state">Stato</string>
     <string name="discord_button1_text_default">Ascolta su YouTube Music</string>
-    <string name="discord_button2_text_default">Scopri Wakan</string>
+    <string name="discord_button2_text_default">Scopri Metrolist</string>
     <string name="discord_status_authorizing">Autorizzazione in corso…</string>
     <string name="discord_status_not_initialized">Non configurato</string>
     <string name="discord_status_authorized">Autorizzato</string>
@@ -2102,7 +2102,7 @@
     <string name="canvas">Canvas</string>
     <string name="library_grid_columns">Colonne griglia libreria</string>
     <string name="canvas_cache">Cache canvas</string>
-    <string name="equalizer_usage_warning">Il team di Wakan non si assume alcuna responsabilità per l’uso di MetroEQ.</string>
+    <string name="equalizer_usage_warning">Il team di Metrolist non si assume alcuna responsabilità per l’uso di MetroEQ.</string>
     <string name="metroeq_profiles">Profili salvati</string>
     <string name="metroeq_preset_treble">Alti potenziati</string>
     <string name="metroeq_save_as">Salva con nome</string>
@@ -2626,7 +2626,7 @@
         <item quantity="other">%1$d giorni</item>
     </plurals>
     <string name="support_prompt_title">Ti piace l'app?</string>
-    <string name="support_prompt_message">Sostieni lo sviluppo di Wakan supportando gli sviluppatori dietro il progetto. Tocca uno di loro per aprire la loro pagina di supporto.</string>
+    <string name="support_prompt_message">Sostieni lo sviluppo di Metrolist supportando gli sviluppatori dietro il progetto. Tocca uno di loro per aprire la loro pagina di supporto.</string>
     <string name="support_prompt_never_show">Non mostrarmelo più</string>
     <string name="account_downloading_nightly_update">Scarica aggiornamento nightly</string>
     <string name="account_nightly_update_available">Nuova nightly disponibile</string>
@@ -2636,8 +2636,8 @@
     <string name="tray_hide_miniplayer">Nascondi miniplayer</string>
     <string name="updates_force_install">Installa comunque</string>
     <string name="classic_recommendations">Consigli classici</string>
-    <string name="classic_recommendations_desc">Crea Scelte rapide dalla tua cronologia di ascolto e riproduci in ordine la coda personalizzata di YouTube, come in Wakan 13</string>
-    <string name="classic_recommendations_desc_desktop">Riproduci in ordine la coda personalizzata di YouTube, come in Wakan 13</string>
+    <string name="classic_recommendations_desc">Crea Scelte rapide dalla tua cronologia di ascolto e riproduci in ordine la coda personalizzata di YouTube, come in Metrolist 13</string>
+    <string name="classic_recommendations_desc_desktop">Riproduci in ordine la coda personalizzata di YouTube, come in Metrolist 13</string>
     <string name="devtools_playback_log_title">Log degli eventi dell'app</string>
     <string name="devtools_playback_log_count">%1$d eventi acquisiti</string>
     <string name="devtools_playback_log_cleared">Log dell'app eliminato</string>

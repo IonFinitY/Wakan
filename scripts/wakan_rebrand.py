@@ -17,8 +17,17 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent / "shared/src/commonMain/composeResources"
-# Lines that credit the original project keep its name.
-KEEP_KEYS = {"credits_creator", "credits_license_desc"}
+# Lines that credit the original project keep its name, and so do lines about Metrolist itself:
+# its old version 13, its team, its support page and its repository (the Discord button opens it).
+KEEP_KEYS = {
+    "credits_creator",
+    "credits_license_desc",
+    "classic_recommendations_desc",
+    "classic_recommendations_desc_desktop",
+    "equalizer_usage_warning",
+    "support_prompt_message",
+    "discord_button2_text_default",
+}
 ELEMENT = re.compile(r'(<(string|item)\b([^>]*)>)(.*?)(</\2>)', re.S)
 NAME = re.compile(r'\bname="([^"]+)"')
 # The word may follow an escaped line break in the XML ("…\nMetrolist will restart"):

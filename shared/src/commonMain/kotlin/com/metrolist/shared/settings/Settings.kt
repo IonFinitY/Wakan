@@ -1467,6 +1467,8 @@ class Settings(
                 setOf(
                     "listenTogetherPairedRoomCode",
                     "deviceConnectPairedDevices",
+                    // Wakan: this phone's PC pairing stays with it. The IPTV account stays in backups (owner's choice).
+                    "wakanPcToken",
                     "spotifySession",
                     LyricsOpenRouterOAuthSessionKey,
                     DiscordPendingAuthSessionKey,

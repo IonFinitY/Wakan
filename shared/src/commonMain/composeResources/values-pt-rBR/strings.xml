@@ -268,7 +268,7 @@
     <string name="discord_rich_presence">Presença Rica</string>
     <string name="discord_state">Estado</string>
     <string name="discord_button1_text_default">Ouvir no YouTube Music</string>
-    <string name="discord_button2_text_default">Visite o Wakan</string>
+    <string name="discord_button2_text_default">Visite o Metrolist</string>
     <string name="discord_status_authorizing">Autorizando…</string>
     <string name="discord_status_not_initialized">Não inicializado</string>
     <string name="discord_status_authorized">Autorizado</string>
