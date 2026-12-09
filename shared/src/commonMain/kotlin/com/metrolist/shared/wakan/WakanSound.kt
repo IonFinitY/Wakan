@@ -32,6 +32,7 @@ object WakanSound {
     private const val CLARITY_LIMIT_DB = 6.0
 
     private const val ID_MARK = "#wakan"
+    private const val AUTOEQ_PREFIX = "autoeq:"
     private const val NAME_MARK = " · Wakan"
     private const val SAMPLE_RATE = 48_000
 
@@ -41,7 +42,34 @@ object WakanSound {
 
     /** An AutoEQ correction: put on by Wakan for headphones, or picked in the AutoEQ wizard (named after its source). */
     fun isAutoEq(profile: EqualizerProfile?): Boolean =
-        profile != null && (profile.id.startsWith("autoeq:") || profile.source !in setOf("unknown", "preset", "custom"))
+        profile != null && (profile.id.startsWith(AUTOEQ_PREFIX) || profile.source !in setOf("unknown", "preset", "custom"))
+
+    /**
+     * Whether a headphones' remembered choice may be the plain AutoEQ correction Wakan put on by
+     * itself before the Wakan sound existed: on, an "autoeq:" profile (a correction picked in the
+     * AutoEQ wizard gets a "custom_" one), not already tuned, with the Wakan sound wanted.
+     */
+    fun mayUpgrade(
+        profileId: String,
+        enabled: Boolean,
+        wakanSoundOn: Boolean,
+    ): Boolean = wakanSoundOn && enabled && profileId.startsWith(AUTOEQ_PREFIX) && !isTuned(profileId)
+
+    /**
+     * Whether that choice is moved, once, to its "· Wakan" version: it is exactly the correction Wakan
+     * puts on for these headphones ([plainId]), and [stored] still has the bands and preamp AutoEQ
+     * serves ([fresh]): a correction the user edited and saved keeps his changes.
+     */
+    fun upgradesToWakanSound(
+        profileId: String,
+        enabled: Boolean,
+        wakanSoundOn: Boolean,
+        plainId: String,
+        stored: EqualizerProfile?,
+        fresh: EqualizerProfile,
+    ): Boolean =
+        mayUpgrade(profileId, enabled, wakanSoundOn) && profileId == plainId && stored != null &&
+            stored.bands == fresh.bands && stored.preamp == fresh.preamp
 
     /** The correction with the Wakan sound on top, e.g. "SoundPeats Air5 · Wakan". */
     fun tune(profile: EqualizerProfile): EqualizerProfile {

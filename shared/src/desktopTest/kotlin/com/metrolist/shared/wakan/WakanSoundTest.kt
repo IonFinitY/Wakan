@@ -5,6 +5,7 @@ import com.metrolist.shared.equalizer.parseParametricEq
 import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class WakanSoundTest {
@@ -95,5 +96,29 @@ class WakanSoundTest {
         val back = WakanSound.untune(tuned)
         assertEquals(air5.id, back.id)
         assertEquals(air5.bands, back.bands)
+    }
+
+    @Test
+    fun upgradesOnlyTheUntouchedCorrectionWakanPutOn() {
+        val stored = air5.copy(outputGainDb = 0.0, addedTimestamp = 1L)
+        fun upgrades(
+            profileId: String = air5.id,
+            enabled: Boolean = true,
+            wakanSoundOn: Boolean = true,
+            plainId: String = air5.id,
+            saved: EqualizerProfile? = stored,
+        ) = WakanSound.upgradesToWakanSound(profileId, enabled, wakanSoundOn, plainId, saved, air5)
+
+        assertTrue(upgrades())
+        // Picked in the AutoEQ wizard, edited and saved, turned off, or the Wakan sound refused: kept.
+        assertFalse(upgrades(profileId = "custom_1", plainId = "custom_1"))
+        assertFalse(upgrades(saved = stored.copy(bands = stored.bands.dropLast(1))))
+        assertFalse(upgrades(saved = stored.copy(preamp = -3.0)))
+        assertFalse(upgrades(enabled = false))
+        assertFalse(upgrades(wakanSoundOn = false))
+        // Another model's correction, a profile gone, or already the Wakan version: left alone.
+        assertFalse(upgrades(plainId = air3.id))
+        assertFalse(upgrades(saved = null))
+        assertFalse(upgrades(profileId = WakanSound.tunedId(air5.id), plainId = WakanSound.tunedId(air5.id)))
     }
 }
