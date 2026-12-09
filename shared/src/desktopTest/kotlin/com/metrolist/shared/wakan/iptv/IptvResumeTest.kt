@@ -45,4 +45,21 @@ class IptvResumeTest {
         assertTrue(IptvResume.updated(entries, 1, false, 30_000, 6_000_000, null, 2).isEmpty())
         assertTrue(IptvResume.updated(entries, 1, false, 5_900_000, 6_000_000, null, 2).isEmpty())
     }
+
+    @Test
+    fun anOldPlaceIsDatedAndDescribedWithoutLosingIt() {
+        val old = IptvResume.parse("m12=600000\ne34=1200000")
+        val dated = IptvResume.dated(old, 5000)
+        // Without details, the date is kept all the same.
+        val read = IptvResume.parse(IptvResume.format(dated))
+        assertEquals(listOf(5000L, 5000L), read.map { it.updatedAt })
+        assertNull(read[1].info)
+
+        val info = IptvResume.Info("Lost · Pilot", "mkv", "s:55:1:1:2004")
+        val described = IptvResume.parse(IptvResume.format(IptvResume.described(read, 34, true, info, 9000)))
+        assertEquals(1_200_000L, described[1].positionMs)
+        assertEquals(9000L, described[1].updatedAt)
+        assertEquals(55L, described[1].seriesId)
+        assertNull(described[0].info)
+    }
 }

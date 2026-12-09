@@ -158,6 +158,7 @@ object WakanResumeSource {
     /** IPTV films and episodes, their posters from the lists already on the device (never downloaded for this). */
     private suspend fun tvItems(): List<WakanResumeItem> {
         val account = IptvAccounts.current() ?: return emptyList()
+        IptvResume.dateUndated()
         val entries = IptvResume.entries()
         if (entries.isEmpty()) return emptyList()
 
@@ -177,7 +178,7 @@ object WakanResumeSource {
         val series = posters(IptvSection.SERIES)
         return entries.mapNotNull { entry ->
             if (entry.episode) {
-                // An episode saved by an older version kept nothing to show it by.
+                // An episode saved by an older version kept nothing to show it by, until its series' sheet opens.
                 val info = entry.info ?: return@mapNotNull null
                 val show = entry.seriesId?.let { series[it] }
                 WakanResumeItem(

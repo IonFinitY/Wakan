@@ -69,4 +69,14 @@ class WakanResumeTest {
             )
         assertEquals(2, merged.size)
     }
+
+    @Test
+    fun seenMeansTheEndCreditsWhateverTheLength() {
+        // A two-hour film: its last 3 minutes; a short video: its last 30 seconds.
+        assertEquals(false, WakanResume.isFinished(7_200_000 - 200_000, 7_200_000))
+        assertEquals(true, WakanResume.isFinished(7_200_000 - 170_000, 7_200_000))
+        assertEquals(false, WakanResume.isFinished(240_000 - 40_000, 240_000))
+        assertEquals(true, WakanResume.isFinished(240_000 - 20_000, 240_000))
+        assertEquals(false, WakanResume.isFinished(1_800_000, 0))
+    }
 }
