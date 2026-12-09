@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,6 +60,7 @@ import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.ui.LocalImmersiveContent
 import com.metrolist.android.ui.player.MusicVideoSurface
 import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.share
 import com.metrolist.shared.generated.resources.wakan_action_failed
 import com.metrolist.shared.generated.resources.wakan_channel_hidden
@@ -222,6 +224,9 @@ fun VideoWatchScreen(
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
             surface(Modifier.fillMaxSize())
+            IconButton(onClick = onNavigateBack, modifier = Modifier.align(Alignment.TopStart)) {
+                Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.back), tint = Color.White)
+            }
         }
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -338,8 +343,9 @@ private fun VideoInfo(
             }
         }
 
-        if (details.likeStatus != null) {
-            Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState())) {
+        Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState())) {
+            // Like and dislike need a signed-in account; sharing and hiding a channel do not.
+            if (details.likeStatus != null) {
                 val liked = details.likeStatus == WakanLikeStatus.LIKE
                 val disliked = details.likeStatus == WakanLikeStatus.DISLIKE
                 FilterChip(
@@ -367,28 +373,28 @@ private fun VideoInfo(
                         )
                     },
                 )
-                val context = LocalContext.current
+                Spacer(Modifier.width(8.dp))
+            }
+            val context = LocalContext.current
+            FilterChip(
+                selected = false,
+                onClick = { shareWakanVideo(context, details.videoId) },
+                label = { Text(stringResource(Res.string.share)) },
+                leadingIcon = { Icon(MetrolistIcons.Outlined.Share, contentDescription = null) },
+            )
+            val channelId = details.channelId
+            if (channelId != null) {
+                val hiddenMessage = stringResource(Res.string.wakan_channel_hidden)
                 Spacer(Modifier.width(8.dp))
                 FilterChip(
                     selected = false,
-                    onClick = { shareWakanVideo(context, details.videoId) },
-                    label = { Text(stringResource(Res.string.share)) },
-                    leadingIcon = { Icon(MetrolistIcons.Outlined.Share, contentDescription = null) },
+                    onClick = {
+                        WakanVideoHistory.hideChannel(channelId, details.channelName)
+                        Toast.makeText(context, hiddenMessage, Toast.LENGTH_SHORT).show()
+                    },
+                    label = { Text(stringResource(Res.string.wakan_hide_channel)) },
+                    leadingIcon = { Icon(MetrolistIcons.Outlined.Block, contentDescription = null) },
                 )
-                val channelId = details.channelId
-                if (channelId != null) {
-                    val hiddenMessage = stringResource(Res.string.wakan_channel_hidden)
-                    Spacer(Modifier.width(8.dp))
-                    FilterChip(
-                        selected = false,
-                        onClick = {
-                            WakanVideoHistory.hideChannel(channelId, details.channelName)
-                            Toast.makeText(context, hiddenMessage, Toast.LENGTH_SHORT).show()
-                        },
-                        label = { Text(stringResource(Res.string.wakan_hide_channel)) },
-                        leadingIcon = { Icon(MetrolistIcons.Outlined.Block, contentDescription = null) },
-                    )
-                }
             }
         }
 

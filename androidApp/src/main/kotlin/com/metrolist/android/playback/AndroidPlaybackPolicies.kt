@@ -86,8 +86,6 @@ import com.metrolist.shared.playback.PlaybackRecoveryPolicy
 import com.metrolist.shared.playback.QueuePlaybackRequest
 import com.metrolist.shared.playback.SleepTimerController
 import com.metrolist.shared.playback.findPlaybackHttpStatusCode
-import com.metrolist.shared.playback.isAutoMixQueueSource
-import com.metrolist.shared.playback.isRecommendationGeneratedQueueSource
 import com.metrolist.shared.playback.isRecommendedQueueSource
 import com.metrolist.shared.scrobble.ScrobbleManager
 import com.metrolist.shared.scrobble.ScrobbleSessions
@@ -790,16 +788,6 @@ internal fun automotivePlayerCommands(): Player.Commands =
         .buildUpon()
         .apply { automotiveExtraPlayerCommands.forEach(::add) }
         .build()
-
-internal fun generatedQueueIndicesToRemoveForRepeat(
-    queue: List<SongItem>,
-    currentIndex: Int,
-    preserveAutoMix: Boolean = false,
-): List<Int> =
-    queue.indices.filter {
-        it != currentIndex && queue[it].queueSourceTitle.isRecommendationGeneratedQueueSource() &&
-            !(preserveAutoMix && queue[it].queueSourceTitle.isAutoMixQueueSource())
-    }
 
 internal fun downloadedAlbumQueueSongs(
     songs: List<SongItem>,

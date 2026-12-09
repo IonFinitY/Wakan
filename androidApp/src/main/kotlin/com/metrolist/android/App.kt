@@ -54,6 +54,8 @@ import com.metrolist.android.utils.IconUtils
 import com.metrolist.android.utils.SentryManager
 import com.metrolist.android.utils.createAppImageLoader
 import com.metrolist.android.utils.isAndroidTv
+import com.metrolist.android.wakan.WakanDefaults
+import com.metrolist.android.wakan.WakanHeadphoneEq
 import com.metrolist.android.wakan.WakanVideoHistory
 import com.metrolist.android.widget.ExpressiveWidgetReceiver
 import com.metrolist.android.widget.MetrolistWidgetManager
@@ -184,7 +186,7 @@ class App :
             // Wakan: the IPTV catalogs are kept in the app's own files.
             IptvCatalogs.storage = IptvFileStorage(filesDir.resolve("wakan-iptv"))
             // Wakan: the equalizer follows the Bluetooth headphones (AutoEQ).
-            com.metrolist.android.wakan.WakanHeadphoneEq.start(this)
+            WakanHeadphoneEq.start(this)
             recovery.run { initializeMainProcess() }
             return
         }
@@ -213,8 +215,7 @@ class App :
                     },
                     start = {
                         initializeApp(appStart)
-                        com.metrolist.android.wakan.WakanDefaults
-                            .applyOnce(this@App)
+                        WakanDefaults.applyOnce(this@App)
                         WakanMusicSeparation.isVideoOnly = WakanVideoHistory::isWakanVideo
                         infrastructureReady = true
                         withContext(Dispatchers.IO) {

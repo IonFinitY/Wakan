@@ -65,6 +65,7 @@ import com.metrolist.shared.generated.resources.wakan_pc_off_desc
 import com.metrolist.shared.generated.resources.wakan_pc_stop
 import com.metrolist.shared.generated.resources.wakan_pc_type_address
 import com.metrolist.shared.generated.resources.wakan_send_failed
+import com.metrolist.shared.generated.resources.wakan_send_google_cast
 import com.metrolist.shared.generated.resources.wakan_send_open_first
 import com.metrolist.shared.generated.resources.wakan_send_playing_on
 import com.metrolist.shared.generated.resources.wakan_send_remote_title
@@ -162,7 +163,6 @@ fun WakanSendSheet() {
     val target by WakanSend.request.collectAsState()
     val shown = target ?: return
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val dismiss = { WakanSend.request.value = null }
     AlertDialog(
         onDismissRequest = dismiss,
@@ -198,7 +198,6 @@ fun WakanSendSheet() {
 
 @Composable
 private fun PcChoice(context: Context) {
-    val scope = rememberCoroutineScope()
     val running by WakanPc.running.collectAsState()
     val address by WakanPc.address.collectAsState()
     val connected by WakanPc.connected.collectAsState()
@@ -213,7 +212,7 @@ private fun PcChoice(context: Context) {
                 else -> ""
             },
         selected = running,
-        onClick = { if (!running) scope.launch { WakanPc.start(context) } },
+        onClick = { if (!running) WakanPc.start(context) },
     )
     if (running) {
         TextButton(onClick = { WakanPc.stop() }, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp))) {
@@ -273,7 +272,7 @@ private fun IptvTvChoices(
             title = device.name,
             subtitle =
                 when (device.protocol) {
-                    CastProtocol.GOOGLE_CAST -> "Chromecast / Android TV"
+                    CastProtocol.GOOGLE_CAST -> stringResource(Res.string.wakan_send_google_cast)
                     CastProtocol.DLNA -> "DLNA"
                     CastProtocol.SONOS -> "Sonos"
                     CastProtocol.FCAST -> "FCast"

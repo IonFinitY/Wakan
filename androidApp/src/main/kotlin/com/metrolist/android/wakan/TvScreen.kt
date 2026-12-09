@@ -379,7 +379,8 @@ private fun TvLiveContent(onOpenChannel: (IptvChannel) -> Unit) {
                             if (favorites.isNotEmpty()) add(Res.string.wakan_iptv_favorites to favorites)
                             val recents = IptvLive.recents().mapNotNull { byKey[it] }.take(8)
                             if (recents.isNotEmpty()) add(Res.string.wakan_iptv_recents to recents)
-                            add(Res.string.wakan_iptv_tnt to channels.filter { it.number != null })
+                            val tnt = channels.filter { it.number != null }
+                            if (tnt.isNotEmpty()) add(Res.string.wakan_iptv_tnt to tnt)
                             themes.forEach { theme ->
                                 val inTheme = channels.filter { it.number == null && it.theme == theme }
                                 if (inTheme.isNotEmpty()) add(theme.label to inTheme)

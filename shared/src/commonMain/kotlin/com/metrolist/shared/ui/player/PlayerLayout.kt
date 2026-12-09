@@ -187,6 +187,7 @@ import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.ui.utils.verticalScrollWithDrag
 import com.metrolist.shared.utils.Logger
 import com.metrolist.shared.viewmodels.PlayerViewModel
+import com.metrolist.shared.wakan.WakanSmartShuffle
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.max
 
@@ -1080,7 +1081,8 @@ internal fun LandscapePlayerContent(
                             onShuffleClick =
                                 if (!isListenTogetherGuest) {
                                     {
-                                        hapticManager.toggle(!isShuffleOn)
+                                        // Wakan: shuffle → smart shuffle is still a step on; only smart → off is off.
+                                        hapticManager.toggle(!isShuffleOn || !WakanSmartShuffle.enabled.value)
                                         viewModel.toggleShuffle()
                                     }
                                 } else {

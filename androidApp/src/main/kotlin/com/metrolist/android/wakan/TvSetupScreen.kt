@@ -13,6 +13,7 @@ import android.os.Looper
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -115,7 +116,9 @@ import com.metrolist.shared.wakan.iptv.IptvAuthException
 import com.metrolist.shared.wakan.iptv.IptvSubscription
 import com.metrolist.shared.wakan.iptv.IptvUpdater
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import java.text.DateFormat
@@ -164,6 +167,13 @@ fun TvSetupScreen(
     var error by remember { mutableStateOf<StringResource?>(null) }
     var account by remember { mutableStateOf(IptvAccounts.current()) }
     var subscription by remember { mutableStateOf<IptvSubscription?>(null) }
+    // Reopened later, the screen asks the provider again for the end date; without an answer it says connected.
+    LaunchedEffect(account) {
+        val current = account ?: return@LaunchedEffect
+        if (subscription == null) {
+            subscription = runCatching { withContext(Dispatchers.IO) { IptvApi(current).subscription() } }.getOrNull()
+        }
+    }
 
     var choices by remember { mutableStateOf<List<IptvAccount>>(emptyList()) }
 
@@ -369,8 +379,11 @@ private fun PairingQrCode(onReceived: (String) -> Unit) {
                 address = runCatching { server.start(page) { received -> main.post { latest(received) } } }.getOrNull()
             }.apply { start() }
         onDispose {
-            thread.join(2_000)
-            Thread { server.stop() }.start()
+            // Stopped once start() is over, however long it takes: never on the main thread, never left running.
+            Thread {
+                thread.join()
+                server.stop()
+            }.start()
         }
     }
     val url = address ?: return
@@ -403,19 +416,31 @@ private fun SendToTvButton(account: IptvAccount) {
     FilledTonalButton(onClick = {
         message = null
         GmsBarcodeScanning.getClient(context).startScan().addOnSuccessListener { barcode ->
-            val url = barcode.rawValue.orEmpty()
-            val token = url.substringAfter("?t=", "")
-            if (!url.startsWith("http://") || token.isBlank()) {
+            val code = Uri.parse(barcode.rawValue.orEmpty())
+            val token = code.getQueryParameter("t").orEmpty()
+            val host = code.host
+            // The codes go only to a TV of the home network, as its own code gives it.
+            if (code.scheme != "http" || host == null || !isHomeNetworkAddress(host) || code.port <= 0 || token.isBlank()) {
                 message = Res.string.wakan_iptv_not_a_tv_code
                 return@addOnSuccessListener
             }
             scope.launch {
                 message =
-                    if (sendAccount(url.substringBefore("/?t="), token, account)) Res.string.wakan_iptv_sent_to_tv else Res.string.wakan_iptv_send_failed
+                    if (sendAccount("http://$host:${code.port}", token, account)) Res.string.wakan_iptv_sent_to_tv else Res.string.wakan_iptv_send_failed
             }
         }
     }) { Text(stringResource(Res.string.wakan_iptv_send_to_tv)) }
     message?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) }
+}
+
+/** A private IPv4 address (10.x, 172.16-31.x, 192.168.x), the kind the TV's pairing code carries. */
+private fun isHomeNetworkAddress(host: String): Boolean {
+    val parts = host.split('.')
+    if (parts.size != 4 || parts.any { part -> part.isEmpty() || part.length > 3 || !part.all(Char::isDigit) }) return false
+    val bytes = parts.map { it.toInt() }
+    if (bytes.any { it > 255 }) return false
+    val (a, b) = bytes
+    return a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168)
 }
 
 private suspend fun sendAccount(

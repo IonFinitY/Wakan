@@ -7,8 +7,10 @@
 package com.metrolist.shared.wakan.iptv
 
 import com.metrolist.shared.settings.Settings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** A film or a series, with its name cleaned of the provider's tags. */
 data class IptvShow(
@@ -128,16 +130,21 @@ object IptvVod {
         series = null
     }
 
+    // Read and parsed off the main thread: a catalog runs to tens of thousands of films.
     suspend fun movies(account: IptvAccount): IptvVodCatalog =
-        mutex.withLock {
-            movies?.takeIf { it.first == account }?.second
-                ?: build(account, IptvSection.MOVIES) { IptvParse.movies(it) }.also { movies = account to it }
+        withContext(Dispatchers.Default) {
+            mutex.withLock {
+                movies?.takeIf { it.first == account }?.second
+                    ?: build(account, IptvSection.MOVIES) { IptvParse.movies(it) }.also { movies = account to it }
+            }
         }
 
     suspend fun series(account: IptvAccount): IptvVodCatalog =
-        mutex.withLock {
-            series?.takeIf { it.first == account }?.second
-                ?: build(account, IptvSection.SERIES) { IptvParse.series(it) }.also { series = account to it }
+        withContext(Dispatchers.Default) {
+            mutex.withLock {
+                series?.takeIf { it.first == account }?.second
+                    ?: build(account, IptvSection.SERIES) { IptvParse.series(it) }.also { series = account to it }
+            }
         }
 
     private suspend fun build(

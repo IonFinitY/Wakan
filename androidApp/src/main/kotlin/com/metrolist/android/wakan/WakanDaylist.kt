@@ -58,6 +58,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
 import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import org.koin.core.context.GlobalContext
 import java.time.DayOfWeek
@@ -112,7 +113,11 @@ object WakanDaylist {
                         val at = Instant.ofEpochMilli(entry.event.timestamp.toInstant(TimeZone.UTC).toEpochMilliseconds())
                         if (at.isBefore(since)) return@mapNotNull null
                         val played = at.atZone(zone)
-                        Triple(entry, part.contains(played.hour), played.dayOfWeek.isWeekend() == weekend)
+                        // Plays synced from the YouTube account only carry the day they were made on
+                        // (its start, at midnight): their hour says nothing, so only local plays count for
+                        // the time of day; all of them still count for the overall fallback below.
+                        val hourKnown = entry.event.source == "LOCAL"
+                        Triple(entry, hourKnown && part.contains(played.hour), played.dayOfWeek.isWeekend() == weekend)
                     }
             // Plays at this time of day, those on the same kind of day weighing more.
             val scores = mutableMapOf<String, Double>()
@@ -178,7 +183,8 @@ private fun WakanDaylistCard() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(false) }
-    val part = remember { WakanDayPart.of(LocalTime.now().hour) }
+    // The card can stay on screen across hours: the part of the day is read again at each tap.
+    var part by remember { mutableStateOf(WakanDayPart.of(LocalTime.now().hour)) }
     val title = stringResource(part.label)
     val empty = stringResource(Res.string.wakan_daylist_empty)
     Row(
@@ -188,13 +194,23 @@ private fun WakanDaylistCard() {
             .background(DaylistGradient, RoundedCornerShape(24.dp))
             .clickable(enabled = !loading && playerConnection != null) {
                 loading = true
+                val now = Instant.now()
+                val partNow = WakanDayPart.of(now.atZone(ZoneId.systemDefault()).hour)
+                part = partNow
                 scope.launch {
-                    val songs = runCatching { WakanDaylist.build() }.getOrDefault(emptyList())
+                    val songs =
+                        try {
+                            WakanDaylist.build(now)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
                     loading = false
                     if (songs.isEmpty()) {
                         Toast.makeText(context, empty, Toast.LENGTH_LONG).show()
                     } else {
-                        playerConnection?.playQueue(songs, queueTitle = title)
+                        playerConnection?.playQueue(songs, queueTitle = getString(partNow.label))
                     }
                 }
             }.padding(16.dp),

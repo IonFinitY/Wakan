@@ -73,6 +73,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+import java.text.NumberFormat
 
 private const val SEEK_STEP_MS = 10_000L
 private const val DOUBLE_TAP_MS = 300L
@@ -125,6 +126,7 @@ fun WakanVideoControls(
         val step = SEEK_STEP_MS * (++tap.chainTaps).coerceAtMost(3)
         val max = connection.duration.value.takeIf { it > 0 } ?: Long.MAX_VALUE
         val target = (base + side * step).coerceIn(0L, max)
+        WakanUserSeek.record()
         connection.seekTo(target)
         tap.lastTarget = target
         tap.lastSeekAt = now
@@ -302,6 +304,7 @@ fun WakanVideoControls(
                             showControls(true)
                         },
                         onValueChangeFinished = {
+                            WakanUserSeek.record()
                             connection.seekTo(dragValue.toLong())
                             dragging = false
                         },
@@ -342,6 +345,8 @@ private fun VideoSettingsButton(
 ) {
     var open by remember { mutableStateOf(false) }
     val speed by connection.playbackSpeedFlow.collectAsState()
+    // 0,75× in French, 0.75× in English.
+    val speedFormat = remember { NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 } }
     Box(modifier) {
         IconButton(onClick = {
             open = true
@@ -357,7 +362,7 @@ private fun VideoSettingsButton(
             )
             SPEEDS.forEach { value ->
                 DropdownMenuItem(
-                    text = { Text(if (value == 1f) "1×" else "$value×") },
+                    text = { Text("${speedFormat.format(value)}×") },
                     onClick = {
                         connection.setPlaybackSpeed(value)
                         open = false

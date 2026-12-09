@@ -36,4 +36,5 @@ internal val secureSettingsKeys =
         "listenTogetherPairedRoomCode",
         "spotifySession",
         "wakanIptvAccount",
+        "wakanPcToken",
     )

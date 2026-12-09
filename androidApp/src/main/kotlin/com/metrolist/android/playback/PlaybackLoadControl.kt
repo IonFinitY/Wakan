@@ -11,10 +11,6 @@ import androidx.media3.exoplayer.trackselection.ExoTrackSelection
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import com.metrolist.android.wakan.WakanBuffering
 
-private const val AUDIO_BURST_TARGET_BYTES = 4 * 1024 * 1024
-private const val AUDIO_BURST_MAX_BUFFER_US = 180_000_000L
-private const val AUDIO_BURST_REFILL_DURATION_US = 20_000_000L
-
 internal fun playbackTargetBufferBytes(hasVideo: Boolean): Int =
     if (hasVideo) {
         WakanBuffering.videoBufferBytes

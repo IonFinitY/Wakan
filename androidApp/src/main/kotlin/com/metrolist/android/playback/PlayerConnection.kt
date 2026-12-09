@@ -1443,7 +1443,8 @@ class PlayerConnection(
             listenTogetherPlaybackRequestsState.tryEmit(ListenTogetherPlaybackRequest(song = song))
             return
         }
-        musicService?.playMix(song, startPlaying = localSongChangeStartsPlayback())
+        val service = musicService ?: return
+        service.playMix(song, startPlaying = localSongChangeStartsPlayback())
         // Wakan: the radio of the song already playing changes only what comes next; say it started.
         scope.launch {
             Toast.makeText(context, getString(Res.string.wakan_radio_started, song.title), Toast.LENGTH_SHORT).show()

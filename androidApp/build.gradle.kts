@@ -419,8 +419,22 @@ val generateAndroidStrings =
     }
 
 // Wakan: scripts/wakan_build.sh passes a version code that grows with every commit, so each
-// automatic build installs over the previous one.
-val wakanVersionCode = providers.gradleProperty("wakanVersionCode").orNull?.toInt()
+// automatic build installs over the previous one. Any other build (a plain assemble) counts the
+// commits itself, so it is not refused as a downgrade of the installed app; without git, the
+// default code stays.
+val wakanVersionCode =
+    providers.gradleProperty("wakanVersionCode").orNull?.toInt()
+        ?: runCatching {
+            providers
+                .exec {
+                    commandLine("git", "rev-list", "--count", "HEAD")
+                    workingDir(rootDir)
+                    isIgnoreExitValue = true
+                }.standardOutput.asText
+                .get()
+                .trim()
+                .toIntOrNull()
+        }.getOrNull()
 
 androidComponents {
     onVariants { variant ->

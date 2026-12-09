@@ -314,12 +314,13 @@ fun ShortsScreen(
                         )
                     }
                     val likeStatus = details?.likeStatus
-                    if (likeStatus != null) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.padding(start = 8.dp),
-                        ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(start = 8.dp),
+                    ) {
+                        // Like and dislike need a signed-in account; sharing and hiding a channel do not.
+                        if (likeStatus != null) {
                             val liked = likeStatus == WakanLikeStatus.LIKE
                             val disliked = likeStatus == WakanLikeStatus.DISLIKE
                             ShortAction(
@@ -351,29 +352,30 @@ fun ShortsScreen(
                                 // Not for me: YouTube learns from the dislike, and the next Short comes at once.
                                 if (!disliked) skipToNext()
                             }
+                        }
+                        ShortAction(
+                            selected = false,
+                            label = stringResource(Res.string.share),
+                            description = stringResource(Res.string.share),
+                            icon = MetrolistIcons.Outlined.Share,
+                            selectedIcon = MetrolistIcons.Outlined.Share,
+                            upsideDown = false,
+                        ) { shareWakanVideo(context, short.id, isShort = true) }
+                        val channelId = details?.channelId
+                        val channelName = details?.channelName
+                        if (channelId != null) {
+                            val hiddenMessage = stringResource(Res.string.wakan_channel_hidden)
                             ShortAction(
                                 selected = false,
-                                label = stringResource(Res.string.share),
-                                description = stringResource(Res.string.share),
-                                icon = MetrolistIcons.Outlined.Share,
-                                selectedIcon = MetrolistIcons.Outlined.Share,
+                                label = stringResource(Res.string.wakan_hide_channel),
+                                description = stringResource(Res.string.wakan_hide_channel),
+                                icon = MetrolistIcons.Outlined.Block,
+                                selectedIcon = MetrolistIcons.Outlined.Block,
                                 upsideDown = false,
-                            ) { shareWakanVideo(context, short.id, isShort = true) }
-                            val channelId = details.channelId
-                            if (channelId != null) {
-                                val hiddenMessage = stringResource(Res.string.wakan_channel_hidden)
-                                ShortAction(
-                                    selected = false,
-                                    label = stringResource(Res.string.wakan_hide_channel),
-                                    description = stringResource(Res.string.wakan_hide_channel),
-                                    icon = MetrolistIcons.Outlined.Block,
-                                    selectedIcon = MetrolistIcons.Outlined.Block,
-                                    upsideDown = false,
-                                ) {
-                                    WakanVideoHistory.hideChannel(channelId, details.channelName)
-                                    Toast.makeText(context, hiddenMessage, Toast.LENGTH_SHORT).show()
-                                    skipToNext()
-                                }
+                            ) {
+                                WakanVideoHistory.hideChannel(channelId, channelName)
+                                Toast.makeText(context, hiddenMessage, Toast.LENGTH_SHORT).show()
+                                skipToNext()
                             }
                         }
                     }

@@ -21,7 +21,9 @@ ROOT = Path(__file__).resolve().parent.parent / "shared/src/commonMain/composeRe
 KEEP_KEYS = {"credits_creator", "credits_license_desc"}
 ELEMENT = re.compile(r'(<(string|item)\b([^>]*)>)(.*?)(</\2>)', re.S)
 NAME = re.compile(r'\bname="([^"]+)"')
-WORD = re.compile(r'\bMetrolist\b(?![./@-]\w)')
+# The word may follow an escaped line break in the XML ("…\nMetrolist will restart"):
+# \b sees the "n" of "\n" as a letter, so look behind for letters by hand.
+WORD = re.compile(r'(?:(?<=\\[nt])|(?<![A-Za-z0-9_]))Metrolist\b(?![./@-]\w)')
 # Product names built on the word, shown as the app's name (e.g. the account menu's "Metrolist-KMP (version)").
 PRODUCT = re.compile(r'\bMetrolist-KMP\b')
 

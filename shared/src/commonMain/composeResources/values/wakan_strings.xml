@@ -219,4 +219,6 @@
     <string name="wakan_sub_sync_later">Later</string>
     <string name="wakan_sub_sync_value">Shift: %1$s s</string>
     <string name="wakan_sub_sync_reset">Reset</string>
+    <string name="wakan_pc_pair_address">Its address on the network: %1$s</string>
+    <string name="wakan_send_google_cast">Chromecast / Android TV</string>
 </resources>

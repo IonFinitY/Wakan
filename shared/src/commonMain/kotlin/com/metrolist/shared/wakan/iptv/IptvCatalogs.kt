@@ -8,6 +8,7 @@ package com.metrolist.shared.wakan.iptv
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 
 /** Where the downloaded catalogs are kept between launches; each platform gives its own. */
@@ -64,8 +66,13 @@ object IptvCatalogs {
     /** The oldest of the three, which is what "last updated" means to the user. */
     fun updatedAt(): Long? = IptvSection.entries.map { updatedAt(it) ?: return null }.min()
 
+    // Whether each section's file was found: has() is asked on every recomposition while an update runs.
+    private val stored = MutableStateFlow<Map<IptvSection, Boolean>>(emptyMap())
+
     /** Whether [section] is on the device already (else opening it downloads it). */
-    fun has(section: IptvSection): Boolean = memory.value.containsKey(section) || updatedAt(section) != null
+    fun has(section: IptvSection): Boolean =
+        memory.value.containsKey(section) ||
+            stored.value[section] ?: (updatedAt(section) != null).also { found -> stored.update { it + (section to found) } }
 
     fun isStale(): Boolean = updatedAt()?.let { Clock.System.now().toEpochMilliseconds() - it > MAX_AGE_MS } ?: true
 
@@ -75,8 +82,10 @@ object IptvCatalogs {
         section: IptvSection,
     ): Pair<String, String> {
         memory.value[section]?.let { return it }
-        val categories = storage?.read(file(section) + ".categories")
-        val streams = storage?.read(file(section) + ".streams")
+        val (categories, streams) =
+            withContext(Dispatchers.IO) {
+                storage?.read(file(section) + ".categories") to storage?.read(file(section) + ".streams")
+            }
         if (categories != null && streams != null) return (categories to streams).also { pair -> memory.update { it + (section to pair) } }
         return download(account, section)
     }
@@ -88,16 +97,19 @@ object IptvCatalogs {
         val api = IptvApi(account)
         val categories = api.text(section.categoriesAction)
         val streams = api.text(section.streamsAction)
-        storage?.let { store ->
-            store.write(file(section) + ".categories", categories)
-            store.write(file(section) + ".streams", streams)
-            store.write(file(section) + ".updated", Clock.System.now().toEpochMilliseconds().toString())
+        withContext(Dispatchers.IO) {
+            storage?.let { store ->
+                store.write(file(section) + ".categories", categories)
+                store.write(file(section) + ".streams", streams)
+                store.write(file(section) + ".updated", Clock.System.now().toEpochMilliseconds().toString())
+            }
         }
         return (categories to streams).also { pair -> memory.update { it + (section to pair) } }
     }
 
     fun forget() {
         memory.value = emptyMap()
+        stored.value = emptyMap()
         storage?.clear()
         IptvLive.reset()
         IptvVod.reset()
@@ -120,11 +132,11 @@ object IptvUpdater {
     val failed: StateFlow<Boolean> = _failed.asStateFlow()
 
     fun start(account: IptvAccount) {
-        if (_step.value != null) return
+        // Taken here, before the coroutine starts: two quick taps must not run two updates.
+        if (!_step.compareAndSet(null, IptvUpdateStep.LIVE)) return
         _failed.value = false
         scope.launch {
             try {
-                _step.value = IptvUpdateStep.LIVE
                 IptvCatalogs.download(account, IptvSection.LIVE)
                 IptvLive.reset()
                 _step.value = IptvUpdateStep.MOVIES

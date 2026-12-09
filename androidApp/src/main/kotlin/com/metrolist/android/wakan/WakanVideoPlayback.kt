@@ -19,9 +19,12 @@ internal const val MUSIC_VIDEO_TYPE_UGC = "MUSIC_VIDEO_TYPE_UGC"
 val SongItem.isWakanVideo: Boolean
     get() = musicVideoType == MUSIC_VIDEO_TYPE_UGC || musicVideoType == MUSIC_VIDEO_TYPE_LIVE
 
-/** Builds the player's item for this video and files it as a Wakan video (see [WakanVideoHistory]). */
+/**
+ * Builds the player's item for this video. It is filed as a Wakan video only once it really starts
+ * playing (see [WakanVideoHistory.markPlaying]), not merely queued.
+ */
 fun WakanVideo.toSongItem(): SongItem {
-    WakanVideoHistory.register(this)
+    WakanVideoHistory.prepare(this)
     return SongItem(
         id = id,
         title = title,

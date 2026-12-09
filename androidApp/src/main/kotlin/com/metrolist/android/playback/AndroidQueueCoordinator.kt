@@ -1086,7 +1086,7 @@ internal class AndroidQueueCoordinator(
                 val requestGeneration = ++recommendationRequestGeneration
                 // Wakan: every other refill restarts from one of the user's own favorites (see WakanVariety).
                 val anchorId =
-                    if (continuation != null && !isExplicitRadioQueue && WakanVariety.shouldReanchor(sessionId)) {
+                    if (continuation != null && !isExplicitRadioQueue && !radioQueueExplicitFeed && WakanVariety.shouldReanchor(sessionId)) {
                         WakanVariety.anchorSeed(player.songQueue.value.mapTo(mutableSetOf(), SongItem::id))
                     } else {
                         null

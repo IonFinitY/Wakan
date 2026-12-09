@@ -7,6 +7,7 @@
 package com.metrolist.shared.cast
 
 import com.metrolist.shared.youtube.playback.PlaybackResource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -98,6 +99,12 @@ object WakanIptvCast {
                     )
                 next.load(url, CastMedia(title, null, resource, durationMs), if (live) 0 else positionMs, true, 1f, ++generation)
             }.onFailure {
+                // Given up by the caller (another channel, the screen closed): not a failure to report.
+                if (it is CancellationException) {
+                    closeLocked()
+                    _state.value = null
+                    throw it
+                }
                 WakanCastLog.line("IPTV to ${device.name} (${device.protocol}) failed: ${it::class.simpleName} ${it.message}")
                 closeLocked()
                 _state.value = IptvCastState(device.name, key, title, live, failed = true)
@@ -119,7 +126,7 @@ object WakanIptvCast {
         }
 
     private suspend fun control(block: suspend (CastSession) -> Unit) {
-        mutex.withLock { session }?.let { runCatching { block(it) } }
+        mutex.withLock { session }?.let { current -> runCatching { block(current) }.onFailure { if (it is CancellationException) throw it } }
     }
 
     private fun closeLocked() {

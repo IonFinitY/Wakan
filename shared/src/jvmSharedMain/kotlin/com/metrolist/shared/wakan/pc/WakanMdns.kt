@@ -56,9 +56,13 @@ class WakanMdns(
         }
     }
 
+    /** Says goodbye first, so computers forget the name now rather than in two minutes. */
     fun stop() {
-        socket?.close()
+        val closing = socket ?: return
         socket = null
+        val goodbye = answer(0, null, ttl = 0)
+        runCatching { closing.send(DatagramPacket(goodbye, goodbye.size, group, PORT)) }
+        closing.close()
     }
 
     private fun reply(
@@ -93,6 +97,7 @@ class WakanMdns(
     private fun answer(
         id: Int,
         question: ByteArray?,
+        ttl: Int = 120,
     ): ByteArray {
         val out = ByteArrayOutputStream()
         fun u16(value: Int) {
@@ -115,7 +120,7 @@ class WakanMdns(
         u16(TYPE_A)
         u16(if (question != null) 1 else 0x8001) // IN, and "this is the whole answer" on the multicast one.
         u16(0)
-        u16(120) // Seconds a computer may remember it.
+        u16(ttl) // Seconds a computer may remember it; none on leaving.
         u16(4)
         out.write(address.address)
         return out.toByteArray()

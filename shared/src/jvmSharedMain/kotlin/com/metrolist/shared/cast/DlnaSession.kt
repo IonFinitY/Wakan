@@ -25,8 +25,10 @@ import java.io.ByteArrayOutputStream
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
+import java.net.ConnectException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.net.URI
 import java.util.Locale
 import javax.xml.parsers.DocumentBuilderFactory
@@ -224,11 +226,24 @@ internal class DlnaSession(
             }
             val error = result.exceptionOrNull()!!
             if (error is CancellationException) throw error
-            if (++attempt >= OPENING_ATTEMPTS) {
+            if (++attempt >= openingAttempts(error)) {
                 WakanCastLog.line("  $action: ${error.message}")
                 throw error
             }
             delay(OPENING_RETRY_MS.milliseconds)
+        }
+    }
+
+    // Only a TV still opening the stream is asked again: "transition not available" (UPnP 701), or an
+    // error without its reason. A TV that says no for another reason will not change its mind, and one
+    // that does not answer is tried once more, not for a minute.
+    private fun openingAttempts(error: Throwable): Int {
+        val message = error.message.orEmpty()
+        return when {
+            "(UPnP 701" in message -> OPENING_ATTEMPTS
+            "failed with HTTP 500" in message && "(UPnP " !in message -> OPENING_ATTEMPTS
+            error is SocketTimeoutException || error is ConnectException -> 2
+            else -> 1
         }
     }
 

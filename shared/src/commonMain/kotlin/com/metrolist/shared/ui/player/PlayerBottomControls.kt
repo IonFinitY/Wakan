@@ -72,6 +72,7 @@ import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.navigationPopupSource
 import com.metrolist.shared.utils.Logger
+import com.metrolist.shared.wakan.WakanSmartShuffle
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -213,7 +214,8 @@ internal fun PlayerBottomControls(
                         onToggleShuffle?.takeUnless { isListenTogetherGuest }?.let { toggleShuffle ->
                             {
                                 Logger.d("Haptics", "Trigger PlayerScreen shuffle button click")
-                                hapticManager.toggle(!isShuffleOn)
+                                // Wakan: shuffle → smart shuffle is still a step on; only smart → off is off.
+                                hapticManager.toggle(!isShuffleOn || !WakanSmartShuffle.enabled.value)
                                 toggleShuffle()
                             }
                         },

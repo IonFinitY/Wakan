@@ -94,6 +94,9 @@ class WakanFeedLoader(
     private var continuation: String? = null
     private var job: Job? = null
 
+    // Only the latest fetch may clear the loading state: a cancelled one ends while its successor runs.
+    private var fetchGeneration = 0
+
     val canLoadMore: Boolean get() = continuation != null && !isLoading && !hasError
 
     /** Loads on first display, and again when the last load came back empty (e.g. just before sign-in). */
@@ -126,6 +129,7 @@ class WakanFeedLoader(
 
     private fun fetch(reset: Boolean) {
         val token = if (reset) null else continuation
+        val generation = ++fetchGeneration
         isLoading = true
         hasError = false
         job =
@@ -160,9 +164,9 @@ class WakanFeedLoader(
                     throw e
                 } catch (e: Exception) {
                     Timber.tag("WakanVideos").w(e, "Feed load failed")
-                    hasError = true
+                    if (generation == fetchGeneration) hasError = true
                 } finally {
-                    isLoading = false
+                    if (generation == fetchGeneration) isLoading = false
                 }
             }
     }
