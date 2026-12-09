@@ -335,6 +335,8 @@ fun LocalVideoWatchScreen(onNavigateBack: () -> Unit) {
     }
     val fullscreen = rememberWakanFullscreenState()
     BackHandler(enabled = fullscreen.isFullscreen) { fullscreen.exit() }
+    // Kept across full screen and back: the brightness set by a swipe stays until the page closes.
+    val swipes = rememberWakanSwipes()
 
     // A film or any wide video of the phone opens straight in full screen, once its picture size is known.
     val player = if (isConnected) playerConnection?.videoPlayer else null
@@ -358,11 +360,11 @@ fun LocalVideoWatchScreen(onNavigateBack: () -> Unit) {
             )
             if (playerConnection != null) {
                 WakanVideoControls(
-                    connection = playerConnection,
+                    target = rememberConnectionVideoTarget(playerConnection, hasQualities = false),
+                    swipes = swipes,
                     isFullscreen = fullscreen.isFullscreen,
                     onFullscreenClick = fullscreen::toggle,
                     title = currentSong?.title,
-                    showQuality = false,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
