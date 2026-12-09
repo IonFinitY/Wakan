@@ -73,6 +73,9 @@ fun EntryProviderScope<NavKey>.wakanVideoEntries(
     entry<Screen.WakanPc>(metadata = navTabMetadata + detailViewModelMetadata) {
         WakanPcScreen(onNavigateBack = { navigator.goBack() })
     }
+    entry<Screen.WakanConnections>(metadata = navTabMetadata + detailViewModelMetadata) {
+        WakanConnectionsScreen(onNavigateBack = { navigator.goBack() }, onNavigate = { navigator.navigate(it) })
+    }
     entry<Screen.TvSetup>(metadata = navTabMetadata + detailViewModelMetadata) {
         TvSetupScreen(
             onNavigateBack = { navigator.goBack() },

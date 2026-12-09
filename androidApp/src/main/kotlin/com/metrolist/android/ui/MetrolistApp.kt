@@ -4,9 +4,9 @@ package com.metrolist.android.ui
 
 import com.metrolist.android.wakan.WakanLocalVideos
 import com.metrolist.android.wakan.WakanSmartShuffleEffect
-import com.metrolist.android.wakan.WakanPc
 import com.metrolist.android.wakan.WakanPcEffect
-import com.metrolist.android.wakan.WakanSend
+import com.metrolist.android.wakan.WakanConnections
+import com.metrolist.android.wakan.WakanTopBarActions
 import com.metrolist.android.wakan.WakanTvTogether
 import com.metrolist.android.wakan.WakanTvTogetherRoutes
 import com.metrolist.android.wakan.WakanVideoProgressEffect
@@ -269,7 +269,6 @@ import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.db.entities.KIND_DOWNLOAD
 import com.metrolist.shared.db.isHistoryPlaylistId
 import com.metrolist.shared.deviceconnect.DeviceConnectPairingHost
-import com.metrolist.shared.generated.resources.wakan_send_title
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.action_login
 import com.metrolist.shared.generated.resources.action_not_now
@@ -1061,10 +1060,7 @@ fun MetrolistApp(
                             onNavigateToStatistics = { navigator.navigate(Screen.Statistics) },
                             onNavigateToIntegrations = { navigator.navigate(Screen.Integrations) },
                             onNavigateToSettings = { navigator.navigate(Screen.Settings) },
-                            onNavigateToTv = {
-                                navigator.navigate(if (Settings.shared.wakanIptvAccount.isBlank()) Screen.TvSetup else Screen.Tv)
-                            },
-                            onNavigateToPc = { navigator.navigate(Screen.WakanPc) },
+                            onNavigateToConnections = { navigator.navigate(Screen.WakanConnections) },
                             onLogout = {
                                 coroutineScope.launch {
                                     authManager.clearAllCredentials()
@@ -1409,6 +1405,7 @@ fun MetrolistApp(
                     }
                     // Wakan: a Listen Together guest is shown the video its host started.
                     LaunchedEffect(Unit) { WakanTvTogether.showVideo.collect { pendingOpenPlayer = true } }
+                    WakanConnections.Requests(navigator) { if (playerBottomSheetState.isExpanded) playerBottomSheetState.collapseSoft() }
 
                     LaunchedEffect(miniPlayerCollapsedBound) {
                         if (shouldShowMiniPlayer && !playerBottomSheetState.isExpanded &&
@@ -1633,31 +1630,7 @@ fun MetrolistApp(
                                                         emptyList()
                                                     }
                                                 val topBarActions: @Composable RowScope.() -> Unit = {
-                                                    // Wakan: "send to" the PC screen or a TV, for all of IPTV, before opening anything.
-                                                    if (displayedTopBarRoute == Screen.Tv) {
-                                                        val sendingTv by WakanSend.tv.collectAsState()
-                                                        val sendingPc by WakanPc.connected.collectAsState()
-                                                        TopBarIconButton(
-                                                            floating = useFloatingTopBar,
-                                                            onClick = {
-                                                                WakanSend.open(
-                                                                    WakanSend.Iptv(somethingOpen = false),
-                                                                )
-                                                            },
-                                                            modifier =
-                                                                Modifier.tvFocusHighlight(
-                                                                    CircleShape,
-                                                                    scale = 1.08f,
-                                                                    bringIntoView = false,
-                                                                ),
-                                                        ) {
-                                                            Icon(
-                                                                if (sendingTv != null || sendingPc) MetrolistIcons.Filled.Cast else MetrolistIcons.Outlined.Cast,
-                                                                contentDescription = stringResource(Res.string.wakan_send_title),
-                                                                modifier = Modifier.size(24.dp),
-                                                            )
-                                                        }
-                                                    }
+                                                    WakanTopBarActions(displayedTopBarRoute, useFloatingTopBar) // Wakan
                                                     if (displayedTopBarRoute in setOf(Screen.Home, Screen.Library) &&
                                                         Screen.History !in railScreens
                                                     ) {

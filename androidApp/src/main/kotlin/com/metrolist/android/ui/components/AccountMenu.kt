@@ -1,7 +1,6 @@
 package com.metrolist.android.ui.components
 
-import com.metrolist.android.wakan.WakanPcMenuEntry
-import com.metrolist.android.wakan.WakanTvMenuEntry
+import com.metrolist.android.wakan.WakanConnectionsMenuEntry
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,8 +24,7 @@ fun AccountMenu(
     onNavigateToIntegrations: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onLogout: () -> Unit,
-    onNavigateToTv: () -> Unit = {},
-    onNavigateToPc: () -> Unit = {},
+    onNavigateToConnections: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val authManager = remember(context) { AuthManager() }
@@ -59,8 +57,7 @@ fun AccountMenu(
         initialFocusRequester = initialFocusRequester,
         focusModifier = { shape -> Modifier.tvFocusHighlight(shape) },
         afterMenuContent = { dismiss ->
-            WakanTvMenuEntry(onClick = { dismiss(onNavigateToTv) })
-            WakanPcMenuEntry(onClick = { dismiss(onNavigateToPc) })
+            WakanConnectionsMenuEntry(onClick = { dismiss(onNavigateToConnections) })
         },
     )
 }

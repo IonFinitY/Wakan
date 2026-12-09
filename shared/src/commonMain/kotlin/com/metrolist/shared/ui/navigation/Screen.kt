@@ -80,6 +80,9 @@ sealed class Screen : NavKey {
     data object WakanPc : Screen()
 
     @Serializable
+    data object WakanConnections : Screen()
+
+    @Serializable
     data class TvShow(
         val id: Long,
         val series: Boolean,

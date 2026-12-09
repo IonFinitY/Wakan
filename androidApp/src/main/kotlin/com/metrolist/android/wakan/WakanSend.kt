@@ -64,7 +64,10 @@ import com.metrolist.shared.generated.resources.wakan_pc_entry
 import com.metrolist.shared.generated.resources.wakan_pc_off_desc
 import com.metrolist.shared.generated.resources.wakan_pc_stop
 import com.metrolist.shared.generated.resources.wakan_pc_type_address
+import com.metrolist.shared.generated.resources.wakan_connections_all
 import com.metrolist.shared.generated.resources.wakan_send_failed
+import com.metrolist.shared.generated.resources.wakan_send_for_iptv
+import com.metrolist.shared.generated.resources.wakan_send_for_music
 import com.metrolist.shared.generated.resources.wakan_send_google_cast
 import com.metrolist.shared.generated.resources.wakan_send_open_first
 import com.metrolist.shared.generated.resources.wakan_send_playing_on
@@ -77,8 +80,10 @@ import com.metrolist.shared.generated.resources.wakan_send_tv_music_desc
 import com.metrolist.shared.generated.resources.wakan_send_tvs
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.tv.tvFocusHighlight
+import com.metrolist.shared.wakan.iptv.IptvAccounts
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /** An IPTV channel or film that can be sent to a TV. */
@@ -102,6 +107,8 @@ object WakanSend {
     data class Music(
         /** Wakan's usual device list; null when casting is turned off in the settings. */
         val openDevices: (() -> Unit)?,
+        /** Asked from the connections screen: the TV for IPTV is chosen here too, when there is a subscription. */
+        val fromConnections: Boolean = false,
     ) : Target
 
     data class Iptv(
@@ -171,20 +178,27 @@ fun WakanSendSheet() {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PcChoice(context)
                 when (shown) {
-                    is WakanSend.Music ->
+                    is WakanSend.Music -> {
+                        // From the connections screen, both kinds of sending are offered: each says what it is for.
+                        val withIptv = shown.fromConnections && IptvAccounts.current() != null
                         shown.openDevices?.let { openDevices ->
-                        Choice(
-                            icon = MetrolistIcons.Outlined.Cast,
-                            title = stringResource(Res.string.wakan_send_tv_music),
-                            subtitle = stringResource(Res.string.wakan_send_tv_music_desc),
-                            onClick = {
-                                dismiss()
-                                openDevices()
-                            },
-                        )
+                            if (withIptv) SectionTitle(stringResource(Res.string.wakan_send_for_music))
+                            Choice(
+                                icon = MetrolistIcons.Outlined.Cast,
+                                title = stringResource(Res.string.wakan_send_tv_music),
+                                subtitle = stringResource(Res.string.wakan_send_tv_music_desc),
+                                onClick = {
+                                    dismiss()
+                                    openDevices()
+                                },
+                            )
                         }
+                        if (withIptv) IptvTvChoices(somethingOpen = false, onChosen = dismiss, title = Res.string.wakan_send_for_iptv)
+                    }
 
-                    is WakanSend.Iptv -> IptvTvChoices(shown.somethingOpen, onChosen = dismiss)
+                    is WakanSend.Iptv -> {
+                        IptvTvChoices(shown.somethingOpen, onChosen = dismiss)
+                    }
                 }
             }
         },
@@ -193,7 +207,25 @@ fun WakanSendSheet() {
                 Text(stringResource(Res.string.close))
             }
         },
+        dismissButton = {
+            if ((shown as? WakanSend.Music)?.fromConnections != true) {
+                TextButton(
+                    onClick = {
+                        dismiss()
+                        WakanConnections.open()
+                    },
+                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
+                ) {
+                    Text(stringResource(Res.string.wakan_connections_all))
+                }
+            }
+        },
     )
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
 }
 
 @Composable
@@ -225,6 +257,7 @@ private fun PcChoice(context: Context) {
 private fun IptvTvChoices(
     somethingOpen: Boolean,
     onChosen: () -> Unit,
+    title: StringResource = Res.string.wakan_send_tvs,
 ) {
     val playerConnection = LocalPlayerConnection.current
     val scope = rememberCoroutineScope()
@@ -255,7 +288,7 @@ private fun IptvTvChoices(
     val found by (playerConnection?.castDevices ?: MutableStateFlow(emptyList())).collectAsState()
     // Speakers cannot show a picture; the chosen TV stays listed even before it answers again.
     val devices = (listOfNotNull(chosen) + found.filter { it.protocol != CastProtocol.SONOS }).distinctBy { it.id }
-    Text(stringResource(Res.string.wakan_send_tvs), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+    SectionTitle(stringResource(title))
     casting?.let { now ->
         Text(
             stringResource(if (now.failed) Res.string.wakan_send_failed else Res.string.wakan_send_playing_on, now.deviceName),

@@ -62,6 +62,7 @@ internal val navigationSavedStateConfiguration =
                     subclass(Screen.TvPlayer::class, Screen.TvPlayer.serializer())
                     subclass(Screen.TvSetup::class, Screen.TvSetup.serializer())
                     subclass(Screen.WakanPc::class, Screen.WakanPc.serializer())
+                    subclass(Screen.WakanConnections::class, Screen.WakanConnections.serializer())
                     subclass(Screen.TvShow::class, Screen.TvShow.serializer())
                     subclass(Screen.TvActor::class, Screen.TvActor.serializer())
                     subclass(Screen.TvVodPlayer::class, Screen.TvVodPlayer.serializer())

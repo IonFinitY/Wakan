@@ -101,8 +101,6 @@ import com.metrolist.shared.generated.resources.wakan_iptv_forget
 import com.metrolist.shared.generated.resources.wakan_iptv_link_hint
 import com.metrolist.shared.generated.resources.wakan_iptv_not_found
 import com.metrolist.shared.generated.resources.wakan_iptv_paste
-import com.metrolist.shared.generated.resources.wakan_iptv_settings_entry
-import com.metrolist.shared.generated.resources.wakan_iptv_settings_entry_desc
 import com.metrolist.shared.generated.resources.wakan_iptv_setup_desc
 import com.metrolist.shared.generated.resources.wakan_iptv_setup_title
 import com.metrolist.shared.generated.resources.wakan_iptv_unreachable
@@ -123,33 +121,6 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import java.text.DateFormat
 import java.util.Date
-
-/** The profile menu's way to live TV: the subscription screen first, the TV tab once it is set up. */
-@Composable
-fun WakanTvMenuEntry(onClick: () -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp))
-                .tvFocusHighlight(RoundedCornerShape(20.dp))
-                .clickable(onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-    ) {
-        Icon(MetrolistIcons.Filled.Tv, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(Res.string.wakan_iptv_settings_entry), style = MaterialTheme.typography.titleMedium)
-            Text(
-                stringResource(Res.string.wakan_iptv_settings_entry_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
 
 /**
  * Setting up the IPTV subscription by pasting what the provider sent (a link or a whole message):

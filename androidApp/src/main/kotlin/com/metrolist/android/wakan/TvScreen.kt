@@ -45,6 +45,7 @@ import com.metrolist.shared.wakan.iptv.IptvUpdater
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -75,6 +76,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -178,8 +182,41 @@ internal enum class TvSectionTab(
 fun WakanTvTitle(title: String) {
     // Upright phones lack the room: the other two keep only their icon.
     val narrow = LocalConfiguration.current.screenWidthDp < 600
+    val titleStyle = MaterialTheme.typography.titleLargeEmphasized
+    val labelStyle = MaterialTheme.typography.labelLarge
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val selectedLabel = stringResource(WakanTvSession.tab.label)
+    BoxWithConstraints {
+        // With many buttons beside it on a small phone, "TV" goes first, then the chosen tab's word: the icons all stay.
+        fun width(
+            text: String,
+            style: TextStyle,
+        ) = with(density) {
+            measurer
+                .measure(text, style, maxLines = 1)
+                .size.width
+                .toDp()
+        }
+        val chips = (12.dp * 2 + 18.dp) * TvSectionTab.entries.size + 6.dp * (TvSectionTab.entries.size - 1)
+        val withLabel = chips + 6.dp + width(selectedLabel, labelStyle)
+        val showTitle = !narrow || maxWidth >= withLabel + 16.dp + width(title, titleStyle)
+        val showLabel = !narrow || maxWidth >= withLabel
+        TvTitleRow(title, titleStyle, labelStyle, narrow, showTitle, showLabel)
+    }
+}
+
+@Composable
+private fun TvTitleRow(
+    title: String,
+    titleStyle: TextStyle,
+    labelStyle: TextStyle,
+    narrow: Boolean,
+    showTitle: Boolean,
+    showLabel: Boolean,
+) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1, modifier = Modifier.padding(end = 10.dp))
+        if (showTitle) Text(title, style = titleStyle, maxLines = 1, modifier = Modifier.padding(end = 10.dp))
         TvSectionTab.entries.forEach { tab ->
             val selected = WakanTvSession.tab == tab
             Row(
@@ -196,9 +233,9 @@ fun WakanTvTitle(title: String) {
                 val color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                 val label = stringResource(tab.label)
                 Icon(tab.icon, contentDescription = label, tint = color, modifier = Modifier.size(18.dp))
-                if (selected || !narrow) {
+                if ((selected && showLabel) || !narrow) {
                     Spacer(Modifier.width(6.dp))
-                    Text(label, color = color, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    Text(label, color = color, style = labelStyle, maxLines = 1)
                 }
             }
         }

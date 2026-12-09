@@ -25,6 +25,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -46,6 +48,9 @@ object WakanHeadphoneEq {
 
     // The output seen last: "" is the phone without headphones; null until the first look.
     private val seen = MutableStateFlow<String?>(null)
+
+    /** The Bluetooth headphones' name, "" without any; null until known. */
+    val headphones: StateFlow<String?> = seen.asStateFlow()
 
     // The output whose equalizer is in use, once switched to; null until the first switch.
     private var applied: String? = null

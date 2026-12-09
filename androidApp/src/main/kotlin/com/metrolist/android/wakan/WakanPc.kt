@@ -53,7 +53,6 @@ import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.wakan_pc_connected
 import com.metrolist.shared.generated.resources.wakan_pc_entry
-import com.metrolist.shared.generated.resources.wakan_pc_entry_desc
 import com.metrolist.shared.generated.resources.wakan_pc_hint
 import com.metrolist.shared.generated.resources.wakan_pc_no_network
 import com.metrolist.shared.generated.resources.wakan_pc_on_pc
@@ -379,44 +378,8 @@ private fun WakanPcPairDialog() {
     )
 }
 
-/** The profile menu's way to the computer screen. */
-@Composable
-fun WakanPcMenuEntry(onClick: () -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp))
-                .tvFocusHighlight(RoundedCornerShape(20.dp))
-                .clickable(onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-    ) {
-        Icon(MetrolistIcons.Filled.Devices, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(Res.string.wakan_pc_entry), style = MaterialTheme.typography.titleMedium)
-            Text(
-                stringResource(Res.string.wakan_pc_entry_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
 @Composable
 fun WakanPcScreen(onNavigateBack: () -> Unit) {
-    val running by WakanPc.running.collectAsState()
-    val address by WakanPc.address.collectAsState()
-    val connected by WakanPc.connected.collectAsState()
-    var wanted by remember { mutableStateOf(running) }
-    val direct by WakanPc.directAddress.collectAsState()
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var forgotten by remember { mutableStateOf(false) }
-    LaunchedEffect(wanted) { if (wanted) WakanPc.start(context) else WakanPc.stop() }
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onNavigateBack) {
@@ -425,20 +388,41 @@ fun WakanPcScreen(onNavigateBack: () -> Unit) {
             Text(stringResource(Res.string.wakan_pc_entry), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.size(16.dp))
+        WakanPcPanel()
+    }
+}
+
+/** Sending to the PC on or off, the address to type, and taking back the computers' access. */
+@Composable
+internal fun WakanPcPanel(modifier: Modifier = Modifier) {
+    val running by WakanPc.running.collectAsState()
+    val address by WakanPc.address.collectAsState()
+    val connected by WakanPc.connected.collectAsState()
+    // Follows the server, which may be stopped elsewhere (the "send to" choice), but answers the tap at once.
+    var wanted by remember(running) { mutableStateOf(running) }
+    val direct by WakanPc.directAddress.collectAsState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var forgotten by remember { mutableStateOf(false) }
+    val toggle = { on: Boolean ->
+        wanted = on
+        if (on) WakanPc.start(context) else WakanPc.stop()
+    }
+    Column(modifier) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .tvFocusHighlight(RoundedCornerShape(16.dp))
-                    .clickable { wanted = !wanted }
+                    .clickable { toggle(!wanted) }
                     .padding(8.dp),
         ) {
             Text(stringResource(Res.string.wakan_pc_send), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            Switch(checked = wanted, onCheckedChange = { wanted = it })
+            Switch(checked = wanted, onCheckedChange = null)
         }
         if (running) {
-            Spacer(Modifier.size(24.dp))
+            Spacer(Modifier.size(16.dp))
             val shown = address
             if (shown == null) {
                 Text(stringResource(Res.string.wakan_pc_no_network), style = MaterialTheme.typography.bodyLarge)
@@ -468,7 +452,7 @@ fun WakanPcScreen(onNavigateBack: () -> Unit) {
                     style = MaterialTheme.typography.bodyLarge,
                     color = if (connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.size(24.dp))
+                Spacer(Modifier.size(16.dp))
                 TextButton(
                     onClick = {
                         scope.launch {
