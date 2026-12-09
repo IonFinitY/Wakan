@@ -166,6 +166,19 @@ import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import java.util.Locale
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableLongStateOf
+import java.io.File
+import kotlin.math.abs
+import com.metrolist.shared.generated.resources.close
+import com.metrolist.shared.generated.resources.wakan_sub_sync_title
+import com.metrolist.shared.generated.resources.wakan_sub_sync_desc
+import com.metrolist.shared.generated.resources.wakan_sub_sync_earlier
+import com.metrolist.shared.generated.resources.wakan_sub_sync_later
+import com.metrolist.shared.generated.resources.wakan_sub_sync_value
+import com.metrolist.shared.generated.resources.wakan_sub_sync_reset
+import com.metrolist.shared.wakan.iptv.IptvSubtitleTiming
 
 internal val IptvGenre.label: StringResource
     get() =
@@ -823,6 +836,26 @@ fun TvVodPlayerScreen(
         wakanIptvLog(context, "subtitles ref=$subtitles found=${value.size}")
     }
     val subLabel = stringResource(Res.string.wakan_iptv_subtitle_label)
+    // The internet subtitles are rewritten for the speed the film plays at (a 25-image copy's subtitles
+    // drift 4 % on a cinema-speed film) and moved by the user's shift, then read from files.
+    var palFilm by remember { mutableStateOf(false) }
+    var subShiftMs by remember { mutableLongStateOf(WakanSubtitleShift.of(id, episode)) }
+    var chosenSub by remember { mutableStateOf<String?>(null) }
+    val subFiles by produceState(emptyList<Pair<Uri, Int>>(), internetSubs, palFilm, subShiftMs) {
+        value =
+            withContext(Dispatchers.IO) {
+                val dir = File(context.cacheDir, "wakan-subs").apply { mkdirs() }
+                val target = if (palFilm) IptvSubtitleTiming.PAL_FPS else IptvSubtitleTiming.FILM_FPS
+                internetSubs.map { sub ->
+                    val cues = IptvSubtitleTiming.retime(sub.cues, sub.fps ?: target, target, subShiftMs)
+                    val file = File(dir, "${if (episode) "e" else "m"}$id-${sub.number}-${target.toInt()}-$subShiftMs.srt")
+                    file.writeText(IptvSubtitleTiming.toSrt(cues))
+                    Uri.fromFile(file) to sub.number
+                }
+            }
+        wakanIptvLog(context, "subtitles files=${value.size} pal=$palFilm shift=$subShiftMs")
+    }
+    var syncOpen by remember { mutableStateOf(false) }
     val playerConnection = LocalPlayerConnection.current
     LaunchedEffect(Unit) { if (playerConnection?.isPlaying?.value == true) playerConnection.togglePlayPause() }
 
@@ -846,7 +879,7 @@ fun TvVodPlayerScreen(
     // Sent to a TV: it plays the film itself; the phone is its remote, then goes on where the TV was.
     val onTv by WakanSend.tv.collectAsState()
     val scope = rememberCoroutineScope()
-    LaunchedEffect(onPc, onTv, internetSubs.takeIf { onTv == null }) {
+    LaunchedEffect(onPc, onTv, subFiles.takeIf { onTv == null }) {
         onTv?.let { tv ->
             val start = if (player.playbackState == Player.STATE_IDLE) pcPosition ?: IptvResume.position(id, episode) else player.currentPosition
             val length = player.duration.takeIf { it > 0 } ?: 0
@@ -871,19 +904,13 @@ fun TvVodPlayerScreen(
                     .Builder()
                     .setUri(url)
                     .setSubtitleConfigurations(
-                        internetSubs.map { sub ->
+                        subFiles.map { (uri, number) ->
                             MediaItem.SubtitleConfiguration
-                                .Builder(Uri.parse(sub.url))
-                                .setMimeType(
-                                    when (sub.format) {
-                                        "vtt" -> MimeTypes.TEXT_VTT
-                                        "ass", "ssa" -> MimeTypes.TEXT_SSA
-                                        else -> MimeTypes.APPLICATION_SUBRIP
-                                    },
-                                )
+                                .Builder(uri)
+                                .setMimeType(MimeTypes.APPLICATION_SUBRIP)
                                 // No language: the player never turns them on by itself; see below.
-                                .setLabel(subLabel.replace("%1\$d", sub.number.toString()))
-                                .setId("wakan-sub-${sub.number}")
+                                .setLabel(subLabel.replace("%1\$d", number.toString()))
+                                .setId("wakan-sub-$number")
                                 .build()
                         },
                     ).build()
@@ -926,8 +953,33 @@ fun TvVodPlayerScreen(
                 }
 
                 override fun onTracksChanged(tracks: Tracks) {
-                    if (subsDecided) return
                     val groups = tracks.groups
+                    // A European copy plays at 25 images a second: the subtitles are timed for it then.
+                    groups
+                        .firstOrNull { it.type == C.TRACK_TYPE_VIDEO }
+                        ?.getTrackFormat(0)
+                        ?.frameRate
+                        ?.takeIf { it > 0 }
+                        ?.let { palFilm = abs(it - 25f) < 0.5f }
+                    val selectedSub =
+                        groups.firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.isSelected && it.getTrackFormat(0).id?.contains("wakan-sub-") == true }
+                    if (selectedSub != null) {
+                        chosenSub = selectedSub.getTrackFormat(0).id
+                    } else if (subsDecided && chosenSub != null) {
+                        // The film was reloaded with retimed files: the subtitles chosen stay on.
+                        val again = groups.firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.getTrackFormat(0).id == chosenSub }
+                        if (again != null) {
+                            player.trackSelectionParameters =
+                                player.trackSelectionParameters
+                                    .buildUpon()
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                    .setOverrideForType(TrackSelectionOverride(again.mediaTrackGroup, 0))
+                                    .build()
+                        } else if (groups.any { it.type == C.TRACK_TYPE_TEXT && it.isSelected }) {
+                            chosenSub = null
+                        }
+                    }
+                    if (subsDecided) return
                     val internet = groups.firstOrNull { group -> group.type == C.TRACK_TYPE_TEXT && group.getTrackFormat(0).id?.contains("wakan-sub-") == true }
                     if (internet == null) return
                     subsDecided = true
@@ -1028,6 +1080,27 @@ fun TvVodPlayerScreen(
         IconButton(onClick = onNavigateBack, modifier = Modifier.align(Alignment.TopStart).focusProperties { canFocus = false }) {
             Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.back), tint = Color.White)
         }
+        // Subtitle timing, while internet subtitles are shown.
+        if (chosenSub != null && onTv == null && !onPc) {
+            IconButton(
+                onClick = { syncOpen = true },
+                modifier = Modifier.align(Alignment.TopEnd).padding(end = 48.dp).focusProperties { canFocus = false },
+            ) {
+                Icon(MetrolistIcons.Default.ClosedCaption, contentDescription = stringResource(Res.string.wakan_sub_sync_title), tint = Color.White)
+            }
+        }
+        if (syncOpen) {
+            SubtitleSyncDialog(
+                shiftMs = subShiftMs,
+                onDone = { shift ->
+                    syncOpen = false
+                    if (shift != subShiftMs) {
+                        WakanSubtitleShift.set(id, episode, shift)
+                        subShiftMs = shift
+                    }
+                },
+            )
+        }
         // "Send to": the PC screen or a TV.
         IconButton(
             onClick = { WakanSend.open(WakanSend.Iptv(somethingOpen = true)) },
@@ -1041,6 +1114,60 @@ fun TvVodPlayerScreen(
         }
     }
 }
+
+/** The shift chosen for each film's internet subtitles, kept while the app runs. */
+private object WakanSubtitleShift {
+    private val shifts = HashMap<String, Long>()
+
+    fun of(
+        id: Long,
+        episode: Boolean,
+    ): Long = shifts["$episode:$id"] ?: 0L
+
+    fun set(
+        id: Long,
+        episode: Boolean,
+        shiftMs: Long,
+    ) {
+        shifts["$episode:$id"] = shiftMs
+    }
+}
+
+/** Moves the subtitles earlier or later by half seconds; applied when closed (the film reloads once). */
+@Composable
+private fun SubtitleSyncDialog(
+    shiftMs: Long,
+    onDone: (Long) -> Unit,
+) {
+    var shift by remember { mutableLongStateOf(shiftMs) }
+    AlertDialog(
+        onDismissRequest = { onDone(shift) },
+        title = { Text(stringResource(Res.string.wakan_sub_sync_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(Res.string.wakan_sub_sync_desc), style = MaterialTheme.typography.bodyMedium)
+                val seconds = (if (shift > 0) "+" else "") + String.format(Locale.getDefault(), "%.1f", shift / 1000.0)
+                Text(
+                    stringResource(Res.string.wakan_sub_sync_value, seconds),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    FilledTonalButton(onClick = { shift -= SUB_SHIFT_STEP_MS }) { Text(stringResource(Res.string.wakan_sub_sync_earlier)) }
+                    FilledTonalButton(onClick = { shift += SUB_SHIFT_STEP_MS }) { Text(stringResource(Res.string.wakan_sub_sync_later)) }
+                }
+                if (shift != 0L) {
+                    TextButton(onClick = { shift = 0 }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                        Text(stringResource(Res.string.wakan_sub_sync_reset))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onDone(shift) }) { Text(stringResource(Res.string.close)) } },
+    )
+}
+
+private const val SUB_SHIFT_STEP_MS = 500L
 
 /** An actor: their photo and the films and series of the subscription they play in. */
 @Composable

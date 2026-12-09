@@ -213,4 +213,10 @@
     <string name="wakan_pc_stop">Stop sending to the PC</string>
     <string name="wakan_send_remote_title">On %1$s</string>
     <string name="wakan_send_search_off">Looking for TVs is turned off.</string>
+    <string name="wakan_sub_sync_title">Subtitle timing</string>
+    <string name="wakan_sub_sync_desc">Text shows before the voice: choose Later. Text shows after the voice: choose Earlier.</string>
+    <string name="wakan_sub_sync_earlier">Earlier</string>
+    <string name="wakan_sub_sync_later">Later</string>
+    <string name="wakan_sub_sync_value">Shift: %1$s s</string>
+    <string name="wakan_sub_sync_reset">Reset</string>
 </resources>
