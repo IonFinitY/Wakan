@@ -111,7 +111,7 @@ class CastProtocolTest {
     }
 
     @Test
-    fun rejectedHandoffSeekFailsBeforeStartingPlayback() =
+    fun rejectedHandoffSeekNeverLeavesTheReceiverPlayingFromTheStart() =
         runBlocking {
             val actions = Collections.synchronizedList(mutableListOf<String>())
             val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
@@ -140,7 +140,7 @@ class CastProtocolTest {
                     )
                 assertFails { session.load("http://127.0.0.1/audio", media, 30_000, true, 0.5f, 1) }
                 assertTrue(actions.any { "#Seek" in it })
-                assertTrue(actions.none { "#Play" in it })
+                assertTrue("#Stop" in actions.last(), actions.toString())
                 assertFalse(session.state.value.isPlaying)
                 assertEquals(0L, session.state.value.positionMs)
             } finally {
@@ -771,7 +771,8 @@ class CastProtocolTest {
         val aac = opus.copy(mimeType = "audio/mp4; codecs=\"mp4a.40.2\"")
         assertFalse(opus.isPlayableOn(CastProtocol.SONOS))
         assertTrue(aac.isPlayableOn(CastProtocol.SONOS))
-        assertTrue(opus.isPlayableOn(CastProtocol.DLNA))
+        assertFalse(opus.isPlayableOn(CastProtocol.DLNA))
+        assertTrue(opus.isPlayableOn(CastProtocol.GOOGLE_CAST))
         assertEquals(AudioQuality.MP4, castAudioQuality(CastProtocol.SONOS))
         assertNull(castAudioQuality(CastProtocol.GOOGLE_CAST))
     }

@@ -60,25 +60,26 @@ import com.metrolist.android.ui.player.MusicVideoSurface
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.cancel
-import com.metrolist.shared.generated.resources.wakan_local_videos_add
-import com.metrolist.shared.generated.resources.wakan_local_videos_empty
-import com.metrolist.shared.generated.resources.wakan_local_videos_folder_empty
-import com.metrolist.shared.generated.resources.wakan_local_videos_remove
-import com.metrolist.shared.generated.resources.wakan_local_videos_remove_confirm
-import com.metrolist.shared.generated.resources.wakan_local_videos_title
-import com.metrolist.shared.ui.screens.LibraryAutoPlaylist
 import com.metrolist.shared.generated.resources.wakan_local_music_desc
 import com.metrolist.shared.generated.resources.wakan_local_music_empty
 import com.metrolist.shared.generated.resources.wakan_local_music_folder_empty
 import com.metrolist.shared.generated.resources.wakan_local_music_title
 import com.metrolist.shared.generated.resources.wakan_local_play_all
 import com.metrolist.shared.generated.resources.wakan_local_shuffle
+import com.metrolist.shared.generated.resources.wakan_local_videos_add
 import com.metrolist.shared.generated.resources.wakan_local_videos_desc
-import com.metrolist.shared.ui.components.images.AsyncImage
+import com.metrolist.shared.generated.resources.wakan_local_videos_empty
+import com.metrolist.shared.generated.resources.wakan_local_videos_folder_empty
+import com.metrolist.shared.generated.resources.wakan_local_videos_remove
+import com.metrolist.shared.generated.resources.wakan_local_videos_remove_confirm
+import com.metrolist.shared.generated.resources.wakan_local_videos_title
 import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.screens.LibraryAutoPlaylist
 import com.metrolist.shared.wakan.WakanVideo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
@@ -145,7 +146,8 @@ fun LocalVideosScreen(
                 Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.back))
             }
             Text(
-                text = folder?.name ?: stringResource(if (music) Res.string.wakan_local_music_title else Res.string.wakan_local_videos_title),
+                text =
+                    folder?.name ?: stringResource(if (music) Res.string.wakan_local_music_title else Res.string.wakan_local_videos_title),
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -163,7 +165,11 @@ fun LocalVideosScreen(
         ) {
             if (folder == null) {
                 if (shownFolders.isEmpty()) {
-                    item { WakanMessage(stringResource(if (music) Res.string.wakan_local_music_empty else Res.string.wakan_local_videos_empty)) }
+                    item {
+                        WakanMessage(
+                            stringResource(if (music) Res.string.wakan_local_music_empty else Res.string.wakan_local_videos_empty),
+                        )
+                    }
                 }
                 item {
                     FilledTonalButton(
@@ -178,7 +184,9 @@ fun LocalVideosScreen(
             } else if (shownFolders.isEmpty() && videos.isEmpty()) {
                 item {
                     WakanMessage(
-                        stringResource(if (music) Res.string.wakan_local_music_folder_empty else Res.string.wakan_local_videos_folder_empty),
+                        stringResource(
+                            if (music) Res.string.wakan_local_music_folder_empty else Res.string.wakan_local_videos_folder_empty,
+                        ),
                     )
                 }
             } else if (music && videos.isNotEmpty()) {
@@ -321,17 +329,40 @@ fun LocalVideoWatchScreen(onNavigateBack: () -> Unit) {
     val fullscreen = rememberWakanFullscreenState()
     BackHandler(enabled = fullscreen.isFullscreen) { fullscreen.exit() }
 
+    // A film or any wide video of the phone opens straight in full screen, once its picture size is known.
+    val player = if (isConnected) playerConnection?.videoPlayer else null
+    LaunchedEffect(player, currentSong?.id) {
+        val video = player ?: return@LaunchedEffect
+        var size = video.videoSize
+        while (size.width == 0) {
+            delay(200)
+            size = video.videoSize
+        }
+        if (size.width > size.height && !fullscreen.isFullscreen) fullscreen.enter()
+    }
+
     val surface: @Composable (Modifier) -> Unit = { modifier ->
-        MusicVideoSurface(
-            player = if (isConnected) playerConnection?.videoPlayer else null,
-            artworkUrl = currentSong?.thumbnail,
-            modifier = modifier,
-            cornerRadius = 0.dp,
-            fillContainer = fullscreen.isFullscreen,
-            cropVideoToFill = false,
-            showControls = true,
-            onFullscreenClick = fullscreen::toggle,
-        )
+        Box(modifier, contentAlignment = Alignment.Center) {
+            MusicVideoSurface(
+                player = player,
+                artworkUrl = currentSong?.thumbnail,
+                modifier = Modifier.fillMaxSize(),
+                cornerRadius = 0.dp,
+                fillContainer = fullscreen.isFullscreen,
+                cropVideoToFill = false,
+                showControls = false,
+            )
+            if (playerConnection != null) {
+                WakanVideoControls(
+                    connection = playerConnection,
+                    isFullscreen = fullscreen.isFullscreen,
+                    onFullscreenClick = fullscreen::toggle,
+                    title = currentSong?.title,
+                    showQuality = false,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
     }
     if (fullscreen.isFullscreen) {
         Box(Modifier.fillMaxSize().background(Color.Black)) { surface(Modifier.fillMaxSize()) }
@@ -392,7 +423,12 @@ private fun LocalSongRow(
     song: SongItem,
     onClick: () -> Unit,
 ) {
-    val playing = LocalPlayerConnection.current?.currentSong?.collectAsState()?.value?.id == song.id
+    val playing =
+        LocalPlayerConnection.current
+            ?.currentSong
+            ?.collectAsState()
+            ?.value
+            ?.id == song.id
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier =

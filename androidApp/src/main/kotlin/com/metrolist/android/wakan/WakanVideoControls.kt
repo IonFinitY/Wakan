@@ -92,6 +92,8 @@ fun WakanVideoControls(
     modifier: Modifier = Modifier,
     title: String? = null,
     channelName: String? = null,
+    /** Off for the phone's own files, which come in one picture quality. */
+    showQuality: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
     val isPlaying by connection.isPlaying.collectAsState()
@@ -234,6 +236,7 @@ fun WakanVideoControls(
                 }
                 VideoSettingsButton(
                     connection = connection,
+                    showQuality = showQuality,
                     onUse = { showControls(true) },
                     modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
                 )
@@ -333,6 +336,7 @@ private val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 @Composable
 private fun VideoSettingsButton(
     connection: PlayerConnection,
+    showQuality: Boolean,
     onUse: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -361,6 +365,7 @@ private fun VideoSettingsButton(
                     trailingIcon = { if (speed == value) Icon(MetrolistIcons.Filled.Check, contentDescription = null) },
                 )
             }
+            if (!showQuality) return@DropdownMenu
             HorizontalDivider()
             Text(
                 stringResource(Res.string.music_video_resolution),

@@ -7,6 +7,7 @@
 package com.metrolist.android.wakan
 
 import android.content.Context
+import com.metrolist.shared.cast.WakanCastLog
 import com.metrolist.shared.youtube.playback.PlaybackEventLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,14 @@ fun installWakanPlaybackLogFile(
 ) {
     val dir = context.getExternalFilesDir(null) ?: return
     val file = File(dir, "wakan-playback-log.txt")
+    // What happened each time something was sent to a TV, kept across restarts (the log above is not).
+    val castLog = File(dir, "wakan-cast-log.txt")
+    WakanCastLog.sink = { line ->
+        synchronized(castLog) {
+            if (castLog.length() > 256_000) castLog.writeText(castLog.readText().takeLast(128_000))
+            castLog.appendText(line + "\n")
+        }
+    }
     scope.launch(Dispatchers.IO) {
         PlaybackEventLog.events.updates.debounce(3_000L).collect { events ->
             if (events.isNotEmpty()) runCatching { file.writeText(PlaybackEventLog.exportText()) }

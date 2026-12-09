@@ -238,6 +238,7 @@ class JvmCastManager(
                 disconnectLocked(stopRemote = false)
                 throw e
             } catch (error: Exception) {
+                WakanCastLog.line("Send to ${device.name} (${device.protocol}) failed at $stage: ${error::class.simpleName} ${error.message}")
                 PlaybackEventLog.error(
                     PlaybackEventKind.NETWORK,
                     "Cast",
