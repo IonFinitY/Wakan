@@ -438,7 +438,9 @@ private suspend fun sendAccount(
     account: IptvAccount,
 ): Boolean =
     runCatching {
-        val link = "${account.base}/get.php?username=${account.username.encodeURLParameter()}&password=${account.password.encodeURLParameter()}"
+        // The password is not last: the TV trims a final "." off a link (sentence punctuation), which a password may end with.
+        val link =
+            "${account.base}/get.php?username=${account.username.encodeURLParameter()}&password=${account.password.encodeURLParameter()}&type=m3u_plus"
         val response =
             pairingClient.submitForm(
                 url = "$origin/pair",

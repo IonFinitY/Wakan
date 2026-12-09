@@ -30,11 +30,15 @@ object IptvAccounts {
             ?.let { runCatching { json.decodeFromString(IptvAccount.serializer(), it) }.getOrNull() }
 
     fun save(account: IptvAccount) {
-        if (current() != account) IptvCatalogs.forget()
+        if (current() != account) {
+            IptvUpdater.cancel()
+            IptvCatalogs.forget()
+        }
         Settings.shared.wakanIptvAccount = json.encodeToString(IptvAccount.serializer(), account)
     }
 
     fun forget() {
+        IptvUpdater.cancel()
         IptvCatalogs.forget()
         Settings.shared.wakanIptvAccount = ""
     }
@@ -89,23 +93,25 @@ object IptvAccounts {
             Regex("""(?im)^\s*[^\w\n]*$label\s*[:=]?[ \t]*(?:\n\s*)?([^\s:=]\S*)""").find(text)?.groupValues?.get(1)
         }
 
-    private fun decode(value: String): String =
-        buildString {
-            var i = 0
-            while (i < value.length) {
-                val c = value[i]
-                if (c == '%' && i + 2 < value.length) {
-                    val code = value.substring(i + 1, i + 3).toIntOrNull(16)
-                    if (code != null) {
-                        append(code.toChar())
+    // "%C3%A9" is one "é": the escaped bytes are UTF-8, read together.
+    private fun decode(value: String): String {
+        val bytes =
+            buildList {
+                var i = 0
+                while (i < value.length) {
+                    val hex = if (value[i] == '%' && i + 2 < value.length) value.substring(i + 1, i + 3) else null
+                    if (hex != null && hex.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) {
+                        add(hex.toInt(16).toByte())
                         i += 3
                         continue
                     }
+                    val end = value.indexOf('%', i + 1).takeIf { it >= 0 } ?: value.length
+                    addAll(value.substring(i, end).replace('+', ' ').encodeToByteArray().asList())
+                    i = end
                 }
-                append(if (c == '+') ' ' else c)
-                i++
             }
-        }
+        return bytes.toByteArray().decodeToString()
+    }
 
     private val urlPattern = Regex("""https?://[^\s<>]+""", RegexOption.IGNORE_CASE)
     private val userLabels = listOf("user(?:name)?", "utilisateur", "login", "identifiant", "nom d'utilisateur")

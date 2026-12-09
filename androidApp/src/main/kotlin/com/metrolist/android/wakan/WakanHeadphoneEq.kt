@@ -52,6 +52,11 @@ object WakanHeadphoneEq {
     /** The Bluetooth headphones' name, "" without any; null until known. */
     val headphones: StateFlow<String?> = seen.asStateFlow()
 
+    private val switches = MutableStateFlow(0)
+
+    /** Changes each time the equalizer has followed an output: what the screens show is read again. */
+    val switched: StateFlow<Int> = switches.asStateFlow()
+
     // The output whose equalizer is in use, once switched to; null until the first switch.
     private var applied: String? = null
     private var started = false
@@ -74,6 +79,8 @@ object WakanHeadphoneEq {
                     throw e
                 } catch (e: Exception) {
                     wakanIptvLog(app, "headphones '$name' eq switch failed: ${e::class.simpleName}")
+                } finally {
+                    switches.value++
                 }
             }
         }
@@ -105,13 +112,12 @@ object WakanHeadphoneEq {
     ) {
         val choices = load().toMutableMap()
         val inUse = Choice(EqualizerProfiles.activeProfileId.orEmpty(), Settings.shared.equalizerEnabled)
-        if (previous != null) {
-            // What was in use until now belongs to the headphones (or the phone) that just left.
-            choices[previous] = inUse
-        } else if (lastOutput() == name) {
-            // First look, on the same output as when the app last ran (it may have been closed by the
-            // system): what is in use is the user's latest choice for it, newer than the one on record.
-            choices[name] = inUse
+        // What was in use until now belongs to the headphones (or the phone) that just left; on the first
+        // look, to the output in use when the app last ran (nothing changes the equalizer while it is
+        // closed, even if the headphones went away meanwhile): it is the user's latest choice for it.
+        val owner = previous ?: lastOutput()
+        if (owner != null) {
+            choices[owner] = inUse
         } else if ("" !in choices && (name.isEmpty() || name !in choices)) {
             // First look, on the phone or on headphones never seen: the setting in use is the phone's own.
             choices[""] = inUse

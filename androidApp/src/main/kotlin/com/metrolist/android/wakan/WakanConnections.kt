@@ -442,7 +442,8 @@ private fun HeadphonesCard() {
     val name = headphones?.takeIf { it.isNotEmpty() }
     var showEqualizer by remember { mutableStateOf(false) }
     // Read again when the headphones change, and once the equalizer closes: it follows them.
-    val profile = remember(headphones, showEqualizer) { EqualizerProfiles.activeProfile?.name?.takeIf { Settings.shared.equalizerEnabled } }
+    val switched by WakanHeadphoneEq.switched.collectAsState()
+    val profile = remember(headphones, switched, showEqualizer) { EqualizerProfiles.activeProfile?.name?.takeIf { Settings.shared.equalizerEnabled } }
     if (showEqualizer) {
         MetroEqDialog(
             onDismiss = { showEqualizer = false },
