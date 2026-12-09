@@ -264,4 +264,23 @@
     <string name="wakan_settings_iptv_language">Language of films and series</string>
     <string name="wakan_settings_iptv_update">Update the lists</string>
     <string name="wakan_conn_lt_title">Listen together</string>
+    <string name="wakan_search_hint">Search music, videos, TV</string>
+    <string name="wakan_search_all">All</string>
+    <string name="wakan_search_music">Music</string>
+    <string name="wakan_search_videos">Videos</string>
+    <string name="wakan_search_tv">TV</string>
+    <string name="wakan_search_see_all">See all</string>
+    <string name="wakan_search_nothing">Nothing found</string>
+    <string name="wakan_search_tv_channels">Channels</string>
+    <string name="wakan_type_music">Music</string>
+    <string name="wakan_type_music_song">Music · song</string>
+    <string name="wakan_type_music_album">Music · album</string>
+    <string name="wakan_type_music_artist">Music · artist</string>
+    <string name="wakan_type_music_playlist">Music · playlist</string>
+    <string name="wakan_type_music_podcast">Music · podcast</string>
+    <string name="wakan_type_music_episode">Music · episode</string>
+    <string name="wakan_type_video">Video</string>
+    <string name="wakan_type_tv_channel">TV · channel</string>
+    <string name="wakan_type_tv_film">TV · film</string>
+    <string name="wakan_type_tv_series">TV · series</string>
 </resources>

@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,7 +26,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -80,15 +77,12 @@ import com.metrolist.shared.generated.resources.wakan_iptv_language_channels
 import com.metrolist.shared.generated.resources.wakan_iptv_loading_error
 import com.metrolist.shared.generated.resources.wakan_iptv_no_results
 import com.metrolist.shared.generated.resources.wakan_iptv_recently_added
-import com.metrolist.shared.generated.resources.wakan_iptv_search_actor
-import com.metrolist.shared.generated.resources.wakan_iptv_vod_search_hint
 import com.metrolist.shared.generated.resources.wakan_retry
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.ChipShelf
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.wakan.iptv.IptvAccounts
-import com.metrolist.shared.wakan.iptv.IptvActors
 import com.metrolist.shared.wakan.iptv.IptvCatalogs
 import com.metrolist.shared.wakan.iptv.IptvGenre
 import com.metrolist.shared.wakan.iptv.IptvLive
@@ -98,8 +92,6 @@ import com.metrolist.shared.wakan.iptv.IptvShow
 import com.metrolist.shared.wakan.iptv.IptvUpdater
 import com.metrolist.shared.wakan.iptv.IptvVod
 import com.metrolist.shared.wakan.iptv.IptvVodCatalog
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import java.util.Locale
@@ -124,12 +116,11 @@ internal val IptvGenre.label: StringResource
             IptvGenre.WESTERN -> Res.string.wakan_iptv_genre_western
         }
 
-/** Films or series: posters by shelf, a genre to narrow down, a search by title or actor. */
+/** Films or series: posters by shelf and a genre to narrow down; searching is the app's search. */
 @Composable
 fun TvVodContent(
     series: Boolean,
     onOpenShow: (IptvShow) -> Unit,
-    onOpenActor: (String) -> Unit,
 ) {
     val account = remember { IptvAccounts.current() } ?: return
     val section = if (series) IptvSection.SERIES else IptvSection.MOVIES
@@ -151,7 +142,6 @@ fun TvVodContent(
     }
     val countries = remember(channelCountries, languageVersion) { channelCountries?.let(IptvVod::chosenCountries) }
     var genre by rememberSaveable(series) { mutableStateOf<String?>(null) }
-    var query by rememberSaveable(series) { mutableStateOf("") }
     val bottomInset = LocalMiniPlayerBottomInset.current
 
     val loaded = catalog
@@ -185,7 +175,7 @@ fun TvVodContent(
 
     var favoritesVersion by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { favoritesVersion++ }
-    TvFilterBar(query = query, onQueryChange = { query = it }, hint = stringResource(Res.string.wakan_iptv_vod_search_hint)) { modifier ->
+    TvFilterBar { modifier ->
         ChipShelf(
             options = listOf<String?>(null, FAVORITES) + genres.map { it.name },
             selectedOption = genre?.takeIf { it == FAVORITES || selectedGenre != null },
@@ -212,61 +202,6 @@ fun TvVodContent(
         )
     }
     when {
-        // A name typed in the search can be an actor: their films are one tap away.
-        query.isNotBlank() -> {
-            val titleHits = remember(shows, query) { IptvVod.search(shows, query) }
-            // A name typed in the search brings that actor's films at once, ahead of the title matches.
-            // Wikidata can take ten seconds or more: the actor line spins meanwhile.
-            var actorLoading by remember { mutableStateOf(false) }
-            val actorHits by produceState<List<IptvShow>>(emptyList(), query, shows) {
-                value = emptyList()
-                actorLoading = false
-                val typed = query.trim()
-                if (typed.length < 4 || (' ' !in typed && titleHits.isNotEmpty())) return@produceState
-                delay(ACTOR_SEARCH_DELAY_MS)
-                actorLoading = true
-                try {
-                    val actor =
-                        runCatching { IptvActors.find(typed, Locale.getDefault().language) }
-                            .onFailure {
-                                if (it !is CancellationException) {
-                                    wakanIptvLog(
-                                        context,
-                                        "search actor failed: ${it::class.simpleName}",
-                                    )
-                                }
-                            }.getOrNull() ?: return@produceState
-                    value = IptvActors.matches(actor, shows)
-                    wakanIptvLog(context, "search actor works=${actor.workCount} found=${value.size}")
-                } finally {
-                    actorLoading = false
-                }
-            }
-            val results = remember(titleHits, actorHits) { (actorHits + titleHits).distinctBy { IptvVod.key(it) } }
-            PosterGrid(results, onOpenShow, bottomInset) {
-                if (query.trim().length >= 3) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .tvFocusHighlight(RoundedCornerShape(12.dp))
-                                .clickable { onOpenActor(query.trim()) }
-                                .padding(horizontal = 4.dp, vertical = 12.dp),
-                    ) {
-                        Icon(MetrolistIcons.Filled.Person, contentDescription = null)
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            stringResource(Res.string.wakan_iptv_search_actor, query.trim()),
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (actorLoading) CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-                    }
-                }
-            }
-        }
-
         genre == FAVORITES -> {
             PosterGrid(remember(data, favoritesVersion) { IptvVod.favorites(data.shows) }, onOpenShow, bottomInset, header = header)
         }
@@ -292,7 +227,6 @@ fun TvVodContent(
 }
 
 private const val FAVORITES = "favorites"
-private const val ACTOR_SEARCH_DELAY_MS = 700L
 
 /** Which language the films and series are in: one tap opens the languages the catalog has. */
 @Composable
