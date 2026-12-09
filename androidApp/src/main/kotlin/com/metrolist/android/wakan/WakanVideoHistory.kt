@@ -11,6 +11,9 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import com.metrolist.android.backup.createFrameworkDatabaseSnapshot
 import com.metrolist.shared.wakan.WakanResume
 import com.metrolist.shared.wakan.WakanVideo
@@ -160,11 +163,16 @@ object WakanVideoHistory {
     // background as soon as this history is first used, so a click never waits for the database.
     private val hiddenChannels: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+    /** Changes each time a channel is hidden or shown again: lists already loaded filter again on it. */
+    var hiddenChannelsChanges by mutableIntStateOf(0)
+        private set
+
     init {
         writes.launch {
             runCatching {
                 db.rawQuery("SELECT channel_id FROM hidden_channel", null).use { c -> while (c.moveToNext()) hiddenChannels += c.getString(0) }
             }
+            if (hiddenChannels.isNotEmpty()) hiddenChannelsChanges++
         }
     }
 
@@ -175,6 +183,7 @@ object WakanVideoHistory {
         name: String?,
     ) {
         hiddenChannels += channelId
+        hiddenChannelsChanges++
         val now = System.currentTimeMillis()
         writes.launch {
             runCatching {
@@ -205,6 +214,7 @@ object WakanVideoHistory {
 
     fun unhideChannel(channelId: String) {
         hiddenChannels -= channelId
+        hiddenChannelsChanges++
         writes.launch {
             // Again here: the background read of the hidden channels may have run in between.
             hiddenChannels -= channelId
