@@ -12,6 +12,10 @@ import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.encodeURLParameter
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -36,7 +40,8 @@ data class IptvActor(
 object IptvActors {
     private val json = Json { ignoreUnknownKeys = true }
     private val client by lazy { createHttpClient() }
-    private val cache = HashMap<String, IptvActor?>()
+    // Looked up from screens and coroutines alike.
+    private val cache = MutableStateFlow<Map<String, IptvActor?>>(emptyMap())
 
     /** [language] is the device's, for Wikidata to find the name the way the user writes it. */
     suspend fun find(
@@ -44,7 +49,7 @@ object IptvActors {
         language: String,
     ): IptvActor? {
         val key = IptvNames.fold(name)
-        if (cache.containsKey(key)) return cache[key]
+        cache.value.let { if (it.containsKey(key)) return it[key] }
         val quoted = name.replace("\\", "").replace("\"", "")
         // The person of that name with the most works, as actor or director (Eastwood directs too).
         val actorRows =
@@ -60,7 +65,7 @@ object IptvActors {
                 } GROUP BY ?actor ORDER BY DESC(?n) LIMIT 1
                 """.trimIndent(),
             )
-        val actorUri = actorRows.firstOrNull()?.value("actor") ?: return null.also { cache[key] = null }
+        val actorUri = actorRows.firstOrNull()?.value("actor") ?: return null.also { cache.update { it + (key to null) } }
         val id = actorUri.substringAfterLast('/')
         val workRows =
             query(
@@ -84,7 +89,7 @@ object IptvActors {
                 if (labels.isNullOrEmpty()) null else labels to row.value("year")?.toIntOrNull()
             }
         val photo = workRows.firstNotNullOfOrNull { it.value("photo") }?.let { it.replace("http://", "https://") + "?width=400" }
-        return IptvActor(name, photo, works).also { cache[key] = it }
+        return IptvActor(name, photo, works).also { actor -> cache.update { it + (key to actor) } }
     }
 
     /** The films and series of [shows] the actor played in, found by title (and year when both have one). */
@@ -134,15 +139,12 @@ object IptvActors {
                 header("Accept", "application/sparql-results+json")
             }
         check(response.status.isSuccess()) { "Wikidata: ${response.status}" }
-        val bindings =
-            (
-                (
-                    json.parseToJsonElement(
-                        response.bodyAsText(),
-                    ) as? JsonObject
-                )?.get("results") as? JsonObject
-            )?.get("bindings") as? JsonArray
-        return bindings?.mapNotNull { it as? JsonObject }.orEmpty()
+        val body = response.bodyAsText()
+        // Parsed off the main thread: an actor's works come in one big answer.
+        return withContext(Dispatchers.Default) {
+            val bindings = ((json.parseToJsonElement(body) as? JsonObject)?.get("results") as? JsonObject)?.get("bindings") as? JsonArray
+            bindings?.mapNotNull { it as? JsonObject }.orEmpty()
+        }
     }
 
     internal fun JsonObject.value(name: String): String? = ((this[name] as? JsonObject)?.get("value") as? JsonPrimitive)?.contentOrNull

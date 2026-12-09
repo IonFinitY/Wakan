@@ -43,4 +43,13 @@ class IptvSearchTest {
     fun nothingForBlankWords() {
         assertTrue(IptvSearch.match(channels, films, series, " - ").isEmpty)
     }
+
+    @Test
+    fun ligaturesAreFoundAsTyped() {
+        val shows = listOf(show(5, "Cœur de pirate"), show(6, "Niño"))
+        assertEquals(listOf(5L), IptvSearch.match(emptyList(), shows, emptyList(), "coeur").films.map { it.id })
+        assertEquals(listOf(6L), IptvSearch.match(emptyList(), shows, emptyList(), "nino").films.map { it.id })
+        // Channel keys keep their first folding: favourites stored by them still match.
+        assertEquals("FR|COUR", IptvName("FR", "Cœur", IptvQuality.HD).key)
+    }
 }

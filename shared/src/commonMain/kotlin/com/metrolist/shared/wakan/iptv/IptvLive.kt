@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 
 /** The groups the live channels are shown in, whatever the provider's own categories are. */
@@ -39,7 +40,8 @@ data class IptvLiveCatalog(
 
 object IptvLive {
     private val mutex = Mutex()
-    private var cached: Pair<IptvAccount, IptvLiveCatalog>? = null
+    // Reset by the background update outside the mutex: every reader must see it at once.
+    @Volatile private var cached: Pair<IptvAccount, IptvLiveCatalog>? = null
     private var loadedAtMs = 0L
     private const val MAX_AGE_MS = 6 * 60 * 60 * 1000L
 

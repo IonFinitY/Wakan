@@ -25,7 +25,7 @@ data class IptvName(
     val quality: IptvQuality,
 ) {
     /** Same for every version of one channel: "TF1 HD" and "TF1 FHD" share it. */
-    val key: String get() = (country.orEmpty() + "|" + IptvNames.fold(name)).uppercase()
+    val key: String get() = (country.orEmpty() + "|" + IptvNames.keyFold(name)).uppercase()
 }
 
 object IptvNames {
@@ -75,10 +75,38 @@ object IptvNames {
         return IptvName(country, name, quality)
     }
 
-    /** Lower case, no accents, letters and digits only: what search and grouping compare. */
-    fun fold(text: String): String =
+    /**
+     * Lower case, no accents, letters and digits only: what search and grouping compare. Ligatures are
+     * spelled out as typed on a keyboard: "Cœur" is found by "coeur".
+     */
+    fun fold(text: String): String = fold(text, spellLigatures = true)
+
+    /**
+     * The folding the channel keys were first made with ("œ" read as "o", "ñ" and "ß" kept): the
+     * favourite and recent channels are stored by those keys, so they must not change.
+     */
+    internal fun keyFold(text: String): String = fold(text, spellLigatures = false)
+
+    private fun fold(
+        text: String,
+        spellLigatures: Boolean,
+    ): String =
         buildString {
             plain(text).lowercase().forEach { c ->
+                val spelled =
+                    when {
+                        !spellLigatures -> null
+                        c == 'œ' -> "oe"
+                        c == 'æ' -> "ae"
+                        c == 'ß' -> "ss"
+                        c == 'ñ' -> "n"
+                        c == 'ÿ' -> "y"
+                        else -> null
+                    }
+                if (spelled != null) {
+                    append(spelled)
+                    return@forEach
+                }
                 val base =
                     when (c) {
                         'à', 'â', 'ä', 'á', 'ã' -> 'a'

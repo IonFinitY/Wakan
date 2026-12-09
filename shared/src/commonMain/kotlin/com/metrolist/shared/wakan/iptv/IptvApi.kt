@@ -12,6 +12,8 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.encodeURLParameter
 import io.ktor.http.encodeURLPathPart
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -167,10 +169,14 @@ class IptvApi(
         return response.bodyAsText()
     }
 
+    // Parsed off the main thread: a channel's whole guide runs to tens of kilobytes.
     private suspend fun call(
         action: String? = null,
         extra: String = "",
-    ): JsonElement = json.parseToJsonElement(text(action, extra))
+    ): JsonElement {
+        val body = text(action, extra)
+        return withContext(Dispatchers.Default) { json.parseToJsonElement(body) }
+    }
 
     suspend fun subscription(): IptvSubscription {
         val info = (call() as? JsonObject)?.get("user_info") as? JsonObject ?: throw IptvAuthException()
@@ -182,12 +188,6 @@ class IptvApi(
             activeConnections = info.long("active_cons")?.toInt(),
         )
     }
-
-    suspend fun liveCategories(): List<IptvCategory> = IptvParse.categories(text("get_live_categories"))
-
-    suspend fun liveStreams(): List<IptvStream> = IptvParse.live(text("get_live_streams"))
-
-    suspend fun movies(): List<IptvShow> = IptvParse.movies(text("get_vod_streams"))
 
     /** A film's sheet: story, cast, genre, length. */
     suspend fun movieInfo(id: Long): IptvDetails? {
@@ -256,7 +256,10 @@ class IptvApi(
     ): List<IptvProgram> = listings(call("get_short_epg", "&stream_id=$streamId&limit=$limit"))
 
     /** The channel's whole guide as the provider keeps it (often the day before and after). */
-    suspend fun fullEpg(streamId: Long): List<IptvProgram> = listings(call("get_simple_data_table", "&stream_id=$streamId"))
+    suspend fun fullEpg(streamId: Long): List<IptvProgram> {
+        val answer = call("get_simple_data_table", "&stream_id=$streamId")
+        return withContext(Dispatchers.Default) { listings(answer) }
+    }
 
     @OptIn(ExperimentalEncodingApi::class)
     private fun listings(answer: JsonElement): List<IptvProgram> {
