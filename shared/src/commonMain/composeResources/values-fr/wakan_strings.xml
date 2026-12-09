@@ -220,4 +220,6 @@
     <string name="wakan_sub_sync_reset">Remettre à zéro</string>
     <string name="wakan_pc_pair_address">Son adresse sur le réseau : %1$s</string>
     <string name="wakan_send_google_cast">Chromecast / Android TV</string>
+    <string name="wakan_video_audio">Langue audio</string>
+    <string name="wakan_video_track">Piste %1$d</string>
 </resources>

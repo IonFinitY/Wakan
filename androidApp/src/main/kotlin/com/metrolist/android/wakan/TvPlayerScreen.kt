@@ -20,7 +20,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +38,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,6 +51,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,7 +85,6 @@ import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.utils.isAndroidTv
 import com.metrolist.android.ui.LocalImmersiveContent
 import com.metrolist.shared.generated.resources.Res
-import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.wakan_iptv_add_favorite
 import com.metrolist.shared.generated.resources.wakan_iptv_channels
 import com.metrolist.shared.generated.resources.wakan_iptv_next
@@ -109,12 +107,12 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import java.text.DateFormat
 import java.util.Date
-import kotlin.math.abs
 
 /**
- * Live TV, full screen. Zapping as on a TV box: down (remote) or a swipe down opens the channel list
+ * Live TV, full screen. Zapping as on a TV box: down (remote) or the list button opens the channel list
  * on the left over the picture; choosing a channel shows what it is airing, choosing it again switches.
- * Left/right (or a sideways swipe) go to the previous/next channel straight away.
+ * Left/right (or a sideways swipe) go to the previous/next channel straight away. Up and down swipes
+ * set the sound (right half) and the brightness (left half), as over every Wakan video.
  */
 @Composable
 fun TvPlayerScreen(
@@ -288,6 +286,10 @@ fun TvPlayerScreen(
         switchTo(zapList[((if (at < 0) 0 else at) + delta).mod(zapList.size)])
     }
 
+    val onStep by rememberUpdatedState<(Int) -> Unit> { step(it) }
+    val zapSwipe = remember { WakanSideSwipe.Step { onStep(it) } }
+    val swipes = rememberWakanSwipes()
+
     BackHandler(enabled = listOpen) {
         listOpen = false
         preview = null
@@ -358,27 +360,9 @@ fun TvPlayerScreen(
                         false
                     }
                 }
-            }.pointerInput(Unit) {
+            }.wakanSwipes(swipes, zapSwipe)
+            .pointerInput(Unit) {
                 detectTapGestures { infoVisible++ }
-            }.pointerInput(Unit) {
-                var dx = 0f
-                var dy = 0f
-                detectDragGestures(
-                    onDragStart = {
-                        dx = 0f
-                        dy = 0f
-                    },
-                    onDragEnd = {
-                        when {
-                            dy > 120 && abs(dy) > abs(dx) -> listOpen = true
-                            dx < -120 && abs(dx) > abs(dy) -> step(1)
-                            dx > 120 && abs(dx) > abs(dy) -> step(-1)
-                        }
-                    },
-                ) { _, drag ->
-                    dx += drag.x
-                    dy += drag.y
-                }
             },
     ) {
         if (onTv != null) {
@@ -423,6 +407,7 @@ fun TvPlayerScreen(
                 favoriteVersion++
             },
             onPrevious = previous?.let { { switchTo(it) } },
+            onOpenList = { listOpen = true },
             onSend = { WakanSend.open(WakanSend.Iptv(somethingOpen = true)) },
             sending = onTv != null || onPc,
             onBack = onNavigateBack,
@@ -430,8 +415,9 @@ fun TvPlayerScreen(
             focused = barFocused,
             onFocusedChange = { barFocused = it },
             onShownChange = { barShown = it },
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.fillMaxSize(),
         )
+        WakanSwipeIndicator(swipes, Modifier.align(Alignment.Center))
         AnimatedVisibility(
             visible = listOpen,
             enter = slideInHorizontally { -it } + fadeIn(),
@@ -562,7 +548,10 @@ private fun ProgramLines(
     }
 }
 
-/** Name and programme along the bottom, shown a few seconds after each change or tap. */
+/**
+ * Shown a few seconds after each change or tap: back, the channel and the buttons along the top, as on
+ * every Wakan video, and what is airing along the bottom.
+ */
 @Composable
 private fun InfoBar(
     channel: IptvChannel,
@@ -571,6 +560,7 @@ private fun InfoBar(
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
     onPrevious: (() -> Unit)?,
+    onOpenList: () -> Unit,
     onSend: () -> Unit,
     sending: Boolean,
     onBack: () -> Unit,
@@ -597,53 +587,60 @@ private fun InfoBar(
         if (value == null && account != null) value = IptvEpg.nowAndNext(account, channel)
     }
     AnimatedVisibility(visible = shown, enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { onFocusedChange(it.hasFocus) }
-                    .focusGroup()
-                    .background(Color.Black.copy(alpha = 0.7f))
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.back), tint = Color.White)
-            }
-            channel.number?.let {
-                Text("$it", color = Color.White, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(end = 12.dp))
-            }
-            channel.logo?.let { TvImage(url = it, modifier = Modifier.size(72.dp, 44.dp)) }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(channel.name, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                programs.orEmpty().forEachIndexed { index, program -> ProgramLines(program, isNext = index > 0) }
-            }
-            // The remote lands on the favourite, not on back: OK pressed at once must not leave the channel.
-            IconButton(onClick = onToggleFavorite, modifier = Modifier.focusRequester(focusRequester)) {
-                Icon(
-                    if (isFavorite) MetrolistIcons.Filled.Favorite else MetrolistIcons.Filled.FavoriteBorder,
+        Box(Modifier.fillMaxSize()) {
+            WakanControlsTopBar(
+                title = channel.number?.let { "$it · ${channel.name}" } ?: channel.name,
+                subtitle = null,
+                onBack = onBack,
+                modifier =
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .onFocusChanged { onFocusedChange(it.hasFocus) }
+                        .focusGroup()
+                        .background(Color.Black.copy(alpha = 0.45f)),
+            ) {
+                WakanControlButton(
+                    icon = MetrolistIcons.AutoMirrored.Filled.List,
+                    contentDescription = stringResource(Res.string.wakan_iptv_channels),
+                    onClick = onOpenList,
+                )
+                if (onPrevious != null) {
+                    WakanControlButton(
+                        icon = MetrolistIcons.Outlined.History,
+                        contentDescription = stringResource(Res.string.wakan_iptv_previous_channel),
+                        onClick = onPrevious,
+                    )
+                }
+                // The remote lands on the favourite, not on back: OK pressed at once must not leave the channel.
+                WakanControlButton(
+                    icon = if (isFavorite) MetrolistIcons.Filled.Favorite else MetrolistIcons.Filled.FavoriteBorder,
                     contentDescription =
                         stringResource(
                             if (isFavorite) Res.string.wakan_iptv_remove_favorite else Res.string.wakan_iptv_add_favorite,
                         ),
-                    tint = Color.White,
+                    onClick = onToggleFavorite,
+                    modifier = Modifier.focusRequester(focusRequester),
                 )
-            }
-            IconButton(onClick = onSend) {
-                Icon(
-                    if (sending) MetrolistIcons.Filled.Cast else MetrolistIcons.Outlined.Cast,
+                WakanControlButton(
+                    icon = if (sending) MetrolistIcons.Filled.Cast else MetrolistIcons.Outlined.Cast,
                     contentDescription = stringResource(Res.string.wakan_send_title),
-                    tint = Color.White,
+                    onClick = onSend,
                 )
             }
-            if (onPrevious != null) {
-                IconButton(onClick = onPrevious) {
-                    Icon(
-                        MetrolistIcons.Outlined.History,
-                        contentDescription = stringResource(Res.string.wakan_iptv_previous_channel),
-                        tint = Color.White,
-                    )
+            if (channel.logo == null && programs.isNullOrEmpty()) return@Box
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.7f))
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                channel.logo?.let { TvImage(url = it, modifier = Modifier.size(72.dp, 44.dp)) }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    programs.orEmpty().forEachIndexed { index, program -> ProgramLines(program, isNext = index > 0) }
                 }
             }
         }

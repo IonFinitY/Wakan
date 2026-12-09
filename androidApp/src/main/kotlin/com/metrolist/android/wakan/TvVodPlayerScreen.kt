@@ -7,15 +7,11 @@
 package com.metrolist.android.wakan
 
 import android.net.Uri
-import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -50,20 +46,17 @@ import androidx.media3.ui.PlayerView
 import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.shared.cast.WakanIptvCast
 import com.metrolist.shared.generated.resources.Res
-import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.wakan_iptv_subtitle_label
 import com.metrolist.shared.generated.resources.wakan_send_title
-import com.metrolist.shared.generated.resources.wakan_sub_sync_title
 import com.metrolist.shared.generated.resources.wakan_tv
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.wakan.iptv.IptvAccounts
 import com.metrolist.shared.wakan.iptv.IptvApi
+import com.metrolist.shared.wakan.iptv.IptvEpisode
 import com.metrolist.shared.wakan.iptv.IptvResume
 import com.metrolist.shared.wakan.iptv.IptvSubtitle
 import com.metrolist.shared.wakan.iptv.IptvSubtitleTiming
 import com.metrolist.shared.wakan.iptv.IptvSubtitles
-import java.io.File
-import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -71,8 +64,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.jetbrains.compose.resources.stringResource
+import java.io.File
+import kotlin.math.abs
 
-/** A film or an episode, full screen, with the usual controls; it starts again where it was left. */
+/**
+ * A film or an episode, full screen, with Wakan's video controls; it starts again where it was left, and
+ * an episode offers the next one.
+ */
 @Composable
 fun TvVodPlayerScreen(
     id: Long,
@@ -81,6 +79,7 @@ fun TvVodPlayerScreen(
     title: String,
     subtitles: String?,
     onNavigateBack: () -> Unit,
+    onOpenEpisode: (id: Long, extension: String?, title: String, subtitles: String?) -> Unit,
 ) {
     val context = LocalContext.current
     val account = remember { IptvAccounts.current() } ?: return
@@ -124,6 +123,30 @@ fun TvVodPlayerScreen(
         wakanIptvLog(context, "subtitles files=${value.size} pal=$palFilm shift=$subShiftMs")
     }
     var syncOpen by remember { mutableStateOf(false) }
+    // The episode after this one, found from the series, season and number its subtitle reference carries.
+    val nextEpisode by produceState<Pair<IptvEpisode, () -> Unit>?>(null, subtitles) {
+        val parts = subtitles?.split(':')
+        if (!episode || parts?.firstOrNull() != "s") return@produceState
+        val seriesId = parts.getOrNull(1)?.toLongOrNull() ?: return@produceState
+        val list =
+            runCatching { api.seriesEpisodes(seriesId) }
+                .getOrNull()
+                ?.sortedWith(compareBy(IptvEpisode::season, IptvEpisode::number)) ?: return@produceState
+        val at = list.indexOfFirst { it.id == id }
+        val next = list.getOrNull(at + 1)?.takeIf { at >= 0 } ?: return@produceState
+        val showTitle = title.removeSuffix(" · ${list[at].title}")
+        val year = parts.getOrNull(4)?.toIntOrNull()
+        value = next to {
+            // Back on the series' sheet, the remote lands on the episode that was playing last.
+            WakanTvSession.opening("episode-${next.id}")
+            onOpenEpisode(
+                next.id,
+                next.extension,
+                "$showTitle · ${next.title}",
+                IptvSubtitles.Ref.episode(seriesId, next.season, next.number, year),
+            )
+        }
+    }
     val playerConnection = LocalPlayerConnection.current
     LaunchedEffect(Unit) { if (playerConnection?.isPlaying?.value == true) playerConnection.togglePlayPause() }
 
@@ -319,61 +342,43 @@ fun TvVodPlayerScreen(
             }
         }
     }
+    val timing = { syncOpen = true }.takeIf { chosenSub != null && onTv == null && !onPc }
+    val sendIcon = if (onTv != null || onPc) MetrolistIcons.Filled.Cast else MetrolistIcons.Outlined.Cast
+    val onSend = { WakanSend.open(WakanSend.Iptv(somethingOpen = true)) }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        if (onTv != null) {
-            TvRemoteOverlay(
-                title = title,
-                seekable = true,
-                onBackToPhone = { at ->
-                    if (at > 0) pcPosition = at
-                    scope.launch { WakanSend.backToPhone() }
-                },
-                modifier = Modifier.align(Alignment.Center),
-            )
-        } else if (onPc) {
-            PcRemoteOverlay(title = title, seekable = true, modifier = Modifier.align(Alignment.Center))
+        if (onTv != null || onPc) {
+            if (onTv != null) {
+                TvRemoteOverlay(
+                    title = title,
+                    seekable = true,
+                    onBackToPhone = { at ->
+                        if (at > 0) pcPosition = at
+                        scope.launch { WakanSend.backToPhone() }
+                    },
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            } else {
+                PcRemoteOverlay(title = title, seekable = true, modifier = Modifier.align(Alignment.Center))
+            }
+            // For touch only: the remote has its own back key.
+            WakanControlsTopBar(title = null, subtitle = null, onBack = onNavigateBack, modifier = Modifier.align(Alignment.TopStart)) {
+                WakanControlButton(
+                    icon = sendIcon,
+                    contentDescription = stringResource(Res.string.wakan_send_title),
+                    onClick = onSend,
+                    modifier = Modifier.focusProperties { canFocus = false },
+                )
+            }
         } else {
             AndroidView(
                 factory = {
-                    object : PlayerView(it) {
-                        private var heldOk = false
-
-                        // The timing button on screen is for touch (OK belongs to the controls): from a remote,
-                        // the menu or subtitles key, or OK held down, opens it while internet subtitles show.
-                        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-                            val confirm = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER
-                            // Its release may have gone to the dialog: a new press starts afresh.
-                            if (confirm && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) heldOk = false
-                            if (confirm && heldOk && event.action == KeyEvent.ACTION_UP) {
-                                heldOk = false
-                                // Let go without clicking the control under the focus.
-                                return super.dispatchKeyEvent(KeyEvent.changeFlags(event, event.flags or KeyEvent.FLAG_CANCELED))
-                            }
-                            if (chosenSub == null) return super.dispatchKeyEvent(event)
-                            when {
-                                event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_CAPTIONS -> {
-                                    if (event.action == KeyEvent.ACTION_UP) syncOpen = true
-                                    return true
-                                }
-
-                                confirm && event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0 -> {
-                                    if (!heldOk) syncOpen = true
-                                    heldOk = true
-                                    return true
-                                }
-                            }
-                            return super.dispatchKeyEvent(event)
-                        }
-                    }.apply {
-                        useController = true
-                        // The subtitles button: off, the film's own, or the French ones found on the internet.
-                        setShowSubtitleButton(true)
+                    PlayerView(it).apply {
+                        // Wakan's own controls are drawn over it, the same as over every other video.
+                        useController = false
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                         keepScreenOn = true
+                        isFocusable = false
                         this.player = player
-                        // The remote drives the controls as soon as the film opens.
-                        isFocusable = true
-                        post { requestFocus() }
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
@@ -389,17 +394,20 @@ fun TvVodPlayerScreen(
                         .padding(16.dp),
             )
         }
-        // For touch only: the remote has its own back key, and OK belongs to the player's controls.
-        IconButton(onClick = onNavigateBack, modifier = Modifier.align(Alignment.TopStart).focusProperties { canFocus = false }) {
-            Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.back), tint = Color.White)
-        }
-        // Subtitle timing, while internet subtitles are shown.
-        if (chosenSub != null && onTv == null && !onPc) {
-            IconButton(
-                onClick = { syncOpen = true },
-                modifier = Modifier.align(Alignment.TopEnd).padding(end = 48.dp).focusProperties { canFocus = false },
-            ) {
-                Icon(MetrolistIcons.Default.ClosedCaption, contentDescription = stringResource(Res.string.wakan_sub_sync_title), tint = Color.White)
+        if (onTv == null && !onPc) {
+            WakanVideoControls(
+                target = rememberPlayerVideoTarget(player, onNext = nextEpisode?.second),
+                isFullscreen = true,
+                onFullscreenClick = null,
+                title = title,
+                onBack = onNavigateBack,
+                onTimingShortcut = timing,
+                modifier = Modifier.fillMaxSize(),
+            ) { onUse ->
+                // Voices and subtitles: none, the film's own, or the French ones found on the internet.
+                WakanTracksButton(player = player, onTiming = timing, onUse = onUse)
+                // "Send to": the PC screen or a TV.
+                WakanControlButton(sendIcon, stringResource(Res.string.wakan_send_title), onSend)
             }
         }
         if (syncOpen) {
@@ -412,17 +420,6 @@ fun TvVodPlayerScreen(
                         subShiftMs = shift
                     }
                 },
-            )
-        }
-        // "Send to": the PC screen or a TV.
-        IconButton(
-            onClick = { WakanSend.open(WakanSend.Iptv(somethingOpen = true)) },
-            modifier = Modifier.align(Alignment.TopEnd).focusProperties { canFocus = false },
-        ) {
-            Icon(
-                if (onTv != null || onPc) MetrolistIcons.Filled.Cast else MetrolistIcons.Outlined.Cast,
-                contentDescription = stringResource(Res.string.wakan_send_title),
-                tint = Color.White,
             )
         }
     }

@@ -184,6 +184,8 @@ fun VideoWatchScreen(
 
     val fullscreen = rememberWakanFullscreenState()
     BackHandler(enabled = fullscreen.isFullscreen) { fullscreen.exit() }
+    // Kept across full screen and back: the brightness set by a swipe stays until the page closes.
+    val swipes = rememberWakanSwipes()
 
     val surface: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier, contentAlignment = Alignment.Center) {
@@ -198,7 +200,8 @@ fun VideoWatchScreen(
             )
             if (playerConnection != null) {
                 WakanVideoControls(
-                    connection = playerConnection,
+                    target = rememberConnectionVideoTarget(playerConnection),
+                    swipes = swipes,
                     isFullscreen = fullscreen.isFullscreen,
                     onFullscreenClick = fullscreen::toggle,
                     title = details?.title ?: currentSong?.title,

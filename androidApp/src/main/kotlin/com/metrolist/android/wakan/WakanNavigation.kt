@@ -60,6 +60,11 @@ fun EntryProviderScope<NavKey>.wakanVideoEntries(
             title = route.title,
             subtitles = route.subtitles ?: IptvSubtitles.Ref.movie(route.id, null).takeIf { !route.episode },
             onNavigateBack = { navigator.goBack() },
+            onOpenEpisode = { id, extension, title, subtitles ->
+                // In place of the one ending: back from the next episode is the series' sheet.
+                navigator.goBack()
+                navigator.navigate(Screen.TvVodPlayer(id, true, extension, title, subtitles))
+            },
         )
     }
     entry<Screen.TvPlayer>(metadata = navTabMetadata + detailViewModelMetadata) { route ->
