@@ -221,7 +221,9 @@ internal class YouTubeSearchOperations(
                     when (label) {
                         "Top result", "Top result related" -> topItems.add(item)
                         "Single", "EP" -> categoryItems.getOrPut("Album") { mutableListOf() }.add(item)
-                        null -> unlabeledItems.add(item)
+                        // Wakan: a row typed in another language (or with a type not known here) joins its kind's
+                        // category, so the sections keep the same order in every language.
+                        null -> (categoryOf(item)?.let { categoryItems.getOrPut(it) { mutableListOf() } } ?: unlabeledItems).add(item)
                         else -> categoryItems.getOrPut(label) { mutableListOf() }.add(item)
                     }
                 }
@@ -300,6 +302,18 @@ internal class YouTubeSearchOperations(
             if (seen.add(item.id)) bucket.add(item)
         }
     }
+
+    // Wakan: the English row type of an item, from its kind.
+    private fun categoryOf(item: YTItem): String? =
+        when (item) {
+            is EpisodeItem -> "Episode"
+            is PodcastItem -> "Podcast"
+            is AlbumItem -> "Album"
+            is ArtistItem -> "Artist"
+            is PlaylistItem -> "Playlist"
+            is SongItem -> if (item.isVideoSong) "Video" else "Song"
+            else -> null
+        }
 
     private fun groupItemsByType(items: List<YTItem>): List<SearchSummary> {
         val grouped =

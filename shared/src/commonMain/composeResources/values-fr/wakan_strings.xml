@@ -143,6 +143,7 @@
     <string name="wakan_iptv_genre_western">Western</string>
     <string name="wakan_iptv_actor_none">Aucun de ses films ou séries n’est dans ton abonnement.</string>
     <string name="wakan_iptv_actor_unknown">Ce nom n’a pas été trouvé parmi les acteurs.</string>
+    <string name="wakan_iptv_actor_error">Impossible de chercher cet acteur.</string>
     <string name="wakan_iptv_search_actor">Films et séries avec « %1$s »</string>
     <string name="wakan_iptv_tv_qr">Sur le téléphone, ouvre Wakan › TV › roue dentée › Envoyer vers une TV et scanne ce code. L’appareil photo de n’importe quel téléphone marche aussi.</string>
     <string name="wakan_iptv_send_to_tv">Envoyer vers une TV</string>
@@ -287,6 +288,7 @@
     <string name="wakan_search_music_error">Impossible de chercher la musique.</string>
     <string name="wakan_search_tv_error">Impossible de chercher dans les listes TV.</string>
     <string name="wakan_search_tv_updating">Mise à jour des listes TV : leurs résultats vont suivre.</string>
+    <string name="wakan_search_tv_missing">Les listes TV ne sont pas encore sur l’appareil.</string>
     <string name="wakan_iptv_show_error">Impossible de charger ce titre.</string>
     <string name="wakan_iptv_episodes_error">Impossible de charger les épisodes.</string>
     <string name="wakan_iptv_no_episodes">Pas encore d’épisode dans les listes.</string>

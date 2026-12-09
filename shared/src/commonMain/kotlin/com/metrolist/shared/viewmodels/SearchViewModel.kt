@@ -109,7 +109,8 @@ class SearchViewModel(
         searchJob?.cancel()
         filterJob?.cancel()
         cancelLoadMore()
-        _uiState.update { queryChangeState(it, newQuery) }
+        // Held back (Wakan's TV search), the suggestions of an earlier query would stay frozen.
+        _uiState.update { state -> queryChangeState(state, newQuery).let { if (holdOnlineSearch) it.copy(searchSuggestions = null) else it } }
         if (newQuery.length >= 2 && !holdOnlineSearch) {
             suggestionsJob =
                 scope.launch {
