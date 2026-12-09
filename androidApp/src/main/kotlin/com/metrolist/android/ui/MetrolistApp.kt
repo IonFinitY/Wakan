@@ -1088,6 +1088,8 @@ fun MetrolistApp(
                     .then(if (isAndroidTv) Modifier.onFocusChanged { tvAppHasFocus = it.hasFocus }.focusGroup() else Modifier)
                     .contextMenuAnchor(menuAnchor)
                     .drawBehind {
+                        // Wakan: full-screen videos and films use the notch side too.
+                        if (immersiveContent.value) return@drawBehind
                         val left = horizontalSystemBars.getLeft(this, layoutDirection).toFloat()
                         val right = horizontalSystemBars.getRight(this, layoutDirection).toFloat()
                         if (left > 0f) drawRect(appBackground, size = Size(left, size.height))
@@ -1505,8 +1507,13 @@ fun MetrolistApp(
                                 modifier =
                                     Modifier
                                         .fillMaxSize()
-                                        .windowInsetsPadding(horizontalSystemBars.only(WindowInsetsSides.Horizontal))
-                                        .focusProperties {
+                                        .then(
+                                            if (immersiveContent.value) {
+                                                Modifier
+                                            } else {
+                                                Modifier.windowInsetsPadding(horizontalSystemBars.only(WindowInsetsSides.Horizontal))
+                                            },
+                                        ).focusProperties {
                                             onEnter = { if (isPlayerExpandedOrExpanding) cancelFocusChange() }
                                         }.focusGroup()
                                         .graphicsLayer {
