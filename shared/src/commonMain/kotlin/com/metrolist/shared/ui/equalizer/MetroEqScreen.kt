@@ -174,6 +174,7 @@ import com.metrolist.shared.ui.settings.LocalSettingsPageBottomPadding
 import com.metrolist.shared.ui.utils.DragScrollableColumn
 import com.metrolist.shared.ui.utils.carouselScroll
 import com.metrolist.shared.ui.utils.verticalScrollWithDrag
+import com.metrolist.shared.wakan.WakanEqHeadphonesLine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -215,6 +216,7 @@ fun MetroEqScreen(
                 color = MaterialTheme.colorScheme.error,
             )
         }
+        WakanEqHeadphonesLine()
         AnimatedContent(targetState = searchingAutoEq, modifier = Modifier.weight(1f)) { autoEq ->
             if (autoEq) {
                 AutoEqPage(onBack = { searchingAutoEq = false }, onDismiss = { searchingAutoEq = false })

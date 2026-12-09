@@ -63,6 +63,7 @@ import com.metrolist.shared.ui.player.PlayerPlatform
 import com.metrolist.shared.ui.theme.ComponentShapes
 import com.metrolist.shared.viewmodels.LyricsUiState
 import com.metrolist.shared.viewmodels.PlayerViewModel
+import com.metrolist.shared.wakan.WakanPlayerEq
 import com.metrolist.shared.youtube.playback.PlaybackResource
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -175,7 +176,7 @@ internal class MobilePlayerPlatform(
         val inRoom by listenTogether.isInRoom.collectAsState()
         val scope = rememberCoroutineScope()
         val menuSheetState = rememberModalSheetState()
-        var showEqualizer by remember { mutableStateOf(false) }
+        var showEqualizer by remember { mutableStateOf(WakanPlayerEq.take()) }
         var showTempoPitch by remember { mutableStateOf(false) }
         if (showEqualizer) {
             EqualizerDialog(
