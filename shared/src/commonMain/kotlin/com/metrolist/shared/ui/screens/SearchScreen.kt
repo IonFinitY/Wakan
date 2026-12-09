@@ -133,8 +133,8 @@ fun SearchScreen(
     searchBarEndPadding: Dp = 0.dp,
     onAlbumPlay: ((AlbumItem) -> Unit)? = null,
     // Wakan: lets the app put its own results (videos, TV) around the music ones.
-    contentFrame: @Composable (SearchViewModel.SearchUiState, (YTItem) -> Unit, (YTItem) -> Unit, @Composable () -> Unit) -> Unit =
-        { _, _, _, content -> content() },
+    contentFrame: @Composable (SearchViewModel.SearchUiState, (YTItem) -> Unit, (YTItem) -> Unit, (YTItem) -> Unit, @Composable () -> Unit) -> Unit =
+        { _, _, _, _, content -> content() },
 ) {
     val query = uiState.query
     val isQuerySubmitted = uiState.isQuerySubmitted
@@ -186,6 +186,9 @@ fun SearchScreen(
                 contentFrame(uiState, {
                     dismissKeyboard()
                     onItemClick(it)
+                }, {
+                    dismissKeyboard()
+                    onVideoItemClick(it)
                 }, onItemLongClick) {
                 SearchContent(
                     uiState = uiState,

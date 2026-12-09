@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -81,6 +82,7 @@ import com.metrolist.shared.generated.resources.wakan_type_music_episode
 import com.metrolist.shared.generated.resources.wakan_type_music_playlist
 import com.metrolist.shared.generated.resources.wakan_type_music_podcast
 import com.metrolist.shared.generated.resources.wakan_type_music_song
+import com.metrolist.shared.generated.resources.wakan_type_music_video
 import com.metrolist.shared.generated.resources.wakan_type_tv_channel
 import com.metrolist.shared.generated.resources.wakan_type_tv_film
 import com.metrolist.shared.generated.resources.wakan_type_tv_series
@@ -92,6 +94,8 @@ import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.model.PodcastItem
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.YTItem
+import com.metrolist.shared.model.isVideoSong
+import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.ChipShelf
 import com.metrolist.shared.ui.components.SongThumbnailPlayingIndicator
 import com.metrolist.shared.ui.components.images.AsyncImage
@@ -146,6 +150,9 @@ enum class WakanSearchType(
 object WakanSearch {
     internal val requested = MutableStateFlow<WakanSearchType?>(null)
 
+    /** The search was opened from the bottom bar: back to "Everything", unless a search is under way. */
+    internal val reopened = MutableStateFlow(false)
+
     /** The tab that opened the search: Back on the search's first page returns there, not to the start tab. */
     private var origin: Screen? = null
 
@@ -179,7 +186,7 @@ object WakanSearch {
             if (tab != Screen.Search) {
                 origin = null
             } else if (origin == null) {
-                requested.value = WakanSearchType.ALL
+                reopened.value = true
             }
         }
     }
@@ -207,17 +214,32 @@ class WakanSearchViewModel : ViewModel() {
     // The TV lists it was looked through: a search is run again once an update brings new ones.
     private var tvListsVersion = -1
 
-    fun search(submitted: String) {
+    /** [withVideos] only once videos are shown: a search through the TV lists alone sends nothing to YouTube. */
+    fun search(
+        submitted: String,
+        withVideos: Boolean,
+    ) {
         if (submitted != query) {
             query = submitted
-            videos = WakanFeedLoader(viewModelScope, skipHiddenChannels = false) { WakanVideoRepository.search(submitted, it) }.also { it.refresh() }
+            videos = null
             searchTv(submitted)
-            return
+        } else if (tvFailed || (tv?.isEmpty == true && tvListsVersion != IptvUpdater.version.value)) {
+            // The same words again (submitted once more, another chip, the TV lists updated): only what failed
+            // or found nothing in older lists is looked up again.
+            searchTv(submitted)
         }
-        // The same words again (submitted once more, another chip, the TV lists updated): only what failed
-        // or found nothing in older lists is looked up again.
-        videos?.takeIf { it.hasError }?.retry()
-        if (tvFailed || (tv?.isEmpty == true && tvListsVersion != IptvUpdater.version.value)) searchTv(submitted)
+        if (!withVideos) return
+        val loaded = videos
+        if (loaded == null) {
+            // As Metrolist's music search, which leaves the account's history alone when the user paused it.
+            val record = !Settings.shared.pauseSearchHistory
+            videos =
+                WakanFeedLoader(viewModelScope, skipHiddenChannels = false) {
+                    WakanVideoRepository.search(submitted, it, recordSearchHistory = record)
+                }.also { it.refresh() }
+        } else if (loaded.hasError) {
+            loaded.retry()
+        }
     }
 
     fun retryTv() {
@@ -237,7 +259,9 @@ class WakanSearchViewModel : ViewModel() {
         tvJob =
             viewModelScope.launch {
                 try {
-                    tv = IptvSearch.find(account, submitted)
+                    val found = IptvSearch.find(account, submitted)
+                    tv = found
+                    tvFailed = found.failed && found.isEmpty
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -256,16 +280,28 @@ class WakanSearchViewModel : ViewModel() {
 fun WakanSearchFrame(
     uiState: SearchViewModel.SearchUiState,
     onMusicClick: (YTItem) -> Unit,
+    onMusicVideoClick: (YTItem) -> Unit,
     onMusicLongClick: (YTItem) -> Unit,
     navigator: Navigator,
     musicContent: @Composable () -> Unit,
 ) {
     val viewModel = viewModel { WakanSearchViewModel() }
+    // Metrolist's own search, the one this frame is around.
+    val musicSearch: MusicSearchViewModel = koinViewModel()
     LaunchedEffect(Unit) {
         WakanSearch.requested.collect { asked ->
             if (asked != null) {
                 viewModel.type = asked
                 WakanSearch.requested.value = null
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
+        WakanSearch.reopened.collect { reopened ->
+            if (reopened) {
+                // Back on the tab in the middle of a search (or the screen rebuilt): its chip stays.
+                if (!musicSearch.shared.uiState.value.isQuerySubmitted) viewModel.type = WakanSearchType.ALL
+                WakanSearch.reopened.value = false
             }
         }
     }
@@ -275,8 +311,13 @@ fun WakanSearchFrame(
     val shown = type.takeIf { it in types } ?: WakanSearchType.ALL
     val submitted = uiState.isQuerySubmitted && uiState.query.isNotBlank()
     val tvListsVersion by IptvUpdater.version.collectAsState()
+    // Under "TV" alone, Metrolist's search sends nothing to YouTube.
+    val tvOnly = shown == WakanSearchType.TV
+    SideEffect { musicSearch.shared.holdOnlineSearch = tvOnly }
     LaunchedEffect(submitted, uiState.query, shown, tvListsVersion) {
-        if (submitted && shown != WakanSearchType.MUSIC) viewModel.search(uiState.query.trim())
+        if (!submitted) return@LaunchedEffect
+        if (!tvOnly) musicSearch.shared.searchHeldBack()
+        if (shown != WakanSearchType.MUSIC) viewModel.search(uiState.query.trim(), withVideos = !tvOnly)
     }
     Column(Modifier.fillMaxSize()) {
         ChipShelf(
@@ -295,6 +336,7 @@ fun WakanSearchFrame(
                     uiState = uiState,
                     viewModel = viewModel,
                     onMusicClick = onMusicClick,
+                    onMusicVideoClick = onMusicVideoClick,
                     onMusicLongClick = onMusicLongClick,
                     onSeeAll = { viewModel.type = it },
                     navigator = navigator,
@@ -310,6 +352,7 @@ private fun WakanSearchResults(
     uiState: SearchViewModel.SearchUiState,
     viewModel: WakanSearchViewModel,
     onMusicClick: (YTItem) -> Unit,
+    onMusicVideoClick: (YTItem) -> Unit,
     onMusicLongClick: (YTItem) -> Unit,
     onSeeAll: (WakanSearchType) -> Unit,
     navigator: Navigator,
@@ -320,7 +363,6 @@ private fun WakanSearchResults(
     // Metrolist's own search, the same one as this screen's: its music is asked again from here.
     val musicSearch: MusicSearchViewModel = koinViewModel()
     val updating by IptvUpdater.step.collectAsState()
-    val videos = viewModel.videos ?: return
     val query = viewModel.query.orEmpty()
 
     fun openVideo(video: WakanVideo) {
@@ -344,6 +386,7 @@ private fun WakanSearchResults(
     val onActor: () -> Unit = { navigator.navigate(Screen.TvActor(query)) }
 
     if (type == WakanSearchType.VIDEOS) {
+        val videos = viewModel.videos ?: return
         WakanFeedList(
             loader = videos,
             onVideoClick = ::openVideo,
@@ -357,7 +400,8 @@ private fun WakanSearchResults(
     val bottomInset = LocalMiniPlayerBottomInset.current
     // On a TV the remote lands on the results, as with Metrolist's own, and back on the one it left.
     val focus = remember(query, type) { FocusRequester() }
-    RequestTvFocus(focus, enabled = !uiState.isSearching && tv != null)
+    // Under "TV" alone, the music search is held back and never ends.
+    RequestTvFocus(focus, enabled = (type == WakanSearchType.TV || !uiState.isSearching) && tv != null)
     val tvState = TvSearchState(tv, viewModel.tvFailed, updating != null, viewModel::retryTv)
     LazyColumn(
         modifier = Modifier.fillMaxSize().focusRequester(focus).focusGroup().focusRestorer(),
@@ -367,6 +411,7 @@ private fun WakanSearchResults(
             tvResults(tvState, query, limit = Int.MAX_VALUE, onSeeAll = null, onChannel, onShow, onActor)
             return@LazyColumn
         }
+        val videos = viewModel.videos ?: return@LazyColumn
         // Everything: a few of each, and "See all" opens that kind. Without what the user blocked, as under "Music".
         val music =
             uiState.searchSummary
@@ -381,7 +426,8 @@ private fun WakanSearchResults(
                 item = item,
                 isActive = item is SongItem && item.id == currentSong?.id,
                 isPlaying = isPlaying,
-                onClick = { onMusicClick(item) },
+                // A music video opens as a video, as under "Music".
+                onClick = { if (item is SongItem && item.isVideoSong) onMusicVideoClick(item) else onMusicClick(item) },
                 onLongClick = { onMusicLongClick(item) },
             )
         }
@@ -534,7 +580,9 @@ private fun MusicResultRow(
 ) {
     val (kind, subtitle) =
         when (item) {
-            is SongItem -> Res.string.wakan_type_music_song to item.artists.joinToString { it.name }
+            is SongItem ->
+                (if (item.isVideoSong) Res.string.wakan_type_music_video else Res.string.wakan_type_music_song) to
+                    item.artists.joinToString { it.name }
             is AlbumItem -> Res.string.wakan_type_music_album to listOfNotNull(item.artists.joinToString { it.name }, item.year).joinToString(" • ")
             is ArtistItem -> Res.string.wakan_type_music_artist to null
             is PlaylistItem -> Res.string.wakan_type_music_playlist to item.author

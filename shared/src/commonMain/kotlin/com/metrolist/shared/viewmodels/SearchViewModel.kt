@@ -57,6 +57,10 @@ class SearchViewModel(
     private var localSearchHistory = emptyList<String>()
     private var historySession = repository.sessionSnapshot()
 
+    // Wakan: while the app looks only through its TV lists, nothing goes to YouTube until music is shown.
+    var holdOnlineSearch = false
+    private var onlineSearchHeld = false
+
     init {
         sessionJob =
             scope.launch {
@@ -106,7 +110,7 @@ class SearchViewModel(
         filterJob?.cancel()
         cancelLoadMore()
         _uiState.update { queryChangeState(it, newQuery) }
-        if (newQuery.length >= 2) {
+        if (newQuery.length >= 2 && !holdOnlineSearch) {
             suggestionsJob =
                 scope.launch {
                     delay(300L.milliseconds)
@@ -149,12 +153,25 @@ class SearchViewModel(
                 filteredResults = null,
             )
         }
+        if (holdOnlineSearch) {
+            searchJob?.cancel()
+            filterJob?.cancel()
+            onlineSearchHeld = true
+            addSearchHistory(query)
+            return
+        }
         search(recordSearchHistory = !Settings.shared.pauseSearchHistory)
+    }
+
+    /** Wakan: runs the search held back by [holdOnlineSearch], once music is shown. */
+    fun searchHeldBack() {
+        if (onlineSearchHeld) search(recordSearchHistory = !Settings.shared.pauseSearchHistory)
     }
 
     fun search(recordSearchHistory: Boolean = false) {
         val currentQuery = _uiState.value.query
         if (currentQuery.isEmpty()) return
+        onlineSearchHeld = false
         if (recordSearchHistory) addSearchHistory(currentQuery)
         val pendingHistoryMutation = historyMutationJob.takeIf { recordSearchHistory }
 

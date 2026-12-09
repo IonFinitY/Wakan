@@ -56,7 +56,7 @@ internal class YouTubeSearchOperations(
     private companion object {
         const val MAX_SEARCH_HISTORY_CLEAR_PAGES = 100
         const val MAX_STALE_SEARCH_HISTORY_READS = 5
-        val SEARCH_ROW_TYPES = setOf("Song", "Video", "Album", "Single", "Artist", "Playlist", "Podcast", "Episode")
+        val SEARCH_ROW_TYPES = setOf("Song", "Video", "Album", "Single", "EP", "Artist", "Playlist", "Podcast", "Episode")
     }
 
     suspend fun search(
@@ -179,15 +179,19 @@ internal class YouTubeSearchOperations(
                                     ?.contentOrNull
                                     ?: ""
                             val items = mutableListOf<YTItem>()
+                            // Wakan: the profiles shelf is told by its rows, its title being in the content language.
+                            var onlyProfiles = true
                             oldShelf["contents"]?.jsonArray?.forEach { item ->
                                 val itemObj = item.jsonObject
+                                val responsive = itemObj["musicResponsiveListItemRenderer"]?.jsonObject
+                                if (!responsive.isUserChannel()) onlyProfiles = false
                                 parseItem(
-                                    itemObj["musicResponsiveListItemRenderer"]?.jsonObject
+                                    responsive
                                         ?: itemObj["musicTwoRowItemRenderer"]?.jsonObject
                                         ?: itemObj,
                                 )?.let { items.add(it) }
                             }
-                            if (items.isNotEmpty() && !title.equals("Profiles", ignoreCase = true)) {
+                            if (items.isNotEmpty() && !onlyProfiles && !title.equals("Profiles", ignoreCase = true)) {
                                 shelfSummaries.add(title to items)
                             }
                             return@forEach
@@ -203,15 +207,7 @@ internal class YouTubeSearchOperations(
                             }
                         // Wakan: YouTube writes the row type in its content language; only the English one names a
                         // category here, any other is grouped by the item's own kind. Profiles are user channels.
-                        val isProfile =
-                            row?.typeLabel == "Profile" ||
-                                responsive
-                                    ?.get("navigationEndpoint")
-                                    ?.jsonObject
-                                    ?.findFirstObject("browseEndpointContextMusicConfig")
-                                    ?.get("pageType")
-                                    ?.jsonPrimitive
-                                    ?.contentOrNull == "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                        val isProfile = row?.typeLabel == "Profile" || responsive.isUserChannel()
                         if (ytItem != null && !isProfile) {
                             allItems.add(ytItem to row?.typeLabel?.takeIf { it in SEARCH_ROW_TYPES })
                         }
@@ -224,7 +220,7 @@ internal class YouTubeSearchOperations(
                 for ((item, label) in allItems) {
                     when (label) {
                         "Top result", "Top result related" -> topItems.add(item)
-                        "Single" -> categoryItems.getOrPut("Album") { mutableListOf() }.add(item)
+                        "Single", "EP" -> categoryItems.getOrPut("Album") { mutableListOf() }.add(item)
                         null -> unlabeledItems.add(item)
                         else -> categoryItems.getOrPut(label) { mutableListOf() }.add(item)
                     }
@@ -278,6 +274,16 @@ internal class YouTubeSearchOperations(
                 )
             }
         }
+
+    // Wakan: a user's channel ("Profile"), told apart whatever the content language.
+    private fun JsonObject?.isUserChannel(): Boolean =
+        this
+            ?.get("navigationEndpoint")
+            ?.jsonObject
+            ?.findFirstObject("browseEndpointContextMusicConfig")
+            ?.get("pageType")
+            ?.jsonPrimitive
+            ?.contentOrNull == "MUSIC_PAGE_TYPE_USER_CHANNEL"
 
     private fun mergeSummary(
         blockSnapshot: Lazy<SongBlockSnapshot>,

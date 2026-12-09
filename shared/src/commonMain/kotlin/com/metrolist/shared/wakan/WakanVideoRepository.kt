@@ -43,15 +43,20 @@ object WakanVideoRepository {
 
     suspend fun subscriptions(continuation: String? = null): WakanVideoPage = browseFeed(SUBSCRIPTIONS_BROWSE_ID, continuation = continuation)
 
+    /**
+     * As Metrolist's music search: signed in (so the account's YouTube history keeps the words) only when
+     * [recordSearchHistory], that is when the user has not paused the search history.
+     */
     suspend fun search(
         query: String,
         continuation: String? = null,
+        recordSearchHistory: Boolean,
     ): WakanVideoPage {
         val response =
             if (continuation != null) {
-                innerTube.search(client, continuation = continuation, setLogin = true)
+                innerTube.search(client, continuation = continuation, setLogin = recordSearchHistory)
             } else {
-                innerTube.search(client, query = query, setLogin = true)
+                innerTube.search(client, query = query, setLogin = recordSearchHistory)
             }
         return WakanVideoParser.parseFeed(response.json("search"))
     }
