@@ -19,6 +19,7 @@ import androidx.room3.exclusiveTransaction
 import androidx.room3.useReaderConnection
 import androidx.room3.useWriterConnection
 import androidx.sqlite.driver.AndroidSQLiteDriver
+import com.metrolist.android.wakan.WakanVideoHistoryBackup
 import com.metrolist.shared.backup.BACKUP_DATABASE_ENTRY
 import com.metrolist.shared.backup.BACKUP_MANIFEST_ENTRY
 import com.metrolist.shared.backup.BACKUP_SETTINGS_ENTRY
@@ -230,6 +231,8 @@ class BackupRestoreManager(
                         zip.putNextEntry(ZipEntry(BACKUP_DATABASE_ENTRY))
                         snapshot.inputStream().buffered().use { it.copyTo(zip, BackupArchiveLimits.DATABASE_BYTES) }
                         zip.closeEntry()
+                        // Wakan: the video history, Wrapped, "Continue" positions and hidden channels too.
+                        WakanVideoHistoryBackup.write(context, zip, staging)
                     }
                     writeArchive(archive)
                 } finally {
@@ -261,6 +264,7 @@ class BackupRestoreManager(
                     File("${stagedDb.path}-shm").delete()
                     stagedSettings.delete()
                     stagedLegacySettings.delete()
+                    WakanVideoHistoryBackup.reset(context)
 
                     var aliasJson: String? = null
                     var foundDb = false
@@ -326,6 +330,15 @@ class BackupRestoreManager(
 
                                     "$BACKUP_DATABASE_ENTRY-shm" -> {
                                         extractedBytes += zip.discard(BackupArchiveLimits.DATABASE_BYTES)
+                                    }
+
+                                    WakanVideoHistoryBackup.ENTRY -> {
+                                        val staged = WakanVideoHistoryBackup.stagingFile(context)
+                                        check(!staged.exists()) { "Backup contains duplicate video histories" }
+                                        extractedBytes +=
+                                            staged.outputStream().buffered().use {
+                                                zip.copyTo(it, BackupArchiveLimits.DATABASE_BYTES)
+                                            }
                                     }
 
                                     else -> {
@@ -403,6 +416,7 @@ class BackupRestoreManager(
                         database = stagedDb.takeIf { foundDb },
                         settings = json.encodeToString(PendingRestoreRequest(foundDb, restoredSettings)),
                     )
+                    WakanVideoHistoryBackup.commitStaged(context)
                     stagedDb.delete()
                     stagedSettings.delete()
                     stagedLegacySettings.delete()
@@ -412,6 +426,7 @@ class BackupRestoreManager(
                         Process.killProcess(Process.myPid())
                     }
                 } finally {
+                    WakanVideoHistoryBackup.discardStaged(context)
                     stagedDb.delete()
                     File("${stagedDb.path}-wal").delete()
                     File("${stagedDb.path}-shm").delete()
@@ -635,6 +650,7 @@ class BackupRestoreManager(
                     Settings.shared.restoreDatabaseLikes(likedSongs, request.settings?.entries?.mapTo(mutableSetOf()) { it.key })
                 }
                 Settings.shared.flush()
+                WakanVideoHistoryBackup.install(context)
             }
         }
     }

@@ -11,6 +11,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.metrolist.android.backup.createFrameworkDatabaseSnapshot
 import com.metrolist.shared.wakan.WakanResume
 import com.metrolist.shared.wakan.WakanVideo
 import com.metrolist.shared.youtube.playback.AndroidContextProvider
@@ -19,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.Calendar
 import java.util.concurrent.ConcurrentHashMap
 
@@ -32,8 +34,8 @@ import java.util.concurrent.ConcurrentHashMap
  * every other call does disk work: call it off the main thread.
  */
 object WakanVideoHistory {
-    private const val DB_NAME = "wakan_video_history.db"
-    private const val DB_VERSION = 2
+    internal const val DB_NAME = "wakan_video_history.db"
+    internal const val DB_VERSION = 2
 
     /** A Short seen this recently is not offered again. */
     private const val SEEN_SHORT_DAYS = 30L
@@ -61,6 +63,20 @@ object WakanVideoHistory {
 
     // Taken off the "Continue" list while playing: not saved again until another item plays.
     private val forgotten: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * Copies the history, consistent even while it is written, to [destination] for a Wakan backup.
+     * False when nothing was ever recorded (the database is not created just for that). Disk work.
+     */
+    fun snapshotTo(
+        context: Context,
+        destination: File,
+    ): Boolean {
+        val source = context.getDatabasePath(DB_NAME)
+        if (!source.exists()) return false
+        createFrameworkDatabaseSnapshot(db, source, destination)
+        return true
+    }
 
     /** Keeps what [video] is until it really starts playing (see [markPlaying]). */
     fun prepare(video: WakanVideo) {
