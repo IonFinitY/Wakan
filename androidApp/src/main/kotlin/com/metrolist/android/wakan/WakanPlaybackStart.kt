@@ -9,6 +9,7 @@ package com.metrolist.android.wakan
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.model.isVideoSong
 import com.metrolist.shared.youtube.playback.PlaybackEventKind
 import com.metrolist.shared.youtube.playback.PlaybackEventLog
 
@@ -17,7 +18,8 @@ import com.metrolist.shared.youtube.playback.PlaybackEventLog
  *
  * Music always starts as music (with its Canvas when it has one): Metrolist remembers the picture
  * being on and would open the next song as its clip after a YouTube video. The clip stays one tap
- * away in the player. Only Wakan's own videos (Videos tab, Shorts, phone videos) open on the picture.
+ * away in the player. Only Wakan's own videos (Videos tab, Shorts, phone videos) and a clip the user
+ * tapped as a clip in search open on the picture.
  *
  * A video is never brought back by a "play" sent from outside the app while nobody is watching it:
  * earbuds that send "play" when they connect, a car, the system's media controls after the app was
@@ -27,8 +29,24 @@ import com.metrolist.shared.youtube.playback.PlaybackEventLog
  * (mini player, widget). Every play asked from outside goes to the playback log, with who asked.
  */
 object WakanPlaybackStart {
+    // A clip tapped as a clip in search (its "clip" line, the "Clips" filter, a video shelf), until its queue starts.
+    @Volatile
+    private var clipAsked: String? = null
+
+    /** The user tapped the music video [song], shown as a clip: it opens on its picture, unlike songs. */
+    fun askClip(song: SongItem) {
+        if (song.isVideoSong) clipAsked = song.id
+    }
+
     /** Whether a queue started at [song] with its picture asked for opens on the picture. */
-    fun startsAsVideo(song: SongItem): Boolean = WakanLocalVideos.isLocalVideoId(song.id) || WakanVideoHistory.isPrepared(song.id)
+    fun startsAsVideo(song: SongItem): Boolean =
+        WakanLocalVideos.isLocalVideoId(song.id) || WakanVideoHistory.isPrepared(song.id) || takeClipAsked(song.id)
+
+    private fun takeClipAsked(id: String): Boolean {
+        if (clipAsked != id) return false
+        clipAsked = null
+        return true
+    }
 
     /**
      * Whether [song] is one of Wakan's videos. Reads the video history once per app start for a

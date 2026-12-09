@@ -7,6 +7,7 @@
 
 package com.metrolist.android.ui.screens
 
+import com.metrolist.android.wakan.WakanPlaybackStart
 import com.metrolist.android.wakan.WakanSearchFrame
 import com.metrolist.android.wakan.wakanSearchText
 import android.app.Activity
@@ -462,6 +463,7 @@ fun SearchScreen(
                             dismissKeyboardAndFocus()
                             if (item is SongItem) {
                                 searchViewModel.shared.addPlayedSearchSong(item)
+                                WakanPlaybackStart.askClip(item) // Wakan: a clip tapped as a clip opens as a video
                                 playSong(item, playerConnection, scope, startVideo = true)
                             }
                         },

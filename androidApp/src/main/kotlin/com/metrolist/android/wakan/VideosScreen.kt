@@ -68,10 +68,18 @@ class WakanFeedLoader(
     private val skipHiddenChannels: Boolean = true,
     private val load: suspend (continuation: String?) -> WakanVideoPage,
 ) {
-    var videos by mutableStateOf<List<WakanVideo>>(emptyList())
-        private set
-    var shorts by mutableStateOf<List<WakanVideo>>(emptyList())
-        private set
+    private var loadedVideos by mutableStateOf<List<WakanVideo>>(emptyList())
+    private var loadedShorts by mutableStateOf<List<WakanVideo>>(emptyList())
+
+    // Filtered again when a channel is hidden after its videos were loaded (from a video, a channel
+    // or a Short): back on the feed, they are gone without a refresh.
+    val videos: List<WakanVideo> by derivedStateOf { visible(loadedVideos) }
+    val shorts: List<WakanVideo> by derivedStateOf { visible(loadedShorts) }
+
+    private fun visible(list: List<WakanVideo>): List<WakanVideo> {
+        if (!skipHiddenChannels || WakanVideoHistory.hiddenChannelsChanges == 0) return list
+        return list.filterNot { WakanVideoHistory.isChannelHidden(it.channelId) }
+    }
     var isLoading by mutableStateOf(false)
         private set
     var hasError by mutableStateOf(false)
@@ -135,13 +143,13 @@ class WakanFeedLoader(
                             }
                         }
                     if (reset) {
-                        videos = page.videos
-                        shorts = page.shorts
+                        loadedVideos = page.videos
+                        loadedShorts = page.shorts
                     } else {
-                        val knownVideos = videos.mapTo(HashSet()) { it.id }
-                        val knownShorts = shorts.mapTo(HashSet()) { it.id }
-                        videos = videos + page.videos.filter { it.id !in knownVideos }
-                        shorts = shorts + page.shorts.filter { it.id !in knownShorts }
+                        val knownVideos = loadedVideos.mapTo(HashSet()) { it.id }
+                        val knownShorts = loadedShorts.mapTo(HashSet()) { it.id }
+                        loadedVideos = loadedVideos + page.videos.filter { it.id !in knownVideos }
+                        loadedShorts = loadedShorts + page.shorts.filter { it.id !in knownShorts }
                     }
                     // A page that adds nothing would loop forever on an endless continuation.
                     continuation = page.continuation.takeIf { page.videos.isNotEmpty() || page.shorts.isNotEmpty() }
