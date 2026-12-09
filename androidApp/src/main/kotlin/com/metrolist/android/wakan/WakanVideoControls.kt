@@ -64,10 +64,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.metrolist.android.ui.component.rememberMetroEqProfilePicker
 import com.metrolist.android.ui.menu.displayName
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.enter_fullscreen
+import com.metrolist.shared.generated.resources.equalizer
 import com.metrolist.shared.generated.resources.exit_fullscreen
 import com.metrolist.shared.generated.resources.music_video_resolution
 import com.metrolist.shared.generated.resources.next
@@ -79,6 +81,7 @@ import com.metrolist.shared.generated.resources.settings
 import com.metrolist.shared.generated.resources.wakan_seek_seconds
 import com.metrolist.shared.settings.MusicVideoQuality
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.ui.equalizer.MetroEqDialog
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.utils.formatDuration
@@ -529,7 +532,7 @@ fun WakanControlsTopBar(
 
 private val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 
-/** Speed and picture quality, as behind YouTube's gear button. */
+/** The equalizer, speed and picture quality, as behind YouTube's gear button. */
 @Composable
 private fun VideoSettingsButton(
     target: WakanVideoTarget,
@@ -537,6 +540,13 @@ private fun VideoSettingsButton(
     modifier: Modifier = Modifier,
 ) {
     var open by remember { mutableStateOf(false) }
+    var equalizer by remember { mutableStateOf(false) }
+    if (equalizer) {
+        MetroEqDialog(
+            onDismiss = { equalizer = false },
+            rememberProfilePicker = { onPicked -> rememberMetroEqProfilePicker(onPicked) },
+        )
+    }
     val speed by target.speed.collectAsState()
     // 0,75× in French, 0.75× in English.
     val speedFormat = remember { NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 } }
@@ -550,6 +560,16 @@ private fun VideoSettingsButton(
             },
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            // First, so the remote reaches it at once: the video plays on under it.
+            DropdownMenuItem(
+                text = { Text(stringResource(Res.string.equalizer)) },
+                leadingIcon = { Icon(MetrolistIcons.Outlined.BarChart, contentDescription = null) },
+                onClick = {
+                    open = false
+                    equalizer = true
+                },
+            )
+            HorizontalDivider()
             Text(
                 stringResource(Res.string.playback_speed),
                 style = MaterialTheme.typography.labelLarge,

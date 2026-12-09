@@ -737,6 +737,7 @@ class Settings(
     var wakanPcToken by preference("")
     var wakanHeadphoneEq by preference("")
     var wakanHeadphoneEqOutput by preference("")
+    var wakanSound by preference(true)
     var lastFmEnabled by preference(true)
     var lastFmUseNowPlaying by preference(true)
     var lastFmShowFriends by preference(true)

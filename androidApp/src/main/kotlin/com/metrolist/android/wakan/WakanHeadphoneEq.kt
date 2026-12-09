@@ -14,12 +14,12 @@ import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 import com.metrolist.shared.equalizer.AutoEqCatalog
-import com.metrolist.shared.equalizer.AutoEqModel
 import com.metrolist.shared.equalizer.EqualizerProfiles
-import com.metrolist.shared.equalizer.searchAutoEqModels
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.wakan_eq_headphones
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.wakan.WakanHeadphones
+import com.metrolist.shared.wakan.WakanSound
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -110,6 +110,9 @@ object WakanHeadphoneEq {
         previous: String?,
         name: String,
     ) {
+        // Shown in the equalizer: the headphones on now, and whether a profile was found for them.
+        WakanHeadphones.name.value = name
+        WakanHeadphones.noProfile.value = false
         val choices = load().toMutableMap()
         val inUse = Choice(EqualizerProfiles.activeProfileId.orEmpty(), Settings.shared.equalizerEnabled)
         // What was in use until now belongs to the headphones (or the phone) that just left; on the first
@@ -136,37 +139,29 @@ object WakanHeadphoneEq {
             name.isEmpty() -> Settings.shared.equalizerEnabled = false
 
             else -> {
-                val model = withContext(Dispatchers.Default) { match(AutoEqCatalog.models(), name) }
-                val entry = model?.entries?.let { entries -> entries.firstOrNull { "ANC on" in it.name } ?: entries.first() }
+                val model = withContext(Dispatchers.Default) { WakanHeadphones.model(AutoEqCatalog.models(), name) }
+                WakanHeadphones.noProfile.value = model == null
+                val entry = model?.let(WakanHeadphones::entry)
                 if (entry != null) {
-                    val id = "autoeq:${entry.path}"
+                    // The correction alone, or with the Wakan sound on top (fuller bass, clearer).
+                    val plain = "autoeq:${entry.path}"
+                    val id = if (Settings.shared.wakanSound) WakanSound.tunedId(plain) else plain
                     if (EqualizerProfiles.profiles.any { it.id == id }) {
                         EqualizerProfiles.setActive(id)
                         Settings.shared.equalizerEnabled = true
                     } else {
-                        EqualizerProfiles.add(AutoEqCatalog.load(entry))
+                        val correction = EqualizerProfiles.profiles.firstOrNull { it.id == plain } ?: AutoEqCatalog.load(entry)
+                        EqualizerProfiles.add(if (id == plain) correction else WakanSound.tune(correction))
                     }
                     choices[name] = Choice(id, true)
-                    Toast.makeText(context, getString(Res.string.wakan_eq_headphones, entry.name), Toast.LENGTH_LONG).show()
+                    val profileName = EqualizerProfiles.activeProfile?.name ?: entry.name
+                    Toast.makeText(context, getString(Res.string.wakan_eq_headphones, profileName), Toast.LENGTH_LONG).show()
                 }
             }
         }
         save(choices)
         Settings.shared.wakanHeadphoneEqOutput = OUTPUT_MARK + name
         wakanIptvLog(context, "headphones '$name' eq=${EqualizerProfiles.activeProfileId} on=${Settings.shared.equalizerEnabled}")
-    }
-
-    /** The AutoEQ model for a Bluetooth name such as "SOUNDPEATS Air5": the longest start of it that names one. */
-    private fun match(
-        models: List<AutoEqModel>,
-        name: String,
-    ): AutoEqModel? {
-        var words = name.lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim().split(' ').filter { it.isNotEmpty() }
-        while (words.size >= 2) {
-            searchAutoEqModels(models, words.joinToString(" ")).firstOrNull()?.let { return it }
-            words = words.dropLast(1)
-        }
-        return null
     }
 
     // The output whose equalizer setting is in use, as of the last switch; marked, since "" is the phone.

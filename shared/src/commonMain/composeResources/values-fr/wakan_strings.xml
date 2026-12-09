@@ -187,6 +187,10 @@
     <string name="wakan_continue_watching_remove">Retirer de « Reprendre »</string>
     <string name="wakan_iptv_subtitle_label">Français %1$d (internet)</string>
     <string name="wakan_eq_headphones">Égaliseur réglé pour tes écouteurs : %1$s (AutoEQ)</string>
+    <string name="wakan_eq_line">Écouteurs : %1$s</string>
+    <string name="wakan_eq_line_applied">Écouteurs : %1$s — profil AutoEQ appliqué</string>
+    <string name="wakan_eq_line_unknown">Écouteurs : %1$s — pas de profil AutoEQ pour ce modèle</string>
+    <string name="wakan_sound">Son Wakan : basses et clarté</string>
     <string name="wakan_send_title">Envoyer vers</string>
     <string name="wakan_send_tv_music">Télé, Chromecast ou enceinte</string>
     <string name="wakan_send_tv_music_desc">Les appareils trouvés sur le Wi-Fi</string>
