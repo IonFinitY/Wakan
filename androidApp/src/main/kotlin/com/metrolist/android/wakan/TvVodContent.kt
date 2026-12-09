@@ -304,17 +304,19 @@ private fun ShelfList(
         item(key = "header") { header() }
         wakanResumeShelf(resume)
         if (favorites.isNotEmpty()) {
-            item(key = "favorites") { PosterRow(stringResource(Res.string.wakan_iptv_favorites), favorites, onOpenShow) }
+            item(key = "favorites") { PosterRow("favorites", stringResource(Res.string.wakan_iptv_favorites), favorites, onOpenShow) }
         }
         if (recent.isNotEmpty()) {
-            item(key = "recent") { PosterRow(stringResource(Res.string.wakan_iptv_recently_added), recent, onOpenShow) }
+            item(key = "recent") { PosterRow("recent", stringResource(Res.string.wakan_iptv_recently_added), recent, onOpenShow) }
         }
-        items(filled, key = { it.first.id }) { (shelf, list) -> PosterRow(shelf.title, list, onOpenShow) }
+        items(filled, key = { it.first.id }) { (shelf, list) -> PosterRow("shelf-${shelf.id}", shelf.title, list, onOpenShow) }
     }
 }
 
 @Composable
 private fun PosterRow(
+    // The same title can show in several rows: back from its sheet, the remote lands in the row it left.
+    row: String,
     title: String,
     shows: List<IptvShow>,
     onOpenShow: (IptvShow) -> Unit,
@@ -327,7 +329,7 @@ private fun PosterRow(
             modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp),
         )
         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(shows, key = ::posterKey) { show -> PosterCard(show, onClick = { onOpenShow(show) }, modifier = Modifier.width(112.dp)) }
+            items(shows, key = ::posterKey) { show -> PosterCard(show, onClick = { onOpenShow(show) }, modifier = Modifier.width(112.dp), place = row) }
         }
     }
 }
@@ -366,14 +368,16 @@ private fun PosterCard(
     show: IptvShow,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    place: String = "",
 ) {
     // Back from its sheet, the remote finds itself on this poster again.
+    val focusKey = "$place/${posterKey(show)}"
     Column(
         modifier
-            .focusReturn(posterKey(show))
+            .focusReturn(focusKey)
             .tvFocusHighlight(RoundedCornerShape(10.dp))
             .clickable {
-                WakanTvSession.opening(posterKey(show))
+                WakanTvSession.opening(focusKey)
                 onClick()
             }.padding(2.dp),
     ) {

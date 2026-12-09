@@ -380,10 +380,14 @@ private fun WakanShortsTab(
             }
             if (home.isLoading || subscriptions.isLoading) {
                 item(span = { GridItemSpan(2) }) { WakanLoading() }
-            } else if (shorts.isEmpty() && home.hasLoaded) {
+            } else if (shorts.isEmpty() && (home.hasLoaded || home.hasError)) {
+                // A first load that failed has loaded nothing: it is offered again, also to a remote.
                 item(span = { GridItemSpan(2) }) {
                     if (home.hasError) {
-                        WakanRetry(stringResource(Res.string.wakan_load_error), onRetry = home::retry)
+                        WakanRetry(stringResource(Res.string.wakan_load_error)) {
+                            if (home.hasError) home.retry()
+                            if (subscriptions.hasError) subscriptions.retry()
+                        }
                     } else {
                         WakanMessage(stringResource(Res.string.wakan_empty))
                     }
