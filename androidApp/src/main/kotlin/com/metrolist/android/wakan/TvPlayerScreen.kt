@@ -7,7 +7,9 @@
 package com.metrolist.android.wakan
 
 import android.content.pm.ActivityInfo
+import android.os.Build
 import android.view.KeyEvent
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
@@ -49,6 +51,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -660,6 +663,12 @@ internal fun FullscreenLandscape() {
         val controller = activity?.window?.let { WindowCompat.getInsetsController(it, view) }
         controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller?.hide(WindowInsetsCompat.Type.systemBars())
+        // The picture also goes beside the camera notch, which otherwise stays an empty pale band.
+        val window = activity?.window
+        val cutoutBefore = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) window?.attributes?.layoutInDisplayCutoutMode else null
+        if (window != null && cutoutBefore != null) {
+            window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
+        }
         onDispose {
             // One player can replace another (a Listen Together guest following the host): the one
             // leaving last must not undo the one that just came.
@@ -667,8 +676,15 @@ internal fun FullscreenLandscape() {
                 immersive.value = false
                 activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 controller?.show(WindowInsetsCompat.Type.systemBars())
+                if (window != null && cutoutBefore != null) window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = cutoutBefore }
             }
         }
+    }
+    // Going immersive removes the music mini-player, which frees the orientation as it leaves (a
+    // frame later): asked again once it is gone, or a film opened with music queued stays upright.
+    LaunchedEffect(activity) {
+        repeat(3) { withFrameNanos { } }
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     }
 }
 
