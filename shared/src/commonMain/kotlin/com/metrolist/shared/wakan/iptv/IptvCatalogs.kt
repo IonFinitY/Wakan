@@ -6,9 +6,11 @@
 
 package com.metrolist.shared.wakan.iptv
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -21,6 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 
 /** Where the downloaded catalogs are kept between launches; each platform gives its own. */
@@ -98,14 +101,16 @@ object IptvCatalogs {
         val api = IptvApi(account)
         val categories = api.text(section.categoriesAction)
         val streams = api.text(section.streamsAction)
-        withContext(Dispatchers.IO) {
-            storage?.let { store ->
+        // Forgotten or replaced while downloading: the other account's lists must not land on the device.
+        val kept =
+            withContext(Dispatchers.IO) {
+                val store = storage?.takeIf { IptvAccounts.current() == account } ?: return@withContext false
                 store.write(file(section) + ".categories", categories)
                 store.write(file(section) + ".streams", streams)
                 store.write(file(section) + ".updated", Clock.System.now().toEpochMilliseconds().toString())
+                true
             }
-        }
-        if (storage != null) stored.update { it + (section to true) }
+        if (kept) stored.update { it + (section to true) }
         return categories to streams
     }
 
@@ -132,28 +137,60 @@ object IptvUpdater {
     private val _failed = MutableStateFlow(false)
     val failed: StateFlow<Boolean> = _failed.asStateFlow()
 
+    // The update running now, and for which account: another account's update is dropped, not awaited.
+    private var job: Job? = null
+    private var updating: IptvAccount? = null
+
+    // Bumped by each start or cancel: an update dropped meanwhile no longer reports its step or failure.
+    @Volatile private var run = 0
+
+    /** Called from the main thread, like [cancel]. */
     fun start(account: IptvAccount) {
-        // Taken here, before the coroutine starts: two quick taps must not run two updates.
-        if (!_step.compareAndSet(null, IptvUpdateStep.LIVE)) return
+        // Two quick taps must not run two updates.
+        if (updating == account && job?.isActive == true) return
+        val previous = job
+        previous?.cancel()
+        val token = ++run
+        updating = account
         _failed.value = false
-        scope.launch {
-            try {
-                IptvCatalogs.download(account, IptvSection.LIVE)
-                IptvLive.reset()
-                _step.value = IptvUpdateStep.MOVIES
-                IptvCatalogs.download(account, IptvSection.MOVIES)
-                _step.value = IptvUpdateStep.SERIES
-                IptvCatalogs.download(account, IptvSection.SERIES)
-                IptvVod.reset()
-                _step.value = IptvUpdateStep.GUIDE
-                refreshGuide(account)
-                _version.value++
-            } catch (failure: Exception) {
-                _failed.value = true
-            } finally {
-                _step.value = null
+        _step.value = IptvUpdateStep.LIVE
+        job =
+            scope.launch {
+                // The dropped update finishes its last write (refused for its account) before this one starts.
+                previous?.join()
+                if (token != run) return@launch
+                _step.value = IptvUpdateStep.LIVE
+                try {
+                    IptvCatalogs.download(account, IptvSection.LIVE)
+                    IptvLive.reset()
+                    _step.value = IptvUpdateStep.MOVIES
+                    IptvCatalogs.download(account, IptvSection.MOVIES)
+                    _step.value = IptvUpdateStep.SERIES
+                    IptvCatalogs.download(account, IptvSection.SERIES)
+                    IptvVod.reset()
+                    _step.value = IptvUpdateStep.GUIDE
+                    refreshGuide(account)
+                    _version.value++
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    if (token == run) _failed.value = true
+                } finally {
+                    if (token == run) {
+                        _step.value = null
+                        updating = null
+                    }
+                }
             }
-        }
+    }
+
+    /** The account was forgotten or replaced: its update stops, and writes nothing more. */
+    fun cancel() {
+        job?.cancel()
+        job = null
+        run++
+        updating = null
+        _step.value = null
     }
 
     /** The guide is asked per channel: the ones the user looks at first, a few at a time. */

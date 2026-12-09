@@ -297,7 +297,8 @@ private fun HeadphoneSettings(
     val headphones by WakanHeadphoneEq.headphones.collectAsState()
     val name = headphones?.takeIf { it.isNotEmpty() }
     // Read again when the headphones change, and once the equalizer closes.
-    val profile = remember(headphones, equalizerShown) { EqualizerProfiles.activeProfile?.name?.takeIf { Settings.shared.equalizerEnabled } }
+    val switched by WakanHeadphoneEq.switched.collectAsState()
+    val profile = remember(headphones, switched, equalizerShown) { EqualizerProfiles.activeProfile?.name?.takeIf { Settings.shared.equalizerEnabled } }
     val state =
         listOf(
             name?.let { stringResource(Res.string.wakan_conn_eq_headphones, it) } ?: stringResource(Res.string.wakan_conn_eq_none),
