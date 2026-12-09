@@ -212,4 +212,10 @@
     <string name="wakan_pc_stop">Arrêter l’envoi vers le PC</string>
     <string name="wakan_send_remote_title">Sur %1$s</string>
     <string name="wakan_send_search_off">La recherche des télés est désactivée.</string>
+    <string name="wakan_sub_sync_title">Synchro des sous-titres</string>
+    <string name="wakan_sub_sync_desc">Le texte arrive avant la voix : choisissez Plus tard. Il arrive après la voix : choisissez Plus tôt.</string>
+    <string name="wakan_sub_sync_earlier">Plus tôt</string>
+    <string name="wakan_sub_sync_later">Plus tard</string>
+    <string name="wakan_sub_sync_value">Décalage : %1$s s</string>
+    <string name="wakan_sub_sync_reset">Remettre à zéro</string>
 </resources>

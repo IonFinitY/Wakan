@@ -20,9 +20,9 @@ import kotlinx.serialization.json.contentOrNull
 
 /** A French subtitle file found on the internet for a film or an episode. */
 data class IptvSubtitle(
-    val url: String,
-    /** "srt", "vtt" or "ass": how the player must read it. */
-    val format: String,
+    val cues: List<SubtitleCue>,
+    /** The speed of the copy it was timed for (see [IptvSubtitleTiming]); null when nothing tells. */
+    val fps: Double?,
     val number: Int,
 )
 
@@ -51,7 +51,7 @@ object IptvSubtitles {
     private val client by lazy { createHttpClient() }
     private val cache = HashMap<String, List<IptvSubtitle>>()
     private val languages = setOf("fre", "fra", "fr")
-    private val formats = setOf("srt", "vtt", "ass", "ssa")
+    private val formats = setOf("srt", "vtt")
 
     /** Up to five French subtitles for [ref], the most fitting first; [title] is the name shown to the user. */
     suspend fun french(
@@ -86,13 +86,48 @@ object IptvSubtitles {
                 .filter { it.text("lang")?.lowercase() in languages }
                 .mapNotNull { item ->
                     val url = item.text("url") ?: return@mapNotNull null
-                    // Unnamed files are SubRip, the catalog's usual kind; MicroDVD (.sub) is not readable.
-                    val format = item.text("subtitleFileName")?.substringAfterLast('.', "srt")?.lowercase() ?: "srt"
-                    if (format !in formats) null else url to format
+                    val fileName = item.text("subtitleFileName")
+                    // Unnamed files are SubRip, the catalog's usual kind; MicroDVD (.sub) and styled ASS
+                    // are left out, and so are files covering only half the film ("cd1").
+                    val format = fileName?.substringAfterLast('.', "srt")?.lowercase() ?: "srt"
+                    if (format !in formats || IptvSubtitleTiming.isPart(fileName)) return@mapNotNull null
+                    val fps =
+                        when (item.text("fpsMilli")?.toIntOrNull()) {
+                            25000 -> IptvSubtitleTiming.PAL_FPS
+                            23976, 24000 -> IptvSubtitleTiming.FILM_FPS
+                            else -> null
+                        }
+                    Triple(url, fps, fileName)
                 }.distinctBy { it.first }
+                .take(MAX_DOWNLOADED)
+        val read =
+            found.mapNotNull { (url, fps, fileName) ->
+                val cues =
+                    runCatching { IptvSubtitleTiming.parse(client.get(url).bodyAsText()) }
+                        .onFailure { log("subtitles download failed: ${it::class.simpleName}") }
+                        .getOrNull()
+                        ?.takeIf { it.size >= MIN_CUES }
+                        ?: return@mapNotNull null
+                Triple(cues, fps, fileName)
+            }
+        // A file without a stated speed takes it from a file of known speed sharing its lines.
+        val known = read.filter { it.second != null }
+        val timed =
+            read.map { (cues, fps, fileName) ->
+                val speed =
+                    fps ?: known.firstNotNullOfOrNull { (reference, referenceFps, _) ->
+                        IptvSubtitleTiming.inferredFps(reference, referenceFps!!, cues)
+                    }
+                log("subtitles file=$fileName cues=${cues.size} fps=${fps ?: "?"} → ${speed ?: "?"}")
+                cues to speed
+            }
+        // Files of known speed first (they can be put right), the cinema's speed before the others.
+        val result =
+            timed
+                .sortedBy { (_, fps) -> if (fps == IptvSubtitleTiming.FILM_FPS) 0 else if (fps != null) 1 else 2 }
                 .take(5)
-                .mapIndexed { index, (url, format) -> IptvSubtitle(url, format, index + 1) }
-        return found.also { cache[ref] = it }
+                .mapIndexed { index, (cues, fps) -> IptvSubtitle(cues, fps, index + 1) }
+        return result.also { cache[ref] = it }
     }
 
     private suspend fun imdbFromTmdb(
@@ -146,4 +181,7 @@ object IptvSubtitles {
     }
 
     private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+
+    private const val MAX_DOWNLOADED = 8
+    private const val MIN_CUES = 50
 }
