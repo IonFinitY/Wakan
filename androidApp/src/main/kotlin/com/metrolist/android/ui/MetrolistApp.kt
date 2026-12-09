@@ -4,7 +4,9 @@ package com.metrolist.android.ui
 
 import com.metrolist.android.wakan.WakanLocalVideos
 import com.metrolist.android.wakan.WakanSmartShuffleEffect
+import com.metrolist.android.wakan.WakanPc
 import com.metrolist.android.wakan.WakanPcEffect
+import com.metrolist.android.wakan.WakanSend
 import com.metrolist.android.wakan.WakanTvTogether
 import com.metrolist.android.wakan.WakanTvTogetherRoutes
 import com.metrolist.android.wakan.WakanVideoProgressEffect
@@ -314,7 +316,6 @@ import com.metrolist.shared.model.ArtistTiny
 import com.metrolist.shared.model.BuiltinPlaylist
 import com.metrolist.shared.model.SearchFilter
 import com.metrolist.shared.model.SongItem
-import com.metrolist.shared.model.isVideoSong
 import com.metrolist.shared.playback.LocalPlayerSession
 import com.metrolist.shared.playlistimport.PlaylistImportProgressCard
 import com.metrolist.shared.playlistimport.PlaylistImportStatusManager
@@ -1203,10 +1204,21 @@ fun MetrolistApp(
                     var lyricsVisible by remember { mutableStateOf(false) }
                     val activeImport by PlaylistImportStatusManager.activeImport.collectAsState()
                     val hostView = LocalView.current
+                    val playbackResource by playerConnection.currentPlaybackResource.collectAsState()
+                    val isVideoModeActive by playerConnection.isVideoModeActive.collectAsState()
+                    val isVideoViewerVisible by playerConnection.isVideoViewerVisible.collectAsState()
+                    // Wakan: a video whose picture is shown (video mode, or a video watch screen) keeps the screen
+                    // on while it plays, like YouTube does; the same song heard in audio mode does not.
+                    val videoPictureShown =
+                        shouldShowMusicVideoSurface(
+                            isVideoModeActive = isVideoModeActive,
+                            isVideoViewerVisible = isVideoViewerVisible,
+                            hasVideo = playbackResource?.hasVideo == true,
+                        ) ||
+                            immersiveContent.value
                     val keepScreenOn =
                         (isPlayerExpanded && Settings.shared.keepScreenOnMode.keepsAwake(isPlaying, lyricsVisible)) ||
-                            // Wakan: a playing video keeps the screen on, like YouTube does.
-                            (isPlaying && currentSong?.isVideoSong == true) ||
+                            (isPlaying && videoPictureShown) ||
                             (currentRoute in setOf(Screen.PlaylistImport, Screen.BackupRestore) && activeImport?.isRunning == true)
                     DisposableEffect(hostView, keepScreenOn) {
                         hostView.keepScreenOn = keepScreenOn
@@ -1424,9 +1436,6 @@ fun MetrolistApp(
 
                     val isPlayerConnected by playerConnection.isConnected.collectAsState()
                     val videoPlayer = if (isPlayerConnected) playerConnection.videoPlayer else null
-                    val playbackResource by playerConnection.currentPlaybackResource.collectAsState()
-                    val isVideoModeActive by playerConnection.isVideoModeActive.collectAsState()
-                    val isVideoViewerVisible by playerConnection.isVideoViewerVisible.collectAsState()
                     val activity = remember(context) { context.findActivity() }
                     val videoSize = videoPlayer?.videoSize
                     val hasVideo =
@@ -1619,13 +1628,13 @@ fun MetrolistApp(
                                                 val topBarActions: @Composable RowScope.() -> Unit = {
                                                     // Wakan: "send to" the PC screen or a TV, for all of IPTV, before opening anything.
                                                     if (displayedTopBarRoute == Screen.Tv) {
-                                                        val sendingTv by com.metrolist.android.wakan.WakanSend.tv.collectAsState()
-                                                        val sendingPc by com.metrolist.android.wakan.WakanPc.connected.collectAsState()
+                                                        val sendingTv by WakanSend.tv.collectAsState()
+                                                        val sendingPc by WakanPc.connected.collectAsState()
                                                         TopBarIconButton(
                                                             floating = useFloatingTopBar,
                                                             onClick = {
-                                                                com.metrolist.android.wakan.WakanSend.open(
-                                                                    com.metrolist.android.wakan.WakanSend.Iptv(somethingOpen = false),
+                                                                WakanSend.open(
+                                                                    WakanSend.Iptv(somethingOpen = false),
                                                                 )
                                                             },
                                                             modifier =

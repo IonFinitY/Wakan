@@ -2,6 +2,7 @@ package com.metrolist.android.data
 
 import com.metrolist.android.wakan.WakanLocalVideos
 import com.metrolist.android.wakan.WakanVideoHistory
+import com.metrolist.android.wakan.isWakanVideo
 import com.metrolist.shared.api.lastfm.LastFmListen
 import com.metrolist.shared.db.HistoryCursor
 import com.metrolist.shared.db.HistoryStatGroup
@@ -173,6 +174,7 @@ class PlayHistoryRepository(
     ) = withContext(Dispatchers.IO) {
         if (song.id.isBlank()) return@withContext
         // Wakan: videos from the Videos tab go to Wakan's own video history, not to music statistics.
+        if (song.isWakanVideo) WakanVideoHistory.markPlaying(song.id)
         if (WakanVideoHistory.recordWatch(song.id, playTimeMs)) return@withContext
         if (WakanLocalVideos.isLocalId(song.id)) return@withContext
         database.withDatabaseTransaction {

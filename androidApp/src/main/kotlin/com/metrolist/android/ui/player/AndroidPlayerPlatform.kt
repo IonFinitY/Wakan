@@ -51,6 +51,7 @@ import com.metrolist.android.ui.download.rememberDownloadPermissionGate
 import com.metrolist.android.ui.screens.PlayerDeviceConnectSheet
 import com.metrolist.android.ui.theme.SystemBarAppearance
 import com.metrolist.android.utils.shareImage
+import com.metrolist.android.wakan.WakanSend
 import com.metrolist.shared.api.artwork.CanvasContentSource
 import com.metrolist.shared.api.artwork.YouTubeCanvasClip
 import com.metrolist.shared.api.lyrics.LyricsUtils
@@ -182,7 +183,7 @@ class AndroidPlayerPlatform(
             }
         }
         // Wakan: one "send to" button, then the PC screen or a TV.
-        return { com.metrolist.android.wakan.WakanSend.open(com.metrolist.android.wakan.WakanSend.Music(openDevices.takeIf { Settings.shared.castEnabled })) }
+        return { WakanSend.open(WakanSend.Music(openDevices.takeIf { Settings.shared.castEnabled })) }
     }
 
     @Composable

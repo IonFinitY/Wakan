@@ -25,13 +25,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
 
+private const val VIDEO_MARK = "#wakan-video"
+
 /**
  * Listen Together's view of playback in Wakan: the music player, or the IPTV player while one is open
  * (see [WakanTvTogether]). A host publishes what it watches; a guest opens what the host watches.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-private const val VIDEO_MARK = "#wakan-video"
-
 class WakanTogetherPlayback(
     private val music: ListenTogetherPlayback,
     private val scope: CoroutineScope,
@@ -137,19 +137,12 @@ class WakanTogetherPlayback(
 
     override suspend fun setPlayingFromRemote(playing: Boolean) {
         val session = tv ?: return music.setPlayingFromRemote(playing)
-        withContext(Dispatchers.Main) {
-            session.player.playWhenReady = playing
-            session.refresh()
-        }
+        withContext(Dispatchers.Main) { session.setPlaying(playing) }
     }
 
     override suspend fun seekToFromRemote(positionMs: Long) {
         val session = tv ?: return music.seekToFromRemote(positionMs)
-        if (session.target is WakanTvTogether.Target.Live) return
-        withContext(Dispatchers.Main) {
-            session.player.seekTo(positionMs)
-            session.refresh()
-        }
+        withContext(Dispatchers.Main) { session.seekTo(positionMs) }
     }
 
     override suspend fun setPlaybackSpeedFromRemote(speed: Float) {

@@ -67,11 +67,6 @@ object WakanVideoRepository {
         return WakanVideoParser.parseWatchNext(videoId, response.json("next"))
     }
 
-    suspend fun relatedContinuation(continuation: String): WakanVideoPage {
-        val response = innerTube.next(client, continuation = continuation)
-        return WakanVideoParser.parseFeed(response.json("next-continuation"))
-    }
-
     // Votes and subscriptions go through Metrolist's existing account calls: a like on
     // music.youtube.com and on www.youtube.com is the same like on the same account.
     suspend fun setLikeStatus(

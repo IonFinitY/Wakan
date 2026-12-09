@@ -44,7 +44,8 @@ object WakanVariety {
                     .mostPlayedSongs(since, limit = TOP_SONGS)
                     .first()
                     .map { it.song.id }
-                    .filter { it !in queued && !WakanVideoHistory.isWakanVideo(it) }
+                    // Phone files have no YouTube radio to start from.
+                    .filter { it !in queued && !WakanVideoHistory.isWakanVideo(it) && !WakanLocalVideos.isLocalId(it) }
                     .randomOrNull()
             }.getOrNull()
         }

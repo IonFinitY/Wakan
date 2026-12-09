@@ -218,4 +218,6 @@
     <string name="wakan_sub_sync_later">Plus tard</string>
     <string name="wakan_sub_sync_value">Décalage : %1$s s</string>
     <string name="wakan_sub_sync_reset">Remettre à zéro</string>
+    <string name="wakan_pc_pair_address">Son adresse sur le réseau : %1$s</string>
+    <string name="wakan_send_google_cast">Chromecast / Android TV</string>
 </resources>

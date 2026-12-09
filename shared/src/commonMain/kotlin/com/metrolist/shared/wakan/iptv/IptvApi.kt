@@ -10,6 +10,7 @@ import com.metrolist.shared.network.createHttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.encodeURLParameter
+import io.ktor.http.encodeURLPathPart
 import io.ktor.http.isSuccess
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -276,18 +277,20 @@ class IptvApi(
     }
 
     /** Live streams are asked as HLS first, which the player handles best; MPEG-TS is the fallback. */
-    fun liveUrls(stream: IptvStream): List<String> =
-        listOf("m3u8", "ts").map { "${account.base}/live/${account.username}/${account.password}/${stream.id}.$it" }
+    fun liveUrls(stream: IptvStream): List<String> = listOf("m3u8", "ts").map { "${account.base}/live/$codes/${stream.id}.$it" }
 
     fun movieUrl(
         id: Long,
         extension: String?,
-    ): String = "${account.base}/movie/${account.username}/${account.password}/$id.${extension ?: "mp4"}"
+    ): String = "${account.base}/movie/$codes/$id.${extension ?: "mp4"}"
 
     fun episodeUrl(
         id: Long,
         extension: String?,
-    ): String = "${account.base}/series/${account.username}/${account.password}/$id.${extension ?: "mp4"}"
+    ): String = "${account.base}/series/$codes/$id.${extension ?: "mp4"}"
+
+    // In the path the codes are escaped too: a "/" or "?" in a password would break the address.
+    private val codes get() = "${account.username.encodeURLPathPart()}/${account.password.encodeURLPathPart()}"
 
     private companion object {
         val client by lazy { createHttpClient() }

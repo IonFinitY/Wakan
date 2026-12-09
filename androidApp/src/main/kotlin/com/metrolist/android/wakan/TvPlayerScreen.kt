@@ -16,6 +16,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -79,6 +80,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.metrolist.android.playback.LocalPlayerConnection
+import com.metrolist.android.utils.isAndroidTv
 import com.metrolist.android.ui.LocalImmersiveContent
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.back
@@ -96,6 +98,7 @@ import com.metrolist.shared.wakan.iptv.IptvApi
 import com.metrolist.shared.wakan.iptv.IptvChannel
 import com.metrolist.shared.wakan.iptv.IptvEpg
 import com.metrolist.shared.wakan.iptv.IptvLive
+import com.metrolist.shared.wakan.iptv.IptvLiveCatalog
 import com.metrolist.shared.wakan.iptv.IptvProgram
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -117,16 +120,22 @@ fun TvPlayerScreen(
 ) {
     val context = LocalContext.current
     val account = remember { IptvAccounts.current() } ?: return
-    val catalog by produceState<List<IptvChannel>?>(null) {
-        value = runCatching { IptvLive.visible(IptvLive.catalog(account)) }.getOrNull()
+    val catalog by produceState<IptvLiveCatalog?>(null) {
+        value = runCatching { IptvLive.catalog(account) }.getOrNull()
     }
-    val channels =
+    val all =
         catalog ?: run {
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             return
         }
+    val channels = remember(all) { IptvLive.visible(all) }
     val zapList = remember(channels) { WakanTvSession.zapList.ifEmpty { channels } }
-    val start = remember(channels) { channels.firstOrNull { it.key == channelKey } ?: zapList.firstOrNull() } ?: return
+    // Looked up in the whole list (a channel of another country, sent by Listen Together): never another channel instead.
+    val start = remember(all) { all.channels.firstOrNull { it.key == channelKey } }
+    if (start == null) {
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { IptvFailureMessage() }
+        return
+    }
     var current by remember { mutableStateOf(start) }
     var previous by remember { mutableStateOf<IptvChannel?>(null) }
     var listOpen by remember { mutableStateOf(false) }
@@ -142,6 +151,7 @@ fun TvPlayerScreen(
     LaunchedEffect(Unit) { if (playerConnection?.isPlaying?.value == true) playerConnection.togglePlayPause() }
 
     val api = remember(account) { IptvApi(account) }
+    val quality = remember { if (context.isAndroidTv()) IptvLive.TV_QUALITY else IptvLive.PHONE_QUALITY }
     val player =
         remember {
             // Providers answer the secure address with a redirect to a plain one: allow it.
@@ -169,7 +179,7 @@ fun TvPlayerScreen(
         IptvLive.markWatched(current)
         failed = false
         infoVisible++
-        val candidates = current.versions.flatMap { stream -> api.liveUrls(stream) }
+        val candidates = IptvLive.versions(current, quality).flatMap { stream -> api.liveUrls(stream) }
         onTv?.let { tv ->
             player.stop()
             WakanSend.sendIptv(tv, IptvSendItem("live:${current.key}", current.name, live = true, urls = candidates))
@@ -197,6 +207,8 @@ fun TvPlayerScreen(
             }
         }
         var index = 0
+        // Failures in a row: once one plays, a later hiccup goes round the versions again instead of ending on "failed".
+        var failures = 0
 
         fun start() {
             val url = candidates[index]
@@ -213,8 +225,26 @@ fun TvPlayerScreen(
         val listener =
             object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
-                    index++
-                    if (index < candidates.size) start() else failed = true
+                    // Fallen behind the live window: the same stream, back at the live edge.
+                    if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                        player.seekToDefaultPosition()
+                        player.prepare()
+                        return
+                    }
+                    failures++
+                    if (failures >= candidates.size) {
+                        failed = true
+                        return
+                    }
+                    index = (index + 1) % candidates.size
+                    start()
+                }
+
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState == Player.STATE_READY) {
+                        failures = 0
+                        failed = false
+                    }
                 }
             }
         player.addListener(listener)
@@ -243,8 +273,8 @@ fun TvPlayerScreen(
         subtitle = stringResource(Res.string.wakan_tv),
         thumbnail = current.logo,
     )
-    DisposableEffect(channels) {
-        val switch = { key: String -> channels.firstOrNull { it.key == key }?.let(::switchTo) != null }
+    DisposableEffect(all) {
+        val switch = { key: String -> all.channels.firstOrNull { it.key == key }?.let(::switchTo) != null }
         WakanTvTogether.switchLive = switch
         onDispose { if (WakanTvTogether.switchLive === switch) WakanTvTogether.switchLive = null }
     }
@@ -262,6 +292,11 @@ fun TvPlayerScreen(
 
     val focus = remember { FocusRequester() }
     LaunchedEffect(listOpen) { if (!listOpen) runCatching { focus.requestFocus() } }
+    // Up on the remote goes into the bar along the bottom (favourite, send, previous, back).
+    val barFocus = remember { FocusRequester() }
+    var barShown by remember { mutableStateOf(false) }
+    var barFocused by remember { mutableStateOf(false) }
+    BackHandler(enabled = barFocused) { runCatching { focus.requestFocus() } }
 
     Box(
         Modifier
@@ -271,6 +306,23 @@ fun TvPlayerScreen(
             .focusable()
             .onPreviewKeyEvent { event ->
                 if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN || listOpen) return@onPreviewKeyEvent false
+                // In the bar, left/right move between its buttons and OK presses them; down goes back to the picture.
+                if (barFocused) {
+                    when (event.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            runCatching { focus.requestFocus() }
+                            return@onPreviewKeyEvent true
+                        }
+
+                        KeyEvent.KEYCODE_DPAD_UP -> {
+                            return@onPreviewKeyEvent true
+                        }
+
+                        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                            return@onPreviewKeyEvent false
+                        }
+                    }
+                }
                 when (event.nativeKeyEvent.keyCode) {
                     KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                         listOpen = true
@@ -278,6 +330,8 @@ fun TvPlayerScreen(
                     }
 
                     KeyEvent.KEYCODE_DPAD_UP -> {
+                        // The first press shows the bar, the next one goes into it.
+                        if (barShown) runCatching { barFocus.requestFocus() }
                         infoVisible++
                         true
                     }
@@ -369,6 +423,10 @@ fun TvPlayerScreen(
             onSend = { WakanSend.open(WakanSend.Iptv(somethingOpen = true)) },
             sending = onTv != null || onPc,
             onBack = onNavigateBack,
+            focusRequester = barFocus,
+            focused = barFocused,
+            onFocusedChange = { barFocused = it },
+            onShownChange = { barShown = it },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
         AnimatedVisibility(
@@ -513,26 +571,36 @@ private fun InfoBar(
     onSend: () -> Unit,
     sending: Boolean,
     onBack: () -> Unit,
+    focusRequester: FocusRequester,
+    focused: Boolean,
+    onFocusedChange: (Boolean) -> Unit,
+    onShownChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var visible by remember { mutableStateOf(true) }
-    LaunchedEffect(visibleToken) {
+    LaunchedEffect(visibleToken, focused) {
         visible = true
+        // It stays while the remote is on its buttons: hiding them would leave the focus nowhere.
+        if (focused) return@LaunchedEffect
         delay(5_000)
         visible = false
     }
+    val shown = visible && !hidden
+    LaunchedEffect(shown) { onShownChange(shown) }
     val account = remember { IptvAccounts.current() }
     // Reset on each channel: the previous one's programme must not linger under the new name.
     val programs by produceState(IptvEpg.cached(channel), channel.key) {
         value = IptvEpg.cached(channel)
         if (value == null && account != null) value = IptvEpg.nowAndNext(account, channel)
     }
-    AnimatedVisibility(visible = visible && !hidden, enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
+    AnimatedVisibility(visible = shown, enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier =
                 Modifier
                     .fillMaxWidth()
+                    .onFocusChanged { onFocusedChange(it.hasFocus) }
+                    .focusGroup()
                     .background(Color.Black.copy(alpha = 0.7f))
                     .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
@@ -548,7 +616,8 @@ private fun InfoBar(
                 Text(channel.name, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 programs.orEmpty().forEachIndexed { index, program -> ProgramLines(program, isNext = index > 0) }
             }
-            IconButton(onClick = onToggleFavorite) {
+            // The remote lands on the favourite, not on back: OK pressed at once must not leave the channel.
+            IconButton(onClick = onToggleFavorite, modifier = Modifier.focusRequester(focusRequester)) {
                 Icon(
                     if (isFavorite) MetrolistIcons.Filled.Favorite else MetrolistIcons.Filled.FavoriteBorder,
                     contentDescription =

@@ -9,6 +9,7 @@ package com.metrolist.android.wakan
 import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.Format
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderReuseEvaluation
@@ -62,6 +63,27 @@ class WakanStallLogger(
                 stallStartedAt = 0L
             }
         }
+    }
+
+    // Buffering after a seek or on a new item is the player loading what was asked, not a freeze.
+    override fun onPositionDiscontinuity(
+        eventTime: AnalyticsListener.EventTime,
+        oldPosition: Player.PositionInfo,
+        newPosition: Player.PositionInfo,
+        reason: Int,
+    ) {
+        if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) resetStall()
+    }
+
+    override fun onMediaItemTransition(
+        eventTime: AnalyticsListener.EventTime,
+        mediaItem: MediaItem?,
+        reason: Int,
+    ) = resetStall()
+
+    private fun resetStall() {
+        wasReady = false
+        stallStartedAt = 0L
     }
 
     override fun onBandwidthEstimate(

@@ -3,9 +3,10 @@
 # Every night (and on every push to `wakan`):
 #   1. merges Metrolist's latest `main`; a conflict in translated strings keeps Metrolist's text,
 #      any other conflict stops here (GitHub then emails a failure and nothing is published);
-#   2. puts "Wakan" back in the displayed texts (scripts/wakan_rebrand.py);
+#   2. puts "Wakan" back in the displayed texts (scripts/wakan_rebrand.py), merge or not;
 #   3. builds the optimized app, signed with the shared debug key (secret WAKAN_DEBUG_KEYSTORE);
-#   4. publishes it as a GitHub release, which Wakan's built-in updater offers on the phone.
+#   4. only once it built, pushes the merge to `wakan` (on this repository, never on Metrolist's);
+#   5. publishes it as a GitHub release, which Wakan's built-in updater offers on the phone.
 name: Wakan update
 
 on:
@@ -46,6 +47,8 @@ jobs:
           set -euo pipefail
           git config user.name "Wakan update"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          start=$(git rev-parse HEAD)
+          # Fetch only: nothing is ever pushed to this remote.
           git remote add upstream https://github.com/MetrolistGroup/Metrolist.git
           git fetch --no-tags upstream main
           if git merge-base --is-ancestor upstream/main HEAD; then
@@ -66,18 +69,33 @@ jobs:
               fi
               git commit --no-edit
             fi
+          fi
+          # Every run, not only after a merge: a text added by hand can bring the old name back too.
+          if ! python3 scripts/wakan_rebrand.py --check; then
             python3 scripts/wakan_rebrand.py
+            python3 scripts/wakan_rebrand.py --check
             git add -A shared/src/commonMain/composeResources
-            git diff --cached --quiet || git commit -m "Restore the Wakan name after merging Metrolist"
-            git push origin HEAD:wakan
+            git diff --cached --quiet || git commit -m "Restore the Wakan name in the displayed texts"
+          fi
+          # Pushed to `wakan` by the "Push" step, and only after the build succeeded.
+          if [[ "$(git rev-parse HEAD)" != "$start" ]]; then
+            echo "push=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "push=false" >> "$GITHUB_OUTPUT"
           fi
           read -r name code < <(scripts/wakan_build.sh --print)
           echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "code=$code" >> "$GITHUB_OUTPUT"
-          if gh release view -R "$GITHUB_REPOSITORY" "v$name" >/dev/null 2>&1; then
-            echo "build=false" >> "$GITHUB_OUTPUT"
-          else
+          draft=$(gh release view -R "$GITHUB_REPOSITORY" "v$name" --json isDraft -q .isDraft 2>/dev/null || echo none)
+          if [[ "$draft" == "true" ]]; then
+            # Left over by a publish that failed half-way: start that release again.
+            gh release delete -R "$GITHUB_REPOSITORY" "v$name" --yes
+            draft=none
+          fi
+          if [[ "$draft" == "none" ]]; then
             echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
           fi
         env:
           GH_TOKEN: ${{ github.token }}
@@ -118,6 +136,14 @@ jobs:
           scripts/wakan_build.sh --no-daemon --no-configuration-cache -x :androidApp:lintVitalIzzy \
             "-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8"
 
+      # Reached only when the build above succeeded (or was not needed): a broken merge never lands on `wakan`.
+      - name: Push the merge
+        if: steps.merge.outputs.push == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git push origin HEAD:refs/heads/wakan
+
       - name: Publish the release
         if: steps.merge.outputs.build == 'true'
         shell: bash
@@ -129,6 +155,13 @@ jobs:
           # The updater looks for this file name.
           cp androidApp/build/outputs/apk/izzy/androidApp-izzy.apk "metrolist-android-$NAME.apk"
           notes=$(git log -1 --format='%h %s')
-          gh release create -R "$GITHUB_REPOSITORY" "v$NAME" "metrolist-android-$NAME.apk" \
+          # A draft first, published only once the app is attached: the updater never sees a release without it.
+          gh release create -R "$GITHUB_REPOSITORY" "v$NAME" --draft \
             --target "$(git rev-parse HEAD)" --title "Wakan $NAME" \
             --notes "Wakan $NAME — dernier changement : $notes"
+          if ! gh release upload -R "$GITHUB_REPOSITORY" "v$NAME" "metrolist-android-$NAME.apk" ||
+            ! gh release edit -R "$GITHUB_REPOSITORY" "v$NAME" --draft=false; then
+            gh release delete -R "$GITHUB_REPOSITORY" "v$NAME" --yes --cleanup-tag || true
+            echo "::error::The app could not be attached to release v$NAME; nothing was published."
+            exit 1
+          fi

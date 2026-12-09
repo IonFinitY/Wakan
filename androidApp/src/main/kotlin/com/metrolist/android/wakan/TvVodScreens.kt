@@ -88,6 +88,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.C
 import android.net.Uri
+import android.view.KeyEvent
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultDataSource
@@ -482,7 +483,7 @@ private fun PosterRow(
             modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp),
         )
         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(shows, key = { it.id }) { show -> PosterCard(show, onClick = { onOpenShow(show) }, modifier = Modifier.width(112.dp)) }
+            items(shows, key = ::posterKey) { show -> PosterCard(show, onClick = { onOpenShow(show) }, modifier = Modifier.width(112.dp)) }
         }
     }
 }
@@ -508,9 +509,12 @@ private fun PosterGrid(
                 Text(stringResource(Res.string.wakan_iptv_no_results), modifier = Modifier.padding(24.dp))
             }
         }
-        items(shows, key = { it.id }) { show -> PosterCard(show, onClick = { onOpenShow(show) }) }
+        items(shows, key = ::posterKey) { show -> PosterCard(show, onClick = { onOpenShow(show) }) }
     }
 }
+
+// A film and a series can share a number (an actor's page shows both): the kind is part of the key.
+private fun posterKey(show: IptvShow) = "show-${if (show.isSeries) "s" else "m"}${show.id}"
 
 /** A poster with the title under it; the title stands in when the provider has no picture. */
 @Composable
@@ -522,10 +526,10 @@ private fun PosterCard(
     // Back from its sheet, the remote finds itself on this poster again.
     Column(
         modifier
-            .focusReturn("show-${show.id}")
+            .focusReturn(posterKey(show))
             .tvFocusHighlight(RoundedCornerShape(10.dp))
             .clickable {
-                WakanTvSession.opening("show-${show.id}")
+                WakanTvSession.opening(posterKey(show))
                 onClick()
             }.padding(2.dp),
     ) {
@@ -924,7 +928,7 @@ fun TvVodPlayerScreen(
             player.prepare()
             return@LaunchedEffect
         }
-        val start = if (player.playbackState == Player.STATE_IDLE) IptvResume.position(id, episode) else player.currentPosition
+        val start = if (player.playbackState == Player.STATE_IDLE) pcPosition ?: IptvResume.position(id, episode) else player.currentPosition
         player.stop()
         val stream = WakanPc.Media("vod:$id", url, url.substringBefore('?').endsWith(".m3u8"), live = false, title, tvLabel, start)
         WakanPc.report.value = null
@@ -1032,7 +1036,8 @@ fun TvVodPlayerScreen(
     LaunchedEffect(player) {
         while (true) {
             delay(30_000)
-            val pc = WakanPc.report.value?.takeIf { WakanPc.media.value?.key == "vod:$id" }
+            // A computer still on "click to start" reports 0: that must not wipe the place the film was left at.
+            val pc = WakanPc.report.value?.takeIf { WakanPc.media.value?.key == "vod:$id" && it.positionMs > 0 }
             val tv = WakanIptvCast.state.value?.takeIf { it.key == "vod:$id" && it.positionMs > 0 }
             when {
                 tv != null -> {
@@ -1070,7 +1075,36 @@ fun TvVodPlayerScreen(
         } else {
             AndroidView(
                 factory = {
-                    PlayerView(it).apply {
+                    object : PlayerView(it) {
+                        private var heldOk = false
+
+                        // The timing button on screen is for touch (OK belongs to the controls): from a remote,
+                        // the menu or subtitles key, or OK held down, opens it while internet subtitles show.
+                        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                            val confirm = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER
+                            // Its release may have gone to the dialog: a new press starts afresh.
+                            if (confirm && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) heldOk = false
+                            if (confirm && heldOk && event.action == KeyEvent.ACTION_UP) {
+                                heldOk = false
+                                // Let go without clicking the control under the focus.
+                                return super.dispatchKeyEvent(KeyEvent.changeFlags(event, event.flags or KeyEvent.FLAG_CANCELED))
+                            }
+                            if (chosenSub == null) return super.dispatchKeyEvent(event)
+                            when {
+                                event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_CAPTIONS -> {
+                                    if (event.action == KeyEvent.ACTION_UP) syncOpen = true
+                                    return true
+                                }
+
+                                confirm && event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0 -> {
+                                    if (!heldOk) syncOpen = true
+                                    heldOk = true
+                                    return true
+                                }
+                            }
+                            return super.dispatchKeyEvent(event)
+                        }
+                    }.apply {
                         useController = true
                         // The subtitles button: off, the film's own, or the French ones found on the internet.
                         setShowSubtitleButton(true)
@@ -1207,18 +1241,16 @@ fun TvActorScreen(
         val shows =
             runCatching {
                 val countries = IptvVod.chosenCountries(IptvLive.chosenCountries(IptvLive.catalog(account)))
-                listOf(IptvVod.movies(account), IptvVod.series(account)).flatMap { catalog ->
-                    IptvVod.visibleShows(catalog, IptvVod.visibleShelves(catalog, countries), countries)
+                val catalogs = listOf(IptvVod.movies(account), IptvVod.series(account))
+                // Both whole catalogs are gone through: not on the main thread.
+                withContext(Dispatchers.Default) {
+                    catalogs.flatMap { catalog -> IptvVod.visibleShows(catalog, IptvVod.visibleShelves(catalog, countries), countries) }
                 }
             }.onFailure { wakanIptvLog(context, "actor catalog failed: ${it::class.simpleName}") }
                 .getOrDefault(emptyList())
         val found =
-            if (actor !=
-                null
-            ) {
-                IptvActors.matches(actor, shows)
-            } else {
-                shows.filter { it.cast?.contains(name, ignoreCase = true) == true }
+            withContext(Dispatchers.Default) {
+                if (actor != null) IptvActors.matches(actor, shows) else shows.filter { it.cast?.contains(name, ignoreCase = true) == true }
             }
         wakanIptvLog(context, "actor works=${actor?.workCount} searched=${shows.size} found=${found.size} lang=$language")
         value = actor to found

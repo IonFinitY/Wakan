@@ -15,16 +15,20 @@ import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import com.metrolist.shared.cast.IptvCastState
+import com.metrolist.shared.cast.WakanIptvCast
 import com.metrolist.shared.listentogether.PlaybackReadiness
 import com.metrolist.shared.model.ArtistTiny
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.ui.navigation.Navigator
 import com.metrolist.shared.ui.navigation.Screen
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * IPTV in Listen Together. The room only carries a track: an open IPTV player is published as one whose
@@ -71,7 +75,11 @@ object WakanTvTogether {
         }
     }
 
-    /** What the IPTV player on screen plays, and its state, read on the main thread. */
+    /**
+     * What the IPTV screen shows, and its state, read on the main thread. While it is sent to a TV or the
+     * computer, the phone's own player is stopped: the state and the room's commands are those of the TV
+     * or the computer.
+     */
     class Session(
         val target: Target,
         val song: SongItem,
@@ -82,18 +90,76 @@ object WakanTvTogether {
         val durationMs = MutableStateFlow(0L)
         val readiness = MutableStateFlow(PlaybackReadiness.BUFFERING)
 
+        // The key the TV and computer senders give it: see the IPTV screens.
+        private val sendKey =
+            when (target) {
+                is Target.Live -> "live:${target.channelKey}"
+                is Target.Vod -> "vod:${target.streamId}"
+            }
+
+        private fun onTv(): IptvCastState? = WakanIptvCast.state.value?.takeIf { WakanSend.tv.value != null && it.key == sendKey }
+
+        private fun onPc(): Boolean = WakanPc.media.value?.key == sendKey
+
         internal fun refresh() {
-            playing.value = player.playWhenReady
-            // A live channel has no shared timeline: everyone is simply on it.
-            positionMs.value = if (target is Target.Live) 0L else player.currentPosition.coerceAtLeast(0L)
-            durationMs.value = if (target is Target.Live) 0L else player.duration.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0L) ?: 0L
-            readiness.value =
-                when {
-                    player.playerError != null -> PlaybackReadiness.FAILED
-                    player.playbackState == Player.STATE_READY -> PlaybackReadiness.READY
-                    player.playbackState == Player.STATE_BUFFERING -> PlaybackReadiness.BUFFERING
-                    else -> readiness.value
+            val live = target is Target.Live
+            val tv = onTv()
+            val pc = WakanPc.report.value
+            when {
+                tv != null -> {
+                    playing.value = tv.playing
+                    positionMs.value = if (live) 0L else tv.positionMs
+                    durationMs.value = if (live) 0L else tv.durationMs
+                    readiness.value =
+                        when {
+                            tv.failed -> PlaybackReadiness.FAILED
+                            tv.buffering -> PlaybackReadiness.BUFFERING
+                            else -> PlaybackReadiness.READY
+                        }
                 }
+
+                onPc() -> {
+                    playing.value = WakanPc.mediaPlaying.value
+                    positionMs.value = if (live) 0L else pc?.positionMs ?: positionMs.value
+                    durationMs.value = if (live) 0L else pc?.durationMs ?: durationMs.value
+                    readiness.value = if (pc != null || live) PlaybackReadiness.READY else PlaybackReadiness.BUFFERING
+                }
+
+                else -> {
+                    playing.value = player.playWhenReady
+                    // A live channel has no shared timeline: everyone is simply on it.
+                    positionMs.value = if (live) 0L else player.currentPosition.coerceAtLeast(0L)
+                    durationMs.value = if (live) 0L else player.duration.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0L) ?: 0L
+                    readiness.value =
+                        when {
+                            player.playerError != null -> PlaybackReadiness.FAILED
+                            player.playbackState == Player.STATE_READY -> PlaybackReadiness.READY
+                            player.playbackState == Player.STATE_BUFFERING -> PlaybackReadiness.BUFFERING
+                            else -> readiness.value
+                        }
+                }
+            }
+        }
+
+        /** Play or pause from the room, where it plays. Called on the main thread. */
+        internal suspend fun setPlaying(playing: Boolean) {
+            when {
+                onTv() != null -> withContext(Dispatchers.IO) { if (playing) WakanIptvCast.play() else WakanIptvCast.pause() }
+                onPc() -> WakanPc.mediaPlaying.value = playing
+                else -> player.playWhenReady = playing
+            }
+            refresh()
+        }
+
+        /** A seek from the room, where it plays. Called on the main thread. */
+        internal suspend fun seekTo(positionMs: Long) {
+            if (target is Target.Live) return
+            when {
+                onTv() != null -> withContext(Dispatchers.IO) { WakanIptvCast.seekTo(positionMs) }
+                onPc() -> WakanPc.seekMedia(positionMs)
+                else -> player.seekTo(positionMs)
+            }
+            refresh()
         }
     }
 

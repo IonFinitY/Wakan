@@ -73,6 +73,7 @@ import com.metrolist.shared.generated.resources.wakan_pc_forget
 import com.metrolist.shared.generated.resources.wakan_pc_forgotten
 import com.metrolist.shared.generated.resources.wakan_pc_page_denied
 import com.metrolist.shared.generated.resources.wakan_pc_page_pair
+import com.metrolist.shared.generated.resources.wakan_pc_pair_address
 import com.metrolist.shared.generated.resources.wakan_pc_pair_allow
 import com.metrolist.shared.generated.resources.wakan_pc_pair_deny
 import com.metrolist.shared.generated.resources.wakan_pc_pair_text
@@ -83,10 +84,14 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import com.metrolist.shared.wakan.pc.PcReport
 import com.metrolist.shared.wakan.pc.WakanPcServer
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
@@ -116,7 +121,11 @@ object WakanPc {
         val atMs: Long,
     )
 
-    private var server: WakanPcServer? = null
+    @Volatile private var server: WakanPcServer? = null
+
+    // Starting and stopping take turns, and run to their end even when the screen that asked closes.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val lifecycle = Mutex()
     val address = MutableStateFlow<String?>(null)
     val directAddress = MutableStateFlow<String?>(null)
 
@@ -124,7 +133,7 @@ object WakanPc {
     private var multicastLock: WifiManager.MulticastLock? = null
     val running = MutableStateFlow(false)
 
-    /** True while a computer's page is open on the address. */
+    /** True while a computer's page, started by its user, is open on the address: it takes over playback. */
     val connected = MutableStateFlow(false)
     val report = MutableStateFlow<PcReport?>(null)
 
@@ -133,7 +142,7 @@ object WakanPc {
     val media = MutableStateFlow<Media?>(null)
     val mediaPlaying = MutableStateFlow(true)
 
-    @Volatile private var lastVisit = 0L
+    @Volatile private var lastStarted = 0L
 
     @Volatile private var music = Music(null, false, 0, 0)
 
@@ -145,10 +154,19 @@ object WakanPc {
 
     @Volatile private var seekTo = -1L
 
-    suspend fun start(context: Context) {
+    fun start(context: Context) {
+        val app = context.applicationContext
+        scope.launch { lifecycle.withLock { startLocked(app) } }
+    }
+
+    fun stop() {
+        scope.launch { lifecycle.withLock { stopLocked() } }
+    }
+
+    private suspend fun startLocked(context: Context) {
         if (server != null) return
         multicastLock =
-            (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)
+            (context.getSystemService(Context.WIFI_SERVICE) as? WifiManager)
                 ?.createMulticastLock("wakan-pc")
                 ?.apply {
                     setReferenceCounted(false)
@@ -167,19 +185,22 @@ object WakanPc {
                 denied = getString(Res.string.wakan_pc_page_denied),
             )
         val created =
-            WakanPcServer(token, texts, ::now) { visit ->
-                lastVisit = System.currentTimeMillis()
-                report.value = visit
+            WakanPcServer(token, texts, ::now) { started, visit ->
+                if (started) lastStarted = System.currentTimeMillis()
+                visit?.let { report.value = it }
             }
+        address.value = withContext(Dispatchers.IO) { runCatching { created.start() }.getOrNull() }
         server = created
-        address.value = withContext(Dispatchers.IO) { created.start() }
         directAddress.value = created.directAddress?.takeIf { it != address.value }
         running.value = true
     }
 
-    fun stop() {
-        server?.stop()
-        server = null
+    private suspend fun stopLocked() {
+        server?.let { stopping ->
+            server = null
+            withContext(Dispatchers.IO) { stopping.stop() }
+        }
+        lastStarted = 0
         address.value = null
         directAddress.value = null
         multicastLock?.takeIf { it.isHeld }?.release()
@@ -200,11 +221,17 @@ object WakanPc {
 
     /** A new key: every computer let in so far must ask the phone again. */
     suspend fun forgetComputers(context: Context) {
-        Settings.shared.wakanPcToken = ""
-        if (server != null) {
-            stop()
-            start(context)
-        }
+        val app = context.applicationContext
+        scope
+            .launch {
+                lifecycle.withLock {
+                    Settings.shared.wakanPcToken = ""
+                    if (server != null) {
+                        stopLocked()
+                        startLocked(app)
+                    }
+                }
+            }.join()
     }
 
     /** The first of [urls] the provider answers, as the phone's own player would settle on. */
@@ -240,7 +267,8 @@ object WakanPc {
                 positionMs = player?.currentPositionMs() ?: 0,
                 atMs = System.currentTimeMillis(),
             )
-        connected.value = running.value && System.currentTimeMillis() - lastVisit < 3_000
+        // A page that misses a few visits (a Wi-Fi blip, a busy computer) keeps playback for a while.
+        connected.value = running.value && System.currentTimeMillis() - lastStarted < DISCONNECT_MS
         pairRequests.value = server?.pendingPairs().orEmpty()
     }
 
@@ -287,24 +315,31 @@ object WakanPc {
 
     /** The music player falls silent while the computer plays its track. */
     internal fun musicOnPc(): Boolean = connected.value && media.value == null && contentKey?.startsWith("y:") == true
+
+    private const val DISCONNECT_MS = 10_000L
 }
 
 /** Keeps [WakanPc] informed of the music player, and the phone silent while the computer plays. */
 @Composable
 fun WakanPcEffect(player: PlayerConnection?) {
     LaunchedEffect(player) {
-        var muted = false
+        // Unknown at first: the player may still be silent from before.
+        var muted: Boolean? = null
         var sinceMute = 0
-        while (isActive) {
-            WakanPc.tick(player)
-            val mute = WakanPc.musicOnPc()
-            // Applied again now and then: the player may restore its volume on its own.
-            if (mute != muted || (mute && ++sinceMute >= 8)) {
-                player?.setWakanPcMuted(mute)
-                muted = mute
-                sinceMute = 0
+        try {
+            while (isActive) {
+                WakanPc.tick(player)
+                val mute = WakanPc.musicOnPc()
+                // Applied again now and then: the player may restore its volume on its own.
+                if (mute != muted || (mute && ++sinceMute >= 8)) {
+                    player?.setWakanPcMuted(mute)
+                    muted = mute
+                    sinceMute = 0
+                }
+                delay(250)
             }
-            delay(250)
+        } finally {
+            if (muted == true) player?.setWakanPcMuted(false)
         }
     }
     WakanPcPairDialog()
@@ -321,7 +356,16 @@ private fun WakanPcPairDialog() {
         onDismissRequest = {},
         icon = { Icon(MetrolistIcons.Filled.Devices, contentDescription = null) },
         title = { Text(stringResource(Res.string.wakan_pc_pair_title)) },
-        text = { Text(stringResource(Res.string.wakan_pc_pair_text, who)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(Res.string.wakan_pc_pair_text, who))
+                Text(
+                    stringResource(Res.string.wakan_pc_pair_address, request.address),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
         confirmButton = {
             TextButton(onClick = { WakanPc.answerPair(request, true) }, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp))) {
                 Text(stringResource(Res.string.wakan_pc_pair_allow))
@@ -460,14 +504,16 @@ internal fun PcRemoteOverlay(
         Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         if (seekable) {
             report?.let { Text("${clock(it.positionMs)} / ${clock(it.durationMs)}", color = Color.White.copy(alpha = 0.8f)) }
+            // Until the computer says where it is, a jump would be from the start.
+            val at = report?.positionMs?.takeIf { it > 0 }
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilledIconButton(onClick = { WakanPc.seekMedia((report?.positionMs ?: 0) - 10_000) }, modifier = Modifier.tvFocusHighlight(CircleShape)) {
+                FilledIconButton(onClick = { at?.let { WakanPc.seekMedia(it - 10_000) } }, enabled = at != null, modifier = Modifier.tvFocusHighlight(CircleShape)) {
                     Icon(MetrolistIcons.Outlined.Replay, contentDescription = null)
                 }
                 FilledIconButton(onClick = { WakanPc.mediaPlaying.value = !playing }, modifier = Modifier.size(64.dp).tvFocusHighlight(CircleShape)) {
                     Icon(if (playing) MetrolistIcons.Filled.Pause else MetrolistIcons.Rounded.PlayArrow, contentDescription = null)
                 }
-                FilledIconButton(onClick = { WakanPc.seekMedia((report?.positionMs ?: 0) + 30_000) }, modifier = Modifier.tvFocusHighlight(CircleShape)) {
+                FilledIconButton(onClick = { at?.let { WakanPc.seekMedia(it + 30_000) } }, enabled = at != null, modifier = Modifier.tvFocusHighlight(CircleShape)) {
                     Icon(MetrolistIcons.Outlined.FastForward, contentDescription = null)
                 }
             }

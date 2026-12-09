@@ -20,10 +20,14 @@ import com.metrolist.shared.equalizer.searchAutoEqModels
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.wakan_eq_headphones
 import com.metrolist.shared.settings.Settings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.getString
 
 /**
@@ -40,8 +44,11 @@ object WakanHeadphoneEq {
             AudioDeviceInfo.TYPE_BLE_SPEAKER,
         )
 
-    // "" is the phone without headphones; null until the first look.
-    private var current: String? = null
+    // The output seen last: "" is the phone without headphones; null until the first look.
+    private val seen = MutableStateFlow<String?>(null)
+
+    // The output whose equalizer is in use, once switched to; null until the first switch.
+    private var applied: String? = null
     private var started = false
 
     fun start(context: Context) {
@@ -49,21 +56,34 @@ object WakanHeadphoneEq {
         started = true
         val app = context.applicationContext
         val audio = app.getSystemService(AudioManager::class.java) ?: return
+        // One switch at a time, in order: the state flow keeps only the latest output, so a switch
+        // still fetching its profile is followed by the newest output, never by the stale ones.
+        scope.launch {
+            seen.filterNotNull().collect { name ->
+                if (name == applied) return@collect
+                val previous = applied
+                applied = name
+                try {
+                    switch(app, previous, name)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    wakanIptvLog(app, "headphones '$name' eq switch failed: ${e::class.simpleName}")
+                }
+            }
+        }
         audio.registerAudioDeviceCallback(
             object : AudioDeviceCallback() {
-                override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = check(app, audio)
+                override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = check(audio)
 
-                override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = check(app, audio)
+                override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = check(audio)
             },
             Handler(Looper.getMainLooper()),
         )
     }
 
-    private fun check(
-        context: Context,
-        audio: AudioManager,
-    ) {
-        val name =
+    private fun check(audio: AudioManager) {
+        seen.value =
             audio
                 .getDevices(AudioManager.GET_DEVICES_OUTPUTS)
                 .firstOrNull { it.type in outputs }
@@ -71,10 +91,6 @@ object WakanHeadphoneEq {
                 ?.toString()
                 ?.trim()
                 .orEmpty()
-        val previous = current
-        if (name == previous) return
-        current = name
-        scope.launch { runCatching { switch(context, previous, name) } }
     }
 
     private suspend fun switch(
@@ -83,8 +99,16 @@ object WakanHeadphoneEq {
         name: String,
     ) {
         val choices = load().toMutableMap()
-        // What was in use until now belongs to the headphones (or the phone) that just left.
-        if (previous != null) choices[previous] = Choice(EqualizerProfiles.activeProfileId.orEmpty(), Settings.shared.equalizerEnabled)
+        val inUse = Choice(EqualizerProfiles.activeProfileId.orEmpty(), Settings.shared.equalizerEnabled)
+        if (previous != null) {
+            // What was in use until now belongs to the headphones (or the phone) that just left.
+            choices[previous] = inUse
+        } else if ("" !in choices && (name.isEmpty() || name !in choices)) {
+            // First look, on the phone or on headphones never seen: the setting in use is the phone's own.
+            choices[""] = inUse
+        }
+        // Saved before any download, so a failed fetch below cannot lose it.
+        save(choices)
         val known = choices[name]
         when {
             known != null -> {
@@ -92,8 +116,12 @@ object WakanHeadphoneEq {
                 Settings.shared.equalizerEnabled = known.enabled && known.profileId.isNotEmpty()
             }
 
-            name.isNotEmpty() -> {
-                val model = match(AutoEqCatalog.models(), name)
+            // Back on the phone with no setting of its own on record (the app started with headphones
+            // on): the headphones' correction must not stay on the speaker.
+            name.isEmpty() -> Settings.shared.equalizerEnabled = false
+
+            else -> {
+                val model = withContext(Dispatchers.Default) { match(AutoEqCatalog.models(), name) }
                 val entry = model?.entries?.let { entries -> entries.firstOrNull { "ANC on" in it.name } ?: entries.first() }
                 if (entry != null) {
                     val id = "autoeq:${entry.path}"

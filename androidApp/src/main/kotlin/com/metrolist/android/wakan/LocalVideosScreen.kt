@@ -52,6 +52,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import com.metrolist.android.LocalMiniPlayerBottomInset
 import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.playback.PlayerConnection
@@ -79,9 +82,13 @@ import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.screens.LibraryAutoPlaylist
 import com.metrolist.shared.wakan.WakanVideo
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.stringResource
 
 /** The local videos queued from a folder, kept for the watch screen's "up next" list. */
@@ -333,12 +340,9 @@ fun LocalVideoWatchScreen(onNavigateBack: () -> Unit) {
     val player = if (isConnected) playerConnection?.videoPlayer else null
     LaunchedEffect(player, currentSong?.id) {
         val video = player ?: return@LaunchedEffect
-        var size = video.videoSize
-        while (size.width == 0) {
-            delay(200)
-            size = video.videoSize
-        }
-        if (size.width > size.height && !fullscreen.isFullscreen) fullscreen.enter()
+        val songId = currentSong?.id ?: return@LaunchedEffect
+        val wide = withTimeoutOrNull(PICTURE_SIZE_TIMEOUT_MS) { video.widePictureOf(songId).first() } ?: return@LaunchedEffect
+        if (wide && !fullscreen.isFullscreen) fullscreen.enter()
     }
 
     val surface: @Composable (Modifier) -> Unit = { modifier ->
@@ -406,6 +410,41 @@ fun LocalVideoWatchScreen(onNavigateBack: () -> Unit) {
         }
     }
 }
+
+private const val PICTURE_SIZE_TIMEOUT_MS = 10_000L
+
+/**
+ * Whether the item [mediaId] has a wide picture, once it is the player's current item and its tracks
+ * are known: false for a file without picture. Never decided from a size the last item left behind.
+ */
+private fun Player.widePictureOf(mediaId: String): Flow<Boolean> =
+    callbackFlow {
+        fun fromTracks(): Boolean? {
+            if (currentMediaItem?.mediaId != mediaId || currentTracks.isEmpty) return null
+            val group = currentTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected } ?: return false
+            val format = (0 until group.length).firstOrNull(group::isTrackSelected)?.let(group::getTrackFormat) ?: return null
+            if (format.width <= 0 || format.height <= 0) return null
+            return if (format.rotationDegrees % 180 != 0) format.height > format.width else format.width > format.height
+        }
+        val listener =
+            object : Player.Listener {
+                override fun onEvents(
+                    player: Player,
+                    events: Player.Events,
+                ) {
+                    fromTracks()?.let { trySend(it) }
+                }
+
+                override fun onVideoSizeChanged(videoSize: VideoSize) {
+                    if (currentMediaItem?.mediaId == mediaId && videoSize.width > 0 && videoSize.height > 0) {
+                        trySend(videoSize.width * videoSize.pixelWidthHeightRatio > videoSize.height)
+                    }
+                }
+            }
+        fromTracks()?.let { trySend(it) }
+        addListener(listener)
+        awaitClose { removeListener(listener) }
+    }
 
 /** Plays the folder's songs from [startIndex] as music, without any YouTube radio after them. */
 fun PlayerConnection.playLocalMusic(

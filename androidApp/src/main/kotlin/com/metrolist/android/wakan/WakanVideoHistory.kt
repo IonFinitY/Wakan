@@ -25,8 +25,9 @@ import java.util.concurrent.ConcurrentHashMap
  * Metrolist's music history so music statistics and Wrapped stay about music.
  *
  * It holds what each video is (title, channel), every watch (when and for how long) and where
- * each video was left, for "continue watching" and the videos Wrapped. Except [register], all calls
- * do disk work: call them off the main thread.
+ * each video was left, for "continue watching" and the videos Wrapped. [prepare], [markPlaying],
+ * [markShortSeen], [isChannelHidden], [hideChannel] and [unhideChannel] are safe on the main thread;
+ * every other call does disk work: call it off the main thread.
  */
 object WakanVideoHistory {
     private const val DB_NAME = "wakan_video_history.db"
@@ -43,16 +44,32 @@ object WakanVideoHistory {
     private val helper by lazy { Helper(AndroidContextProvider.applicationContext) }
     private val db: SQLiteDatabase get() = helper.writableDatabase
 
-    // Writes run one at a time off the main thread; lists can call register() from a click.
+    // Writes run one at a time off the main thread, so the main-thread-safe calls can queue them from a click.
     private val writes = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val sessionIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val storedIds: Set<String> by lazy {
         buildSet { db.rawQuery("SELECT id FROM video", null).use { c -> while (c.moveToNext()) add(c.getString(0)) } }
     }
 
-    /** Remembers [video] as a Wakan video, so its plays go to this history and not to the music one. */
-    fun register(video: WakanVideo) {
-        sessionIds.add(video.id)
+    // Videos handed to the player but not started yet: queued "up next" ones may never play, and the
+    // same ID played later from the music side must stay music.
+    private val prepared = ConcurrentHashMap<String, WakanVideo>()
+
+    // Taken off "Continue watching" while playing: not saved again until another item plays.
+    private val forgotten: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** Keeps what [video] is until it really starts playing (see [markPlaying]). */
+    fun prepare(video: WakanVideo) {
+        prepared[video.id] = video
+    }
+
+    /**
+     * Files [id] as a Wakan video once it has really started, if it was handed to the player as one,
+     * so its plays go to this history and not to the music one.
+     */
+    fun markPlaying(id: String) {
+        val video = prepared[id] ?: return
+        sessionIds.add(id)
         writes.launch { runCatching { store(video) } }
     }
 
@@ -68,15 +85,22 @@ object WakanVideoHistory {
                 put("duration_sec", video.durationSeconds)
                 put("is_short", if (video.isShort) 1 else 0)
             }
-        // Keep what an earlier, richer listing knew when a later one lacks it (Shorts carry no channel).
-        db.rawQuery("SELECT channel_name, channel_id, channel_avatar, duration_sec FROM video WHERE id = ?", arrayOf(video.id)).use { c ->
-            if (c.moveToFirst()) {
-                if (video.channelName == null && !c.isNull(0)) values.put("channel_name", c.getString(0))
-                if (video.channelId == null && !c.isNull(1)) values.put("channel_id", c.getString(1))
-                if (video.channelAvatar == null && !c.isNull(2)) values.put("channel_avatar", c.getString(2))
-                if (video.durationSeconds == null && !c.isNull(3)) values.put("duration_sec", c.getLong(3))
+        // Keep what an earlier, richer listing knew when a later one lacks it (Shorts carry no channel,
+        // a Short opened from a link carries no title).
+        db
+            .rawQuery(
+                "SELECT channel_name, channel_id, channel_avatar, duration_sec, title, thumbnail FROM video WHERE id = ?",
+                arrayOf(video.id),
+            ).use { c ->
+                if (c.moveToFirst()) {
+                    if (video.channelName == null && !c.isNull(0)) values.put("channel_name", c.getString(0))
+                    if (video.channelId == null && !c.isNull(1)) values.put("channel_id", c.getString(1))
+                    if (video.channelAvatar == null && !c.isNull(2)) values.put("channel_avatar", c.getString(2))
+                    if (video.durationSeconds == null && !c.isNull(3)) values.put("duration_sec", c.getLong(3))
+                    if (video.title.isBlank() && !c.isNull(4)) values.put("title", c.getString(4))
+                    if (video.thumbnail.isNullOrBlank() && !c.isNull(5)) values.put("thumbnail", c.getString(5))
+                }
             }
-        }
         db.insertWithOnConflict("video", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
@@ -109,10 +133,15 @@ object WakanVideoHistory {
         }
     }
 
-    // Channels the user asked never to see again in the feeds and Shorts.
-    private val hiddenChannels: MutableSet<String> by lazy {
-        ConcurrentHashMap.newKeySet<String>().apply {
-            db.rawQuery("SELECT channel_id FROM hidden_channel", null).use { c -> while (c.moveToNext()) add(c.getString(0)) }
+    // Channels the user asked never to see again in the feeds and Shorts, read from disk in the
+    // background as soon as this history is first used, so a click never waits for the database.
+    private val hiddenChannels: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    init {
+        writes.launch {
+            runCatching {
+                db.rawQuery("SELECT channel_id FROM hidden_channel", null).use { c -> while (c.moveToNext()) hiddenChannels += c.getString(0) }
+            }
         }
     }
 
@@ -150,7 +179,11 @@ object WakanVideoHistory {
 
     fun unhideChannel(channelId: String) {
         hiddenChannels -= channelId
-        writes.launch { runCatching { db.delete("hidden_channel", "channel_id = ?", arrayOf(channelId)) } }
+        writes.launch {
+            // Again here: the background read of the hidden channels may have run in between.
+            hiddenChannels -= channelId
+            runCatching { db.delete("hidden_channel", "channel_id = ?", arrayOf(channelId)) }
+        }
     }
 
     /** Records a finished watch session. Returns false when [id] is not a Wakan video. */
@@ -178,7 +211,9 @@ object WakanVideoHistory {
         positionMs: Long,
         durationMs: Long,
     ) {
-        if (!isWakanVideo(id) || durationMs <= 0) return
+        // Phone videos have no row in the video table, so they resume but stay out of "Continue watching".
+        if (!isWakanVideo(id) && !WakanLocalVideos.isLocalVideoId(id)) return
+        if (durationMs <= 0 || id in forgotten) return
         db.insertWithOnConflict(
             "progress",
             null,
@@ -201,7 +236,13 @@ object WakanVideoHistory {
 
     /** Takes [id] off "Continue watching": it will start from the beginning next time. */
     fun forgetProgress(id: String) {
+        forgotten += id
         db.delete("progress", "video_id = ?", arrayOf(id))
+    }
+
+    /** Called when another item starts playing: progress taken off "Continue watching" is saved again. */
+    fun clearForgotten() {
+        forgotten.clear()
     }
 
     /** Unfinished videos, most recently watched first, with how far along each one is (0 to 1). */
@@ -212,19 +253,15 @@ object WakanVideoHistory {
                 SELECT v.id, v.title, v.thumbnail, v.channel_name, v.channel_id, v.channel_avatar, v.duration_sec, v.is_short,
                        p.position_ms, p.duration_ms
                 FROM progress p JOIN video v ON v.id = p.video_id
-                WHERE v.is_short = 0
+                WHERE v.is_short = 0 AND p.duration_ms >= $MIN_RESUMABLE_DURATION_MS
+                      AND p.position_ms >= $MIN_RESUME_MS AND p.position_ms <= p.duration_ms - $END_MARGIN_MS
                 ORDER BY p.updated_at DESC
                 LIMIT ?
                 """.trimIndent(),
-                arrayOf((limit * 3).toString()),
+                arrayOf(limit.toString()),
             ).use { c ->
                 buildList {
-                    while (c.moveToNext() && size < limit) {
-                        val position = c.getLong(8)
-                        val duration = c.getLong(9)
-                        if (!isResumable(position, duration)) continue
-                        add(c.toVideo() to (position.toFloat() / duration).coerceIn(0f, 1f))
-                    }
+                    while (c.moveToNext()) add(c.toVideo() to (c.getLong(8).toFloat() / c.getLong(9)).coerceIn(0f, 1f))
                 }
             }
 
@@ -236,7 +273,8 @@ object WakanVideoHistory {
         val totals =
             db.rawQuery(
                 """
-                SELECT COALESCE(SUM(w.watched_ms), 0), COUNT(DISTINCT w.video_id),
+                SELECT COALESCE(SUM(w.watched_ms), 0),
+                       COUNT(DISTINCT CASE WHEN v.is_short = 0 THEN w.video_id END),
                        COUNT(DISTINCT CASE WHEN v.is_short = 1 THEN w.video_id END),
                        COUNT(DISTINCT v.channel_id)
                 FROM watch w JOIN video v ON v.id = w.video_id

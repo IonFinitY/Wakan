@@ -10,8 +10,12 @@ import android.content.Context
 import java.io.File
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.Executors
 
 private const val MAX_LOG_BYTES = 200_000L
+
+// One thread, so the lines keep their order; callers are often on the main thread.
+private val logWriter = Executors.newSingleThreadExecutor()
 
 /**
  * Appends a line to Android/data/<package>/files/wakan-iptv-log.txt, readable over USB, to see why
@@ -21,9 +25,13 @@ fun wakanIptvLog(
     context: Context,
     line: String,
 ) {
-    runCatching {
-        val file = File(context.getExternalFilesDir(null) ?: return, "wakan-iptv-log.txt")
-        if (file.length() > MAX_LOG_BYTES) file.writeText("")
-        file.appendText(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss")) + " " + line + "\n")
+    val time = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"))
+    val app = context.applicationContext ?: context
+    logWriter.execute {
+        runCatching {
+            val file = File(app.getExternalFilesDir(null) ?: return@execute, "wakan-iptv-log.txt")
+            if (file.length() > MAX_LOG_BYTES) file.writeText("")
+            file.appendText("$time $line\n")
+        }
     }
 }

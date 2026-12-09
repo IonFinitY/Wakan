@@ -7,8 +7,10 @@
 package com.metrolist.shared.wakan.iptv
 
 import com.metrolist.shared.settings.Settings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 
 /** The groups the live channels are shown in, whatever the provider's own categories are. */
@@ -45,23 +47,38 @@ object IptvLive {
         cached = null
     }
 
-    /** The channel list, fetched once and kept for a few hours. [quality] orders each channel's versions. */
+    /**
+     * The channel list, fetched once and kept for a few hours. Versions come in [PHONE_QUALITY] order;
+     * [versions] gives them in another device's order. Read and parsed off the main thread: the list is big.
+     */
     suspend fun catalog(
         account: IptvAccount,
-        quality: List<IptvQuality> = PHONE_QUALITY,
         refresh: Boolean = false,
     ): IptvLiveCatalog =
-        mutex.withLock {
-            val now = Clock.System.now().toEpochMilliseconds()
-            cached?.takeIf { !refresh && it.first == account && now - loadedAtMs < MAX_AGE_MS }?.let { return it.second }
-            val (categoriesText, streamsText) = IptvCatalogs.raw(account, IptvSection.LIVE)
-            val categories = IptvParse.categories(categoriesText).associateBy { it.id }
-            val streams = IptvParse.live(streamsText)
-            build(streams, categories, quality).also {
-                cached = account to it
-                loadedAtMs = now
+        withContext(Dispatchers.Default) {
+            mutex.withLock {
+                val now = Clock.System.now().toEpochMilliseconds()
+                cached?.takeIf { !refresh && it.first == account && now - loadedAtMs < MAX_AGE_MS }?.let { return@withLock it.second }
+                val (categoriesText, streamsText) = IptvCatalogs.raw(account, IptvSection.LIVE)
+                val categories = IptvParse.categories(categoriesText).associateBy { it.id }
+                val streams = IptvParse.live(streamsText)
+                build(streams, categories, PHONE_QUALITY).also {
+                    cached = account to it
+                    loadedAtMs = now
+                }
             }
         }
+
+    /** [channel]'s versions, best first for a device that prefers [quality]. */
+    fun versions(
+        channel: IptvChannel,
+        quality: List<IptvQuality>,
+    ): List<IptvStream> = sortedByQuality(channel.versions, quality)
+
+    private fun sortedByQuality(
+        versions: List<IptvStream>,
+        quality: List<IptvQuality>,
+    ) = versions.sortedBy { quality.indexOf(it.parsed.quality).let { i -> if (i < 0) quality.size else i } }
 
     fun build(
         streams: List<IptvStream>,
@@ -73,7 +90,7 @@ object IptvLive {
                 .filter { it.parsed.name.isNotBlank() }
                 .groupBy { it.parsed.key }
                 .map { (key, versions) ->
-                    val sorted = versions.sortedBy { quality.indexOf(it.parsed.quality).let { i -> if (i < 0) quality.size else i } }
+                    val sorted = sortedByQuality(versions, quality)
                     val first = sorted.first()
                     val categoryNames = versions.mapNotNull { v -> v.categoryId?.let { categories[it]?.name } }
                     IptvChannel(
@@ -136,6 +153,7 @@ object IptvLive {
     }
 
     val PHONE_QUALITY = listOf(IptvQuality.FHD, IptvQuality.HD, IptvQuality.STANDARD, IptvQuality.RAW, IptvQuality.UHD, IptvQuality.LOW)
+    // The order an Android TV asks a channel's versions in (see [versions]).
     val TV_QUALITY = listOf(IptvQuality.RAW, IptvQuality.FHD, IptvQuality.UHD, IptvQuality.HD, IptvQuality.STANDARD, IptvQuality.LOW)
 
     private fun themeOf(
