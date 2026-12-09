@@ -6,7 +6,6 @@
     <string name="wakan_tab_subscriptions">Abonnements</string>
     <string name="wakan_tab_search">Recherche</string>
     <string name="wakan_shorts">Shorts</string>
-    <string name="wakan_search_videos_hint">Rechercher sur YouTube</string>
     <string name="wakan_sign_in_required">Connectez-vous avec votre compte Google pour voir vos recommandations et vos abonnements YouTube.</string>
     <string name="wakan_sign_in">Se connecter</string>
     <string name="wakan_load_error">Impossible de charger les vidéos.</string>
@@ -18,12 +17,9 @@
     <string name="wakan_dislike">Je n'aime pas</string>
     <string name="wakan_up_next">À suivre</string>
     <string name="wakan_live">EN DIRECT</string>
-    <string name="wakan_fullscreen">Plein écran</string>
-    <string name="wakan_exit_fullscreen">Quitter le plein écran</string>
     <string name="wakan_action_failed">YouTube a refusé l'action. Vérifiez que vous êtes connecté.</string>
     <string name="wakan_show_more">Afficher plus</string>
     <string name="wakan_show_less">Afficher moins</string>
-    <string name="wakan_channel_videos">Vidéos</string>
     <string name="wakan_resumed_at">Reprise à %1$s</string>
     <string name="wakan_video_wrapped_entry">Ton Wrapped vidéos %1$s</string>
     <string name="wakan_video_wrapped_entry_desc">Tes chaînes, tes vidéos et ton temps de visionnage</string>
@@ -90,7 +86,6 @@
     <string name="wakan_iptv_connected_no_date">Abonnement actif</string>
     <string name="wakan_iptv_forget">Retirer l’abonnement</string>
     <string name="wakan_iptv_settings_entry">TV en direct (IPTV)</string>
-    <string name="wakan_iptv_settings_entry_desc">Regarder votre abonnement Xtream dans Wakan</string>
     <string name="wakan_iptv_favorites">Favoris</string>
     <string name="wakan_iptv_recents">Regardées récemment</string>
     <string name="wakan_iptv_tnt">Chaînes TNT</string>
@@ -102,9 +97,7 @@
     <string name="wakan_iptv_theme_docs">Documentaires</string>
     <string name="wakan_iptv_theme_music">Musique</string>
     <string name="wakan_iptv_theme_other">Autres</string>
-    <string name="wakan_iptv_search_hint">Chercher une chaîne</string>
     <string name="wakan_iptv_loading_error">Impossible de charger les chaînes.</string>
-    <string name="wakan_iptv_countries">Pays</string>
     <string name="wakan_iptv_add_favorite">Ajouter aux favoris</string>
     <string name="wakan_iptv_remove_favorite">Retirer des favoris</string>
     <string name="wakan_iptv_next">Ensuite : %1$s</string>
@@ -126,11 +119,9 @@
     <string name="wakan_iptv_updating_guide">Mise à jour du guide des programmes…</string>
     <string name="wakan_iptv_update_failed">La mise à jour n’a pas pu aller au bout. Les listes d’avant sont gardées.</string>
     <string name="wakan_iptv_recently_added">Ajoutés récemment</string>
-    <string name="wakan_iptv_vod_search_hint">Chercher un titre ou un acteur</string>
     <string name="wakan_iptv_no_results">Rien trouvé</string>
     <string name="wakan_iptv_play">Lecture</string>
     <string name="wakan_iptv_season">Saison %1$d</string>
-    <string name="wakan_iptv_cast">Avec %1$s</string>
     <string name="wakan_iptv_director">Réalisé par %1$s</string>
     <string name="wakan_iptv_episode">%1$d. %2$s</string>
     <string name="wakan_iptv_genre_action">Action</string>
@@ -148,7 +139,6 @@
     <string name="wakan_iptv_genre_thriller">Thriller</string>
     <string name="wakan_iptv_genre_war">Guerre</string>
     <string name="wakan_iptv_genre_western">Western</string>
-    <string name="wakan_iptv_actor_title">Avec %1$s</string>
     <string name="wakan_iptv_actor_none">Aucun de ses films ou séries n’est dans ton abonnement.</string>
     <string name="wakan_iptv_actor_unknown">Ce nom n’a pas été trouvé parmi les acteurs.</string>
     <string name="wakan_iptv_search_actor">Films et séries avec « %1$s »</string>
@@ -285,4 +275,13 @@
     <string name="wakan_resume">Reprendre</string>
     <string name="wakan_resume_left_minutes">Encore %1$s min</string>
     <string name="wakan_resume_left_hours">Encore %1$s h %2$s</string>
+    <string name="wakan_search_filter_all_music">Toute la musique</string>
+    <string name="wakan_search_filter_music_videos">Clips</string>
+    <string name="wakan_search_music_error">Impossible de chercher la musique.</string>
+    <string name="wakan_search_tv_error">Impossible de chercher dans les listes TV.</string>
+    <string name="wakan_search_tv_updating">Mise à jour des listes TV : leurs résultats vont suivre.</string>
+    <string name="wakan_iptv_show_error">Impossible de charger ce titre.</string>
+    <string name="wakan_iptv_show_gone">Ce titre n’est plus dans les listes.</string>
+    <string name="wakan_iptv_film_failed">Ce film ne se lance pas pour le moment.</string>
+    <string name="wakan_iptv_episode_failed">Cet épisode ne se lance pas pour le moment.</string>
 </resources>

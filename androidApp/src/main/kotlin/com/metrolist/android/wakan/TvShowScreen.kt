@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -51,6 +52,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +67,8 @@ import com.metrolist.shared.generated.resources.wakan_iptv_episode
 import com.metrolist.shared.generated.resources.wakan_iptv_play
 import com.metrolist.shared.generated.resources.wakan_iptv_remove_favorite
 import com.metrolist.shared.generated.resources.wakan_iptv_season
+import com.metrolist.shared.generated.resources.wakan_iptv_show_error
+import com.metrolist.shared.generated.resources.wakan_iptv_show_gone
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.ChipShelf
 import com.metrolist.shared.ui.icons.MetrolistIcons
@@ -71,6 +77,7 @@ import com.metrolist.shared.wakan.iptv.IptvAccounts
 import com.metrolist.shared.wakan.iptv.IptvApi
 import com.metrolist.shared.wakan.iptv.IptvDetails
 import com.metrolist.shared.wakan.iptv.IptvEpisode
+import com.metrolist.shared.wakan.iptv.IptvResume
 import com.metrolist.shared.wakan.iptv.IptvShow
 import com.metrolist.shared.wakan.iptv.IptvSubtitles
 import com.metrolist.shared.wakan.iptv.IptvVod
@@ -89,10 +96,13 @@ fun TvShowScreen(
 ) {
     val account = remember { IptvAccounts.current() } ?: return
     val api = remember(account) { IptvApi(account) }
-    val show by produceState<IptvShow?>(null, id, series) {
-        val catalog = runCatching { if (series) IptvVod.series(account) else IptvVod.movies(account) }.getOrNull()
-        value = catalog?.shows?.firstOrNull { it.id == id }
+    var attempt by remember { mutableIntStateOf(0) }
+    // Null while loading; a failure, or a title gone from the lists since the last update, says so.
+    val found by produceState<Result<IptvShow?>?>(null, id, series, attempt) {
+        value = null
+        value = runCatching { if (series) IptvVod.series(account) else IptvVod.movies(account) }.map { catalog -> catalog.shows.firstOrNull { it.id == id } }
     }
+    val show = found?.getOrNull()
     val details by produceState<IptvDetails?>(null, id, series) {
         if (!series) value = runCatching { api.movieInfo(id) }.getOrNull()
     }
@@ -100,6 +110,23 @@ fun TvShowScreen(
         if (series) value = runCatching { api.seriesEpisodes(id) }.getOrDefault(emptyList())
     }
     var season by rememberSaveable(id) { mutableStateOf<Int?>(null) }
+    // Episodes left part way by an older version saved no series: now known, they join the "Continue" list.
+    LaunchedEffect(show, episodes) {
+        val current = show ?: return@LaunchedEffect
+        val list = episodes ?: return@LaunchedEffect
+        val undescribed = IptvResume.entries().filter { it.episode && it.info == null }.map { it.id }.toSet()
+        list.filter { it.id in undescribed }.forEach { episode ->
+            IptvResume.describe(
+                episode.id,
+                true,
+                IptvResume.Info(
+                    "${current.title} · ${episode.title}",
+                    episode.extension,
+                    IptvSubtitles.Ref.episode(id, episode.season, episode.number, current.year),
+                ),
+            )
+        }
+    }
 
     LazyColumn(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars),
@@ -114,7 +141,13 @@ fun TvShowScreen(
         }
         val current = show
         if (current == null) {
-            item(key = "loading") { WakanLoading() }
+            item(key = "loading") {
+                when {
+                    found == null -> WakanLoading()
+                    found?.isFailure == true -> WakanRetry(stringResource(Res.string.wakan_iptv_show_error)) { attempt++ }
+                    else -> WakanMessage(stringResource(Res.string.wakan_iptv_show_gone))
+                }
+            }
             return@LazyColumn
         }
         item(key = "head") {
@@ -267,17 +300,26 @@ internal fun Modifier.focusReturn(
 ): Modifier {
     val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
+    // Once the user presses a key here, where the focus goes is theirs.
+    var moved by remember { mutableStateOf(false) }
     LaunchedEffect(key) {
         if (WakanTvSession.returningTo(key) || first) {
             // The screen we leave hands focus to the first button when it goes, at the end of the
             // transition: keep it here until then.
             repeat(15) {
+                if (moved) return@LaunchedEffect
                 if (!focused) runCatching { focus.requestFocus() }
                 delay(100)
             }
         }
     }
-    return focusRequester(focus).onFocusChanged { focused = it.isFocused }
+    return focusRequester(focus)
+        .onFocusChanged { focused = it.isFocused }
+        .onPreviewKeyEvent {
+            // A key pressed here, not the end of the one that opened the screen.
+            if (it.type == KeyEventType.KeyDown) moved = true
+            false
+        }
 }
 
 @Composable

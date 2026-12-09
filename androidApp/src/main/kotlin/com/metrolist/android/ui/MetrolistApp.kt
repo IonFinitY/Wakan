@@ -3,6 +3,7 @@
 package com.metrolist.android.ui
 
 import com.metrolist.android.wakan.WakanLocalVideos
+import com.metrolist.android.wakan.WakanSearch
 import com.metrolist.android.wakan.WakanSmartShuffleEffect
 import com.metrolist.android.wakan.WakanPcEffect
 import com.metrolist.android.wakan.WakanConnections
@@ -522,6 +523,7 @@ fun MetrolistApp(
         SideEffect { startupPresentation?.homeRequired = currentRoute == Screen.Home }
         val navigator = remember(navigationState) { Navigator(navigationState) }
         WakanTvTogetherRoutes(navigator, currentRoute)
+        WakanSearch.OriginEffect(navigator) // Wakan: Back from the search returns to the tab that opened it
         val homeScrollToTopEvents =
             remember {
                 MutableSharedFlow<Long>(
@@ -1819,7 +1821,8 @@ fun MetrolistApp(
                                                             onExit = onExitApp,
                                                         )
                                                         NavSharedTransitionLayout(Modifier.fillMaxSize(), Alignment.TopCenter) {
-                                                            val onBack: () -> Unit = {
+                                                            val onBack: () -> Unit = onBack@{
+                                                                if (WakanSearch.backToOrigin(navigator)) return@onBack // Wakan
                                                                 if (navigator.goBack() &&
                                                                     !navigationState.topLevelRoute.isVisibleNavigationScreen()
                                                                 ) {

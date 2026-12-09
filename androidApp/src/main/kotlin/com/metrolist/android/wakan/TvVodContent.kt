@@ -46,7 +46,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -160,15 +159,6 @@ fun TvVodContent(
         }
     val shelves = remember(data, chosen) { IptvVod.visibleShelves(data, chosen) }
     val shows = remember(data, shelves, chosen) { IptvVod.visibleShows(data, shelves, chosen) }
-    val context = LocalContext.current
-    LaunchedEffect(data) {
-        // Shelf names and tags only, to tune the language sorting on a real catalog.
-        wakanIptvLog(
-            context,
-            "vod ${if (series) "series" else "movies"} shelves=" +
-                data.shelves.joinToString(" ; ") { "${it.title}[${it.country ?: "-"}]${data.byShelf[it.id].orEmpty().size}" },
-        )
-    }
     val genres = remember(shelves) { IptvGenre.entries.filter { g -> shelves.any { g in it.genres } } }
     val selectedGenre = genres.firstOrNull { it.name == genre }
 

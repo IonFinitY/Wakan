@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -65,6 +66,7 @@ import com.metrolist.shared.generated.resources.wakan_video_wrapped_top_videos
 import com.metrolist.shared.generated.resources.wakan_video_wrapped_videos
 import com.metrolist.shared.generated.resources.wakan_video_wrapped_watch_count
 import com.metrolist.shared.generated.resources.wakan_video_wrapped_watch_time
+import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.wakan.WakanVideo
@@ -126,7 +128,9 @@ fun WakanVideoWrappedScreen(
 
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onNavigateBack) {
+            // The remote has its own Back: on a TV, OK on a first-focused arrow would just close the page.
+            val onTv = LocalIsTv.current
+            IconButton(onClick = onNavigateBack, modifier = Modifier.focusProperties { canFocus = !onTv }) {
                 Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.back))
             }
         }
