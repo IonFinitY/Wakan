@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.utils.formatDuration
 import kotlinx.coroutines.delay
+import java.text.NumberFormat
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -333,7 +334,7 @@ private fun LevelIndicator(
             drawStopIndicator = {},
             modifier = Modifier.width(140.dp).height(6.dp),
         )
-        Text("${(level * 100).roundToInt()} %", color = Color.White, style = MaterialTheme.typography.labelLarge)
+        Text(NumberFormat.getPercentInstance().format(level.toDouble()), color = Color.White, style = MaterialTheme.typography.labelLarge)
     }
 }
 

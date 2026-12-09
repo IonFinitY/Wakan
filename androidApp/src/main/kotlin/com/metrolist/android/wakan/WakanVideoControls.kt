@@ -248,10 +248,13 @@ fun WakanVideoControls(
                                     heldOk = false
                                 }
 
-                                // OK held down: the subtitle timing, when there is one.
+                                // OK held down: the subtitle timing, when there is one. Without it, a slow
+                                // press stays a press: play/pause when the key comes up.
                                 down -> {
-                                    if (!heldOk) onTimingShortcut?.invoke()
-                                    heldOk = true
+                                    if (onTimingShortcut != null) {
+                                        if (!heldOk) onTimingShortcut()
+                                        heldOk = true
+                                    }
                                 }
 
                                 !heldOk -> {

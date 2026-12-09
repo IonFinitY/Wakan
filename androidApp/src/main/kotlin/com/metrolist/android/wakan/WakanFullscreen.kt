@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.metrolist.android.ui.LocalImmersiveContent
 
 /** From this width on (tablets, unfolded foldables), turning the window does not mean full screen. */
 private const val LARGE_SCREEN_MIN_DP = 600
@@ -148,7 +149,8 @@ fun rememberWakanFullscreenState(): WakanFullscreenState {
         listener?.takeIf { it.canDetectOrientation() }?.enable()
         onDispose {
             listener?.disable()
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            // An IPTV player that just replaced this page keeps its landscape.
+            if (WakanScreenHolders.landscape == 0) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 
@@ -167,11 +169,35 @@ fun rememberWakanFullscreenState(): WakanFullscreenState {
             }
         }
         onDispose {
-            if (fullscreen) {
+            if (fullscreen && WakanScreenHolders.landscape == 0) {
                 controller?.show(WindowInsetsCompat.Type.systemBars())
                 if (cutoutBefore != null && window != null) window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = cutoutBefore }
             }
         }
     }
     return state
+}
+
+/**
+ * The video screens holding the window: one screen can replace another (a Listen Together guest
+ * following the host from a YouTube video to an IPTV film), and the one leaving last must not undo
+ * what the one that just came asked for.
+ */
+internal object WakanScreenHolders {
+    /** Screens hiding the app's bars and the music mini player. */
+    var immersive = 0
+
+    /** IPTV players holding the window landscape and without system bars. */
+    var landscape = 0
+}
+
+/** Hides the app's bars and the music mini player for as long as the calling screen is shown. */
+@Composable
+fun WakanImmersiveScreen() {
+    val immersive = LocalImmersiveContent.current
+    DisposableEffect(immersive) {
+        WakanScreenHolders.immersive++
+        immersive.value = true
+        onDispose { if (--WakanScreenHolders.immersive == 0) immersive.value = false }
+    }
 }
