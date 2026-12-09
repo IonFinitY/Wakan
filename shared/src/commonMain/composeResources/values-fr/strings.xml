@@ -268,7 +268,7 @@
     <string name="discord_rich_presence">Partage d'activité</string>
     <string name="discord_state">État</string>
     <string name="discord_button1_text_default">Écouter sur YouTube Music</string>
-    <string name="discord_button2_text_default">Accéder à Wakan</string>
+    <string name="discord_button2_text_default">Accéder à Metrolist</string>
     <string name="discord_status_authorizing">Autorisation en cours…</string>
     <string name="discord_status_not_initialized">Non connecté</string>
     <string name="discord_status_authorized">Autorisé</string>
@@ -2399,7 +2399,7 @@
     <string name="settings_storage_summary">%1$s utilisés • %2$s disponibles</string>
     <string name="live">EN DIRECT</string>
     <string name="audio_boost">Preamp</string>
-    <string name="equalizer_usage_warning">L'équipe de Wakan décline toute responsabilité quant à votre utilisation de MetroEQ.</string>
+    <string name="equalizer_usage_warning">L'équipe de Metrolist décline toute responsabilité quant à votre utilisation de MetroEQ.</string>
     <string name="login">Se connecter</string>
     <string name="scrobble_login_failed">Échec de la connexion</string>
     <string name="together">Ensemble</string>
@@ -2623,7 +2623,7 @@
     <string name="lastfm_session_expired_title">La connexion à Last.fm a expiré</string>
     <string name="lastfm_session_expired">Se reconnecter à Last.fm</string>
     <string name="support_prompt_never_show">Ne plus afficher</string>
-    <string name="support_prompt_message">Aidez au développement de Wakan en soutenant ses développeurs. Appuyez sur l'un deux pour accéder à sa page de soutien.</string>
+    <string name="support_prompt_message">Aidez au développement de Metrolist en soutenant ses développeurs. Appuyez sur l'un deux pour accéder à sa page de soutien.</string>
     <string name="support_prompt_title">L'application vous plait ?</string>
     <string name="duration_two_units">%1$s, %2$s</string>
     <plurals name="days">

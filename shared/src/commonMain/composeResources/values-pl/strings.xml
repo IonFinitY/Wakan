@@ -276,7 +276,7 @@
     <string name="discord_rich_presence">Rich Presence</string>
     <string name="discord_state">Stan</string>
     <string name="discord_button1_text_default">Słuchaj w YouTube Music</string>
-    <string name="discord_button2_text_default">Odwiedź Wakan</string>
+    <string name="discord_button2_text_default">Odwiedź Metrolist</string>
     <string name="discord_status_authorizing">Autoryzowanie…</string>
     <string name="discord_status_not_initialized">Niezainicjowany</string>
     <string name="discord_status_authorized">Autoryzowano</string>
@@ -2254,7 +2254,7 @@
     <string name="song_count_with_hidden">%1$s, %2$s</string>
     <string name="settings_storage_summary">%1$s użyte • %2$s wolne</string>
     <string name="live">Na żywo</string>
-    <string name="equalizer_usage_warning">Zespół Wakan nie ponosi odpowiedzialności za używanie MetroEQ.</string>
+    <string name="equalizer_usage_warning">Zespół Metrolist nie ponosi odpowiedzialności za używanie MetroEQ.</string>
     <string name="playlist_cover_updated">Zaktualizowano okładkę playlisty</string>
     <string name="playlist_cover_removed">Usunięto niestandardową okładkę</string>
     <string name="login">Login</string>

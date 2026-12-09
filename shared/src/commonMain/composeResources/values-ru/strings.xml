@@ -276,7 +276,7 @@
     <string name="discord_rich_presence">Rich presence</string>
     <string name="discord_state">Состояние</string>
     <string name="discord_button1_text_default">Слушать в YouTube Music</string>
-    <string name="discord_button2_text_default">Посетить Wakan</string>
+    <string name="discord_button2_text_default">Посетить Metrolist</string>
     <string name="discord_status_authorizing">Авторизация…</string>
     <string name="discord_status_not_initialized">Не инициализировано</string>
     <string name="discord_status_authorized">Авторизован</string>
@@ -2456,7 +2456,7 @@
     <string name="playback_event_log_raw_description">Постоянная диагностика воспроизведения. При сбое воспроизведения скопируйте или экспортируйте этот необработанный журнал.</string>
     <string name="playback_event_log_raw_empty">События воспроизведения пока не зарегистрированы. Воспроизведите трек, чтобы собрать диагностические данные.</string>
     <string name="audio_boost">Предусилитель</string>
-    <string name="equalizer_usage_warning">Команда Wakan не несёт ответственности за использование MetroEQ.</string>
+    <string name="equalizer_usage_warning">Команда Metrolist не несёт ответственности за использование MetroEQ.</string>
     <string name="playlist_cover_updated">Обновлена обложка плейлиста</string>
     <string name="playlist_cover_removed">Удалена обложка плейлиста</string>
     <string name="login">Войти</string>
@@ -2681,7 +2681,7 @@
     <string name="updates_nightly_builds">Ночные сборки</string>
     <string name="add_to_library">Добавить в библиотеку</string>
     <string name="support_prompt_title">Нравится приложение?</string>
-    <string name="support_prompt_message">Помогите развитию Wakan, поддержав его разработчиков. Нажмите на любого из них, чтобы открыть страницу поддержки.</string>
+    <string name="support_prompt_message">Помогите развитию Metrolist, поддержав его разработчиков. Нажмите на любого из них, чтобы открыть страницу поддержки.</string>
     <string name="support_prompt_never_show">Больше не показывать</string>
     <string name="updates_force_install">Всё равно установить</string>
     <string name="lastfm_session_expired_title">Сеанс Last.fm истёк</string>
@@ -2713,8 +2713,8 @@
     <string name="lyrics_share_square_image">Квадратное изображение</string>
     <string name="lyrics_share_story_image">Изображение для истории</string>
     <string name="auto_download_saved_collections">Автоскачивание сохранённых альбомов и плейлистов</string>
-    <string name="classic_recommendations_desc">Формировать «Рекомендуем» на основе собственной истории прослушивания и воспроизводить персональную очередь «Далее» от YouTube по порядку, как в Wakan 13</string>
-    <string name="classic_recommendations_desc_desktop">Воспроизводить персональную очередь «Далее» от YouTube по порядку, как в Wakan 13</string>
+    <string name="classic_recommendations_desc">Формировать «Рекомендуем» на основе собственной истории прослушивания и воспроизводить персональную очередь «Далее» от YouTube по порядку, как в Metrolist 13</string>
+    <string name="classic_recommendations_desc_desktop">Воспроизводить персональную очередь «Далее» от YouTube по порядку, как в Metrolist 13</string>
     <string name="clearing_search_history">Очистка истории поиска…</string>
     <string name="widget_expressive_player">Плеер Expressive</string>
     <string name="widget_expressive_description">Обложка в форме капсулы и кнопки с волнистым краем</string>

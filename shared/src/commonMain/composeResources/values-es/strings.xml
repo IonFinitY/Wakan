@@ -268,7 +268,7 @@
     <string name="discord_rich_presence">Rich Presence</string>
     <string name="discord_state">Estado</string>
     <string name="discord_button1_text_default">Escucha en YouTube Music</string>
-    <string name="discord_button2_text_default">Visita Wakan</string>
+    <string name="discord_button2_text_default">Visita Metrolist</string>
     <string name="discord_status_authorizing">Autorizando…</string>
     <string name="discord_status_not_initialized">No inicializado</string>
     <string name="discord_status_authorized">Autorizado</string>
@@ -2328,7 +2328,7 @@
     <string name="playback_event_log_raw_description">Diagnóstico de reproducción en tiempo real. Copia o exporta este registro sin procesar cuando se interrumpa la reproducción.</string>
     <string name="playback_event_log_raw_empty">Aún no se han registrado eventos de reproducción. Reproduce una pista para capturar datos de diagnóstico.</string>
     <string name="audio_boost">Preamplificador</string>
-    <string name="equalizer_usage_warning">El equipo de Wakan no asume ninguna responsabilidad por el uso que hagas de MetroEQ.</string>
+    <string name="equalizer_usage_warning">El equipo de Metrolist no asume ninguna responsabilidad por el uso que hagas de MetroEQ.</string>
     <string name="playlist_cover_updated">Se ha actualizado la portada de la lista de reproducción</string>
     <string name="playlist_cover_removed">Se ha eliminado la portada personalizada</string>
     <string name="login">Iniciar sesión</string>

@@ -268,7 +268,7 @@
     <string name="discord_rich_presence">Rich presence</string>
     <string name="discord_state">Stare</string>
     <string name="discord_button1_text_default">Ascultă pe YouTube Music</string>
-    <string name="discord_button2_text_default">Vizitează Wakan</string>
+    <string name="discord_button2_text_default">Vizitează Metrolist</string>
     <string name="discord_status_authorizing">Se autorizează…</string>
     <string name="discord_status_not_initialized">Neinițializat</string>
     <string name="discord_status_authorized">Autorizat</string>
@@ -2241,7 +2241,7 @@
     <string name="playback_event_log_raw_description">Diagnosticele de redare sunt mereu pornite. Copiază sau emisia acestjurnal brut atunci când redarea se defectează.</string>
     <string name="playback_event_log_raw_empty">Nociv eveniment de redare înregistrat încă. Redă o piesă pentru a captura diagnostice.</string>
     <string name="audio_boost">Preamplificare</string>
-    <string name="equalizer_usage_warning">Echipa Wakan nu își asumă nicio responsabilitate pentru utilizarea ta a MetroEQ.</string>
+    <string name="equalizer_usage_warning">Echipa Metrolist nu își asumă nicio responsabilitate pentru utilizarea ta a MetroEQ.</string>
     <string name="playlist_cover_updated">Coperta playlistului a fost actualizată</string>
     <string name="playlist_cover_removed">Coperta personalizată a fost eliminată</string>
     <string name="login">Autentificare</string>
@@ -2625,11 +2625,11 @@
     <string name="widget_track_description">%1$s, %2$s</string>
     <string name="widget_play_item">Redă %1$s</string>
     <string name="classic_recommendations">Recomandări clasice</string>
-    <string name="classic_recommendations_desc">Creează selecții rapide din propriul istoric de ascultare și redă în ordine lista personală YouTube „Urmează”, la fel ca în Wakan 13</string>
-    <string name="classic_recommendations_desc_desktop">Redă în ordine lista personală YouTube „Urmează”, la fel ca în Wakan 13</string>
+    <string name="classic_recommendations_desc">Creează selecții rapide din propriul istoric de ascultare și redă în ordine lista personală YouTube „Urmează”, la fel ca în Metrolist 13</string>
+    <string name="classic_recommendations_desc_desktop">Redă în ordine lista personală YouTube „Urmează”, la fel ca în Metrolist 13</string>
     <string name="clearing_search_history">Se șterge istoricul căutărilor…</string>
     <string name="support_prompt_title">Îți place aplicația?</string>
-    <string name="support_prompt_message">Susține dezvoltarea Wakan prin sprijinirea dezvoltatorilor din spatele acesteia. Atinge pe cineva pentru a deschide pagina sa de susținere.</string>
+    <string name="support_prompt_message">Susține dezvoltarea Metrolist prin sprijinirea dezvoltatorilor din spatele acesteia. Atinge pe cineva pentru a deschide pagina sa de susținere.</string>
     <string name="support_prompt_never_show">Nu mai afișa acest mesaj</string>
     <string name="recently_played">Redate recent</string>
     <string name="already_in_playlist">Deja aici</string>
