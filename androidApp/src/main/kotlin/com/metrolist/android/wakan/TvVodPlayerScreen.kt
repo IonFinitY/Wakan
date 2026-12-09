@@ -85,6 +85,8 @@ fun TvVodPlayerScreen(
     val account = remember { IptvAccounts.current() } ?: return
     val api = remember(account) { IptvApi(account) }
     var failed by remember { mutableStateOf(false) }
+    // Kept with the place it was left, for the "Continue" list to show it and open it again.
+    val resumeInfo = remember(title, extension, subtitles) { IptvResume.Info(title, extension, subtitles) }
     FullscreenLandscape()
     // French subtitles from the internet, for films the provider gives without them.
     val internetSubs by produceState(emptyList<IptvSubtitle>(), subtitles) {
@@ -181,7 +183,7 @@ fun TvVodPlayerScreen(
             } finally {
                 WakanIptvCast.state.value?.takeIf { it.key == "vod:$id" && it.positionMs > 0 }?.let {
                     pcPosition = it.positionMs
-                    IptvResume.save(id, episode, it.positionMs, it.durationMs)
+                    IptvResume.save(id, episode, it.positionMs, it.durationMs, resumeInfo)
                 }
             }
         }
@@ -222,7 +224,7 @@ fun TvVodPlayerScreen(
         } finally {
             WakanPc.report.value?.takeIf { it.positionMs > 0 }?.let {
                 pcPosition = it.positionMs
-                IptvResume.save(id, episode, it.positionMs, it.durationMs)
+                IptvResume.save(id, episode, it.positionMs, it.durationMs, resumeInfo)
             }
             WakanPc.media.compareAndSet(stream, null)
         }
@@ -309,7 +311,7 @@ fun TvVodPlayerScreen(
             if (player.playbackState !=
                 Player.STATE_IDLE
             ) {
-                IptvResume.save(id, episode, player.currentPosition, player.duration.coerceAtLeast(0))
+                IptvResume.save(id, episode, player.currentPosition, player.duration.coerceAtLeast(0), resumeInfo)
             }
             player.removeListener(listener)
             player.release()
@@ -324,11 +326,11 @@ fun TvVodPlayerScreen(
             val tv = WakanIptvCast.state.value?.takeIf { it.key == "vod:$id" && it.positionMs > 0 }
             when {
                 tv != null -> {
-                    IptvResume.save(id, episode, tv.positionMs, tv.durationMs)
+                    IptvResume.save(id, episode, tv.positionMs, tv.durationMs, resumeInfo)
                 }
 
                 pc != null -> {
-                    IptvResume.save(id, episode, pc.positionMs, pc.durationMs)
+                    IptvResume.save(id, episode, pc.positionMs, pc.durationMs, resumeInfo)
                 }
 
                 player.playbackState != Player.STATE_IDLE -> {
@@ -337,6 +339,7 @@ fun TvVodPlayerScreen(
                         episode,
                         player.currentPosition,
                         player.duration.coerceAtLeast(0),
+                        resumeInfo,
                     )
                 }
             }

@@ -25,13 +25,12 @@
     <string name="wakan_show_less">Afficher moins</string>
     <string name="wakan_channel_videos">Vidéos</string>
     <string name="wakan_resumed_at">Reprise à %1$s</string>
-    <string name="wakan_continue_watching">Continuer à regarder</string>
     <string name="wakan_video_wrapped_entry">Ton Wrapped vidéos %1$s</string>
     <string name="wakan_video_wrapped_entry_desc">Tes chaînes, tes vidéos et ton temps de visionnage</string>
     <string name="wakan_video_wrapped_title">Ton année %1$s en vidéos</string>
     <string name="wakan_video_wrapped_watch_time">Temps passé devant tes vidéos</string>
-    <string name="wakan_duration_hours_minutes">%1$d h %2$02d min</string>
-    <string name="wakan_duration_minutes">%1$d min</string>
+    <string name="wakan_duration_hours_minutes">%1$s h %2$s min</string>
+    <string name="wakan_duration_minutes">%1$s min</string>
     <string name="wakan_video_wrapped_videos">Vidéos</string>
     <string name="wakan_video_wrapped_shorts">Shorts</string>
     <string name="wakan_video_wrapped_channels">Chaînes</string>
@@ -149,7 +148,6 @@
     <string name="wakan_iptv_genre_thriller">Thriller</string>
     <string name="wakan_iptv_genre_war">Guerre</string>
     <string name="wakan_iptv_genre_western">Western</string>
-    <string name="wakan_iptv_continue">Reprendre</string>
     <string name="wakan_iptv_actor_title">Avec %1$s</string>
     <string name="wakan_iptv_actor_none">Aucun de ses films ou séries n’est dans ton abonnement.</string>
     <string name="wakan_iptv_actor_unknown">Ce nom n’a pas été trouvé parmi les acteurs.</string>
@@ -194,7 +192,7 @@
         <item quantity="other">Ton abonnement permet %1$d écrans à la fois, et ils sont tous déjà utilisés ailleurs.</item>
     </plurals>
     <string name="wakan_radio_started">Radio lancée : des titres proches de « %1$s » vont suivre.</string>
-    <string name="wakan_continue_watching_remove">Retirer de « Continuer à regarder »</string>
+    <string name="wakan_continue_watching_remove">Retirer de « Reprendre »</string>
     <string name="wakan_iptv_subtitle_label">Français %1$d (internet)</string>
     <string name="wakan_eq_headphones">Égaliseur réglé pour tes écouteurs : %1$s (AutoEQ)</string>
     <string name="wakan_send_title">Envoyer vers</string>
@@ -282,4 +280,9 @@
     <string name="wakan_type_tv_channel">TV · chaîne</string>
     <string name="wakan_type_tv_film">TV · film</string>
     <string name="wakan_type_tv_series">TV · série</string>
+    <string name="wakan_type_tv_episode">TV · épisode</string>
+    <string name="wakan_type_phone">Téléphone</string>
+    <string name="wakan_resume">Reprendre</string>
+    <string name="wakan_resume_left_minutes">Encore %1$s min</string>
+    <string name="wakan_resume_left_hours">Encore %1$s h %2$s</string>
 </resources>

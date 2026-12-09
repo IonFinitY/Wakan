@@ -54,7 +54,6 @@ import androidx.compose.ui.unit.dp
 import com.metrolist.android.LocalMiniPlayerBottomInset
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.wakan_iptv_all
-import com.metrolist.shared.generated.resources.wakan_iptv_continue
 import com.metrolist.shared.generated.resources.wakan_iptv_favorites
 import com.metrolist.shared.generated.resources.wakan_iptv_genre_action
 import com.metrolist.shared.generated.resources.wakan_iptv_genre_adventure
@@ -309,13 +308,11 @@ private fun ShelfList(
 ) {
     val recent = remember(shows) { IptvVod.recentlyAdded(shows) }
     val favorites = remember(data, favoritesVersion) { IptvVod.favorites(data.shows) }
-    val inProgress = remember(data, favoritesVersion) { IptvVod.inProgress(data.shows) }
+    val resume = rememberWakanResume()
     val filled = remember(data, shelves) { shelves.map { it to data.byShelf[it.id].orEmpty() }.filter { it.second.isNotEmpty() } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset + 24.dp)) {
         item(key = "header") { header() }
-        if (inProgress.isNotEmpty()) {
-            item(key = "continue") { PosterRow(stringResource(Res.string.wakan_iptv_continue), inProgress, onOpenShow) }
-        }
+        wakanResumeShelf(resume)
         if (favorites.isNotEmpty()) {
             item(key = "favorites") { PosterRow(stringResource(Res.string.wakan_iptv_favorites), favorites, onOpenShow) }
         }

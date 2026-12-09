@@ -55,7 +55,7 @@ object WakanVideoHistory {
     // same ID played later from the music side must stay music.
     private val prepared = ConcurrentHashMap<String, WakanVideo>()
 
-    // Taken off "Continue watching" while playing: not saved again until another item plays.
+    // Taken off the "Continue" list while playing: not saved again until another item plays.
     private val forgotten: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** Keeps what [video] is until it really starts playing (see [markPlaying]). */
@@ -211,7 +211,7 @@ object WakanVideoHistory {
         positionMs: Long,
         durationMs: Long,
     ) {
-        // Phone videos have no row in the video table, so they resume but stay out of "Continue watching".
+        // Phone videos have no row in the video table: the "Continue" list reads them from their files.
         if (!isWakanVideo(id) && !WakanLocalVideos.isLocalVideoId(id)) return
         if (durationMs <= 0 || id in forgotten) return
         db.insertWithOnConflict(
@@ -234,26 +234,29 @@ object WakanVideoHistory {
             c.getLong(0).takeIf { isResumable(it, c.getLong(1)) }
         }
 
-    /** Takes [id] off "Continue watching": it will start from the beginning next time. */
+    /** Takes [id] off the "Continue" list: it will start from the beginning next time. */
     fun forgetProgress(id: String) {
         forgotten += id
         db.delete("progress", "video_id = ?", arrayOf(id))
     }
 
-    /** Called when another item starts playing: progress taken off "Continue watching" is saved again. */
+    /** Called when another item starts playing: progress taken off the "Continue" list is saved again. */
     fun clearForgotten() {
         forgotten.clear()
     }
 
-    /** Unfinished videos, most recently watched first, with how far along each one is (0 to 1). */
-    fun continueWatching(limit: Int = 20): List<Pair<WakanVideo, Float>> =
+    /**
+     * Videos left part way, most recently watched first: YouTube ones (not Shorts) with what they are,
+     * phone ones by their id only.
+     */
+    fun started(limit: Int = 40): List<WakanStartedVideo> =
         db
             .rawQuery(
                 """
                 SELECT v.id, v.title, v.thumbnail, v.channel_name, v.channel_id, v.channel_avatar, v.duration_sec, v.is_short,
-                       p.position_ms, p.duration_ms
-                FROM progress p JOIN video v ON v.id = p.video_id
-                WHERE v.is_short = 0 AND p.duration_ms >= $MIN_RESUMABLE_DURATION_MS
+                       p.position_ms, p.duration_ms, p.updated_at, p.video_id
+                FROM progress p LEFT JOIN video v ON v.id = p.video_id
+                WHERE (v.id IS NULL OR v.is_short = 0) AND p.duration_ms >= $MIN_RESUMABLE_DURATION_MS
                       AND p.position_ms >= $MIN_RESUME_MS AND p.position_ms <= p.duration_ms - $END_MARGIN_MS
                 ORDER BY p.updated_at DESC
                 LIMIT ?
@@ -261,7 +264,17 @@ object WakanVideoHistory {
                 arrayOf(limit.toString()),
             ).use { c ->
                 buildList {
-                    while (c.moveToNext()) add(c.toVideo() to (c.getLong(8).toFloat() / c.getLong(9)).coerceIn(0f, 1f))
+                    while (c.moveToNext()) {
+                        add(
+                            WakanStartedVideo(
+                                id = c.getString(11),
+                                positionMs = c.getLong(8),
+                                durationMs = c.getLong(9),
+                                updatedAt = c.getLong(10),
+                                video = if (c.isNull(0)) null else c.toVideo(),
+                            ),
+                        )
+                    }
                 }
             }
 
@@ -397,6 +410,15 @@ object WakanVideoHistory {
         }
     }
 }
+
+/** A video left part way; [video] is null for a phone video, which the history does not describe. */
+data class WakanStartedVideo(
+    val id: String,
+    val positionMs: Long,
+    val durationMs: Long,
+    val updatedAt: Long,
+    val video: WakanVideo?,
+)
 
 data class WakanHiddenChannel(
     val id: String,
