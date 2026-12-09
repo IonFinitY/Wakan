@@ -65,6 +65,7 @@ import com.metrolist.shared.generated.resources.wakan_pc_off_desc
 import com.metrolist.shared.generated.resources.wakan_pc_stop
 import com.metrolist.shared.generated.resources.wakan_pc_type_address
 import com.metrolist.shared.generated.resources.wakan_connections_all
+import com.metrolist.shared.generated.resources.wakan_retry
 import com.metrolist.shared.generated.resources.wakan_send_failed
 import com.metrolist.shared.generated.resources.wakan_send_for_iptv
 import com.metrolist.shared.generated.resources.wakan_send_for_music
@@ -125,6 +126,13 @@ object WakanSend {
      */
     val tv = MutableStateFlow<CastDevice?>(null)
 
+    /** Bumped to send again to the same TV after a failure: the open screen re-sends what it shows. */
+    val resend = MutableStateFlow(0)
+
+    fun retry() {
+        resend.value++
+    }
+
     /** Back to the phone: the TV stops and IPTV plays here again. */
     suspend fun backToPhone() {
         tv.value = null
@@ -152,6 +160,8 @@ object WakanSend {
             live = item.live,
             positionMs = item.positionMs(),
             durationMs = item.durationMs,
+            // Leaving the screen while the TV loads leaves it playing; "back to the phone" or another TV stops it.
+            stillWanted = { tv.value?.id == device.id },
         )
     }
 
@@ -315,6 +325,8 @@ private fun IptvTvChoices(
             selected = chosen?.id == device.id,
             onClick = {
                 // The TV playing until now stops; the open screen sees the new TV and sends what it shows.
+                // The same TV after a failure: sent again.
+                if (chosen?.id == device.id && casting?.failed == true) WakanSend.retry()
                 WakanIptvCast.switchTo(device)
                 WakanSend.tv.value = device
                 onChosen()
@@ -399,7 +411,12 @@ internal fun TvRemoteOverlay(
         val state = now
         when {
             state == null || (state.buffering && !state.failed) -> CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 3.dp)
-            state.failed -> Text(stringResource(Res.string.wakan_send_failed, name), color = MaterialTheme.colorScheme.error)
+            state.failed -> {
+                Text(stringResource(Res.string.wakan_send_failed, name), color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = { WakanSend.retry() }, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp))) {
+                    Text(stringResource(Res.string.wakan_retry), color = Color.White)
+                }
+            }
         }
         if (seekable && state != null && !state.failed) {
             Text("${formatDuration(state.positionMs)} / ${formatDuration(state.durationMs)}", color = Color.White.copy(alpha = 0.8f))

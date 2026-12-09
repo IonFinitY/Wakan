@@ -9,13 +9,16 @@ package com.metrolist.shared.cast
 import com.metrolist.shared.youtube.playback.PlaybackResource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -51,6 +54,12 @@ object WakanIptvCast {
     private var sessionDevice: CastDevice? = null
     private var watch: Job? = null
     private var generation = 0L
+
+    // Changed each time the watch stops: a watch still running its last update sees it is stale.
+    @Volatile private var watchToken = 0L
+
+    // A load left to finish on its own: stopping the TV must cancel it, or it would start playing afterwards.
+    private var pendingLoad: Job? = null
     private val _state = MutableStateFlow<IptvCastState?>(null)
     val state: StateFlow<IptvCastState?> = _state.asStateFlow()
 
@@ -60,6 +69,11 @@ object WakanIptvCast {
     /** The stream format a TV of [protocol] plays best: HLS for Google Cast, MPEG-TS or the file for DLNA. */
     fun prefersHls(protocol: CastProtocol): Boolean = protocol == CastProtocol.GOOGLE_CAST || protocol == CastProtocol.FCAST
 
+    /**
+     * Plays on [device]. Given up while the TV still loads (the screen left, another channel), the TV stops
+     * only when [stillWanted] says it is no longer the chosen one ("back to the phone", another TV);
+     * otherwise it finishes loading and goes on playing, whatever the moment the screen was left.
+     */
     suspend fun start(
         device: CastDevice,
         key: String,
@@ -69,12 +83,16 @@ object WakanIptvCast {
         live: Boolean,
         positionMs: Long,
         durationMs: Long = 0,
+        stillWanted: () -> Boolean = { false },
     ): Boolean =
         mutex.withLock {
             if (sessionDevice != null && sessionDevice?.id != device.id) stopLocked()
             closeLocked()
             _state.value = IptvCastState(device.name, key, title, live, positionMs = positionMs, durationMs = durationMs)
             WakanCastLog.line("IPTV \"$title\" → ${device.name} (${device.protocol}) $mimeType ${WakanCastLog.safe(url)}")
+            val failedState = IptvCastState(device.name, key, title, live, failed = true)
+            // Left to finish on its own: the screen went away, the TV goes on.
+            var handedOver = false
             runCatching {
                 val next =
                     withContext(Dispatchers.IO) {
@@ -86,24 +104,31 @@ object WakanIptvCast {
                     }
                 session = next
                 sessionDevice = device
+                val token = watchToken
                 watch =
                     scope.launch {
                         // Once it played, a session that closes by itself (the TV switched off, the
-                        // stream failing there) is a failure: the remote must not look alive.
+                        // stream failing there) is a failure: the remote must not look alive. Before it
+                        // connects, the session's empty state (paused at 0:00) says nothing: the remote
+                        // keeps "loading" at the place the film resumes from.
                         var wasConnected = false
                         next.state.collect { remote ->
+                            if (!wasConnected && !remote.connected) return@collect
                             if (remote.connected) wasConnected = true
-                            _state.value =
-                                if (wasConnected && !remote.connected) {
-                                    _state.value?.copy(playing = false, buffering = false, failed = true)
-                                } else {
-                                    _state.value?.copy(
-                                        playing = remote.isPlaying,
-                                        buffering = remote.isBuffering,
-                                        positionMs = remote.positionMs,
-                                        durationMs = remote.durationMs.takeIf { it > 0 } ?: durationMs,
-                                    )
+                            // A watch already stopped (another TV, back to the phone) never writes over what came after.
+                            _state.update { current ->
+                                when {
+                                    token != watchToken || current == null -> current
+                                    !remote.connected -> current.copy(playing = false, buffering = false, failed = true)
+                                    else ->
+                                        current.copy(
+                                            playing = remote.isPlaying,
+                                            buffering = remote.isBuffering,
+                                            positionMs = remote.positionMs,
+                                            durationMs = remote.durationMs.takeIf { it > 0 } ?: durationMs,
+                                        )
                                 }
+                            }
                         }
                     }
                 val resource =
@@ -115,10 +140,27 @@ object WakanIptvCast {
                         expiresAt = null,
                         mimeType = mimeType,
                     )
-                next.load(url, CastMedia(title, null, resource, durationMs), if (live) 0 else positionMs, true, 1f, ++generation)
+                val mediaGeneration = ++generation
+                val loading =
+                    scope.async {
+                        next.load(url, CastMedia(title, null, resource, durationMs), if (live) 0 else positionMs, true, 1f, mediaGeneration)
+                    }
+                pendingLoad = loading
+                try {
+                    loading.await()
+                } catch (cancelled: CancellationException) {
+                    if (loading.isActive && stillWanted()) {
+                        handedOver = true
+                        finishLater(next, loading, device, failedState)
+                    } else {
+                        loading.cancel()
+                    }
+                    throw cancelled
+                }
             }.onFailure {
                 // Given up by the caller (another channel, the screen closed): not a failure to report.
                 if (it is CancellationException) {
+                    if (handedOver) throw it
                     // The TV may already have been told to play: it stops too, or nothing could stop it.
                     withContext(NonCancellable) { stopLocked() }
                     closeLocked()
@@ -127,9 +169,27 @@ object WakanIptvCast {
                 }
                 WakanCastLog.line("IPTV to ${device.name} (${device.protocol}) failed: ${it::class.simpleName} ${it.message}")
                 closeLocked()
-                _state.value = IptvCastState(device.name, key, title, live, failed = true)
+                _state.value = failedState
             }.isSuccess
         }
+
+    // The load goes on without the screen that asked for it; a failure still shows on the remote.
+    private fun finishLater(
+        next: CastSession,
+        loading: Deferred<Unit>,
+        device: CastDevice,
+        failedState: IptvCastState,
+    ) {
+        scope.launch {
+            val error = runCatching { loading.await() }.exceptionOrNull() ?: return@launch
+            mutex.withLock {
+                if (session !== next) return@withLock
+                WakanCastLog.line("IPTV to ${device.name} (${device.protocol}) failed: ${error::class.simpleName} ${error.message}")
+                closeLocked()
+                _state.value = failedState
+            }
+        }
+    }
 
     suspend fun play() = control { it.play() }
 
@@ -166,12 +226,17 @@ object WakanIptvCast {
 
     // The watch goes first: a TV told to stop must not show as a failure.
     private suspend fun stopLocked() {
+        watchToken++
+        pendingLoad?.cancel()
         watch?.cancel()
         watch = null
         session?.let { current -> runCatching { withTimeoutOrNull(STOP_TIMEOUT_MS) { current.stop() } } }
     }
 
     private fun closeLocked() {
+        watchToken++
+        pendingLoad?.cancel()
+        pendingLoad = null
         watch?.cancel()
         watch = null
         session?.let { runCatching { it.close() } }
