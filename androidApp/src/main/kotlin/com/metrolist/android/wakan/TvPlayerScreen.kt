@@ -118,6 +118,7 @@ fun TvPlayerScreen(
     onNavigateBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    WakanVideoFrameRate()
     val account = remember { IptvAccounts.current() } ?: return
     // Null while loading; a failure (no network, provider down) says so instead of loading forever.
     val catalog by produceState<Result<IptvLiveCatalog>?>(null) {

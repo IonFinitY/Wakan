@@ -7,6 +7,11 @@
 package com.metrolist.android.wakan
 
 import com.metrolist.shared.db.daos.DatabaseDao
+import com.metrolist.shared.db.entities.toSongItem
+import com.metrolist.shared.model.isNonMusicalVideo
+import com.metrolist.shared.model.isPodcast
+import com.metrolist.shared.settings.BlockedContent
+import com.metrolist.shared.state.SongLikeState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -43,10 +48,20 @@ object WakanVariety {
                     .get<DatabaseDao>()
                     .mostPlayedSongs(since, limit = TOP_SONGS)
                     .first()
-                    .map { it.song.id }
-                    // Phone files have no YouTube radio to start from.
-                    .filter { it !in queued && !WakanVideoHistory.isWakanVideo(it) && !WakanLocalVideos.isLocalId(it) }
-                    .randomOrNull()
+                    // Like the daylist: no podcast episode (an hour of talk outranks many songs) and nothing
+                    // disliked or blocked since. Phone files have no YouTube radio to start from.
+                    .filterNot { it.song.isEpisode }
+                    .map { it.toSongItem() }
+                    .filter { song ->
+                        song.id !in queued &&
+                            !WakanVideoHistory.isWakanVideo(song.id) &&
+                            !WakanLocalVideos.isLocalId(song.id) &&
+                            !song.isPodcast &&
+                            !song.isNonMusicalVideo &&
+                            !SongLikeState.isDisliked(song.id) &&
+                            !BlockedContent.isBlocked(song)
+                    }.randomOrNull()
+                    ?.id
             }.getOrNull()
         }
 }

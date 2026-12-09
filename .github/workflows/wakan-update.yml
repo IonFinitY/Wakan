@@ -159,7 +159,7 @@ jobs:
           # What's new: Wakan's own commits since the previous release, not the merge or rebrand commits.
           previous=$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)
           changes=$(git log --first-parent --no-merges --invert-grep --grep='^Restore the Wakan name' \
-            -n 12 --format='- %s' "${previous:+$previous..}HEAD")
+            -n 12 --format='- %s' "${previous:+$previous..}HEAD" | sed -E 's/^- [a-z]+(\([^)]*\))?!?: /- /')
           [[ -n "$changes" ]] || changes="- Mise à jour de Metrolist"
           notes=$(printf 'Wakan %s\n\n%s' "$NAME" "$changes")
           # A draft first, published only once the app is attached: the updater never sees a release without it.

@@ -34,6 +34,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -130,25 +131,35 @@ fun LocalVideosScreen(
 
     fun songOf(file: WakanLocalVideo) = WakanLocalVideos.toSongItem(file, thumbnails[file.id])
 
-    // The tags are read one by one: songs not read yet are read now (the chosen one first, for 3 s at most),
-    // so the queue gets their real title, artist and cover.
+    // A tap while the queue is being prepared is ignored, so the queue never starts twice.
+    var starting by remember { mutableStateOf(false) }
+
+    // The tags are read one by one: songs not read yet are read now (the chosen one first, then the
+    // next ones for 1 s at most), so the queue gets their real title, artist and cover.
     fun playMusic(
         index: Int?,
         shuffle: Boolean,
     ) {
         val files = videos
-        if (files.isEmpty()) return
+        if (files.isEmpty() || starting) return
         val start = index ?: files.indices.random()
+        starting = true
         scope.launch {
-            withTimeoutOrNull(3_000) {
+            try {
                 withContext(Dispatchers.IO) {
-                    (files.drop(start) + files.take(start)).forEach { file ->
-                        ensureActive()
-                        if (file.id !in thumbnails) thumbnails[file.id] = WakanLocalVideos.details(context, file)
+                    val chosen = files[start]
+                    if (chosen.id !in thumbnails) thumbnails[chosen.id] = WakanLocalVideos.details(context, chosen)
+                    withTimeoutOrNull(1_000) {
+                        (files.drop(start + 1) + files.take(start)).forEach { file ->
+                            ensureActive()
+                            if (file.id !in thumbnails) thumbnails[file.id] = WakanLocalVideos.details(context, file)
+                        }
                     }
                 }
+                playerConnection?.playLocalMusic(files.map { songOf(it) }, start, shuffle = shuffle)
+            } finally {
+                starting = false
             }
-            playerConnection?.playLocalMusic(files.map { songOf(it) }, start, shuffle = shuffle)
         }
     }
 
@@ -198,6 +209,7 @@ fun LocalVideosScreen(
                 modifier = Modifier.weight(1f),
             )
         }
+        if (starting) LinearProgressIndicator(Modifier.fillMaxWidth())
         val shownFolders = folders
         if (shownFolders == null) {
             WakanLoading()

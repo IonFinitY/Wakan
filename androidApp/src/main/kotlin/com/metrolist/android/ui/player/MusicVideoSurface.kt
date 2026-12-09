@@ -54,6 +54,7 @@ import com.metrolist.android.R
 import com.metrolist.android.extensions.findActivity
 import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.playback.PlayerConnection
+import com.metrolist.android.wakan.WakanVideoFrameRate
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.enter_fullscreen
 import com.metrolist.shared.generated.resources.enter_pip
@@ -84,6 +85,8 @@ fun MusicVideoSurface(
     val isInPipMode = LocalIsInPipMode.current
     val isSurfaceActive = if (isPip) isInPipMode else !isInPipMode
     val effectivePlayer = player.takeIf { isSurfaceActive }
+    // Wakan: the video's own frame rate wins over the fast-scrolling refresh rate while it shows.
+    if (effectivePlayer != null) WakanVideoFrameRate()
 
     var hasFrame by remember(effectivePlayer) {
         mutableStateOf(false)

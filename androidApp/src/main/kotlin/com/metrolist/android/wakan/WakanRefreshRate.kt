@@ -9,6 +9,10 @@ package com.metrolist.android.wakan
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
+import com.metrolist.android.extensions.findActivity
 
 /**
  * Asks for the screen's fastest refresh rate (90, 120 or 144 Hz) at its current resolution.
@@ -35,5 +39,33 @@ fun Activity.requestHighestRefreshRate() {
         window.attributes.also {
             it.preferredDisplayModeId = best.modeId
             it.preferredRefreshRate = best.refreshRate
+        }
+}
+
+// Video surfaces on screen; while any shows, the window asks for no rate (see [WakanVideoFrameRate]).
+private var videoSurfaces = 0
+
+/**
+ * While a video shows, the window drops its fast refresh-rate request: that request outranks the frame
+ * rate Media3 gives the video surface, so a 25/50 fps channel would otherwise judder at 120 Hz, and the
+ * panel would stay at its top rate (and battery cost) for hours of video. The request is made again after.
+ */
+@Composable
+fun WakanVideoFrameRate() {
+    val activity = LocalContext.current.findActivity() ?: return
+    DisposableEffect(activity) {
+        if (videoSurfaces++ == 0) activity.releaseRefreshRate()
+        onDispose { if (--videoSurfaces == 0) activity.requestHighestRefreshRate() }
+    }
+}
+
+private fun Activity.releaseRefreshRate() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+    val attributes = window.attributes
+    if (attributes.preferredDisplayModeId == 0 && attributes.preferredRefreshRate == 0f) return
+    window.attributes =
+        attributes.also {
+            it.preferredDisplayModeId = 0
+            it.preferredRefreshRate = 0f
         }
 }
