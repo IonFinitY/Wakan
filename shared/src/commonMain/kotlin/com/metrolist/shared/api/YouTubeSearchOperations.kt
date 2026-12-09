@@ -9,6 +9,8 @@ import com.metrolist.shared.api.YouTubeResponseParser.parseItem
 import com.metrolist.shared.api.YouTubeResponseParser.runText
 import com.metrolist.shared.api.YouTubeSearchParser.parseCardShelfItem
 import com.metrolist.shared.api.YouTubeSearchParser.parseSearchResponse
+import com.metrolist.shared.api.YouTubeSearchParser.parseSearchRow
+import com.metrolist.shared.api.YouTubeSearchParser.searchRow
 import com.metrolist.shared.auth.isDelegationInstallationOf
 import com.metrolist.shared.auth.isVisitorPublicationOf
 import com.metrolist.shared.generated.resources.Res
@@ -54,6 +56,7 @@ internal class YouTubeSearchOperations(
     private companion object {
         const val MAX_SEARCH_HISTORY_CLEAR_PAGES = 100
         const val MAX_STALE_SEARCH_HISTORY_READS = 5
+        val SEARCH_ROW_TYPES = setOf("Song", "Video", "Album", "Single", "Artist", "Playlist", "Podcast", "Episode")
     }
 
     suspend fun search(
@@ -190,35 +193,27 @@ internal class YouTubeSearchOperations(
                             return@forEach
                         }
 
-                        val typeLabel =
-                            contentObj["musicResponsiveListItemRenderer"]
-                                ?.jsonObject
-                                ?.get("flexColumns")
-                                ?.jsonArray
-                                ?.getOrNull(1)
-                                ?.jsonObject
-                                ?.get("musicResponsiveListItemFlexColumnRenderer")
-                                ?.jsonObject
-                                ?.get("text")
-                                ?.jsonObject
-                                ?.get("runs")
-                                ?.jsonArray
-                                ?.getOrNull(0)
-                                ?.jsonObject
-                                ?.get("text")
-                                ?.jsonPrimitive
-                                ?.contentOrNull
-
+                        val responsive = contentObj["musicResponsiveListItemRenderer"]?.jsonObject
+                        val row = responsive?.let(::searchRow)
                         val ytItem =
-                            parseItem(
-                                contentObj["musicResponsiveListItemRenderer"]?.jsonObject
-                                    ?: contentObj["musicTwoRowItemRenderer"]?.jsonObject
-                                    ?: contentObj,
-                            )
-                        if (ytItem != null) {
-                            if (typeLabel != "Profile") {
-                                allItems.add(ytItem to typeLabel)
+                            if (row != null) {
+                                parseSearchRow(row)
+                            } else {
+                                parseItem(contentObj["musicTwoRowItemRenderer"]?.jsonObject ?: contentObj)
                             }
+                        // Wakan: YouTube writes the row type in its content language; only the English one names a
+                        // category here, any other is grouped by the item's own kind. Profiles are user channels.
+                        val isProfile =
+                            row?.typeLabel == "Profile" ||
+                                responsive
+                                    ?.get("navigationEndpoint")
+                                    ?.jsonObject
+                                    ?.findFirstObject("browseEndpointContextMusicConfig")
+                                    ?.get("pageType")
+                                    ?.jsonPrimitive
+                                    ?.contentOrNull == "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                        if (ytItem != null && !isProfile) {
+                            allItems.add(ytItem to row?.typeLabel?.takeIf { it in SEARCH_ROW_TYPES })
                         }
                     }
                 }
