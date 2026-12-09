@@ -54,6 +54,7 @@ fun WakanVideoCard(
     onClick: () -> Unit,
     onChannelClick: ((String) -> Unit)?,
     modifier: Modifier = Modifier,
+    badge: String? = null,
 ) {
     Column(
         modifier =
@@ -62,7 +63,7 @@ fun WakanVideoCard(
                 .clickable(onClick = onClick)
                 .padding(bottom = 16.dp),
     ) {
-        VideoThumbnail(video, Modifier.fillMaxWidth().padding(horizontal = 12.dp))
+        VideoThumbnail(video, Modifier.fillMaxWidth().padding(horizontal = 12.dp), badge)
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp)) {
             if (video.channelAvatar != null) {
                 AsyncImage(
@@ -144,6 +145,7 @@ fun WakanVideoRow(
 private fun VideoThumbnail(
     video: WakanVideo,
     modifier: Modifier = Modifier,
+    typeBadge: String? = null,
 ) {
     Box(modifier.aspectRatio(16f / 9f)) {
         AsyncImage(
@@ -152,6 +154,8 @@ private fun VideoThumbnail(
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxSize(),
         )
+        // What it is, in the app's search where music and TV are listed too.
+        if (typeBadge != null) WakanTypeBadge(typeBadge, WakanBadgeTone.VIDEO, Modifier.align(Alignment.TopStart).padding(6.dp))
         val badge = if (video.isLive) stringResource(Res.string.wakan_live) else video.durationText
         if (badge != null) {
             Text(

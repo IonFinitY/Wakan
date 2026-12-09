@@ -9,7 +9,6 @@ package com.metrolist.android.wakan
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import com.metrolist.android.ui.component.tabContentTopPadding
 import com.metrolist.shared.ui.components.ChipShelf
@@ -24,12 +23,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -44,8 +37,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -55,14 +46,12 @@ import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.wakan_empty
 import com.metrolist.shared.generated.resources.wakan_load_error
-import com.metrolist.shared.generated.resources.wakan_search_videos_hint
 import com.metrolist.shared.generated.resources.wakan_shorts
 import com.metrolist.shared.generated.resources.wakan_sign_in
 import com.metrolist.shared.generated.resources.wakan_sign_in_required
 import com.metrolist.shared.generated.resources.wakan_tab_home
 import com.metrolist.shared.generated.resources.wakan_tab_search
 import com.metrolist.shared.generated.resources.wakan_tab_subscriptions
-import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.wakan.WakanVideo
 import com.metrolist.shared.wakan.WakanVideoPage
 import com.metrolist.shared.wakan.WakanVideoRepository
@@ -176,15 +165,6 @@ class VideosViewModel : ViewModel() {
     val home = WakanFeedLoader(viewModelScope) { WakanVideoRepository.home(it) }
     val subscriptions = WakanFeedLoader(viewModelScope) { WakanVideoRepository.subscriptions(it) }
     var selectedTab by mutableIntStateOf(0)
-    var query by mutableStateOf("")
-    var search by mutableStateOf<WakanFeedLoader?>(null)
-        private set
-
-    fun submitSearch() {
-        val submitted = query.trim()
-        if (submitted.isEmpty()) return
-        search = WakanFeedLoader(viewModelScope, skipHiddenChannels = false) { WakanVideoRepository.search(submitted, it) }.also { it.refresh() }
-    }
 }
 
 @Composable
@@ -194,6 +174,7 @@ fun VideosScreen(
     onOpenChannel: (String) -> Unit,
     onSignIn: () -> Unit,
     onOpenWrapped: () -> Unit,
+    onOpenSearch: () -> Unit,
     viewModel: VideosViewModel = viewModel { VideosViewModel() },
 ) {
     val playerConnection = LocalPlayerConnection.current
@@ -226,7 +207,14 @@ fun VideosScreen(
         ChipShelf(
             options = tabs.indices.toList(),
             selectedOption = viewModel.selectedTab,
-            onSelectionChange = { index -> if (index != null) viewModel.selectedTab = index },
+            // Search is the app's one search, opened on videos.
+            onSelectionChange = { index ->
+                when (index) {
+                    null -> Unit
+                    SEARCH_TAB -> onOpenSearch()
+                    else -> viewModel.selectedTab = index
+                }
+            },
             label = { tabs[it] },
             selectionRequired = true,
         )
@@ -285,38 +273,7 @@ fun VideosScreen(
                 }
             }
 
-            else -> {
-                val keyboard = LocalSoftwareKeyboardController.current
-                OutlinedTextField(
-                    value = viewModel.query,
-                    onValueChange = { viewModel.query = it },
-                    placeholder = { Text(stringResource(Res.string.wakan_search_videos_hint)) },
-                    singleLine = true,
-                    leadingIcon = { Icon(MetrolistIcons.Outlined.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (viewModel.query.isNotEmpty()) {
-                            IconButton(onClick = { viewModel.query = "" }) {
-                                Icon(MetrolistIcons.Outlined.Close, contentDescription = null)
-                            }
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions =
-                        KeyboardActions(onSearch = {
-                            keyboard?.hide()
-                            viewModel.submitSearch()
-                        }),
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                )
-                viewModel.search?.let { loader ->
-                    WakanFeedList(
-                        loader = loader,
-                        onVideoClick = ::playVideo,
-                        onShortClick = { openShort(it, loader.shorts) },
-                        onChannelClick = onOpenChannel,
-                    )
-                }
-            }
+            else -> Unit
         }
     }
 }
@@ -328,6 +285,7 @@ fun WakanFeedList(
     onShortClick: (WakanVideo) -> Unit,
     onChannelClick: (String) -> Unit,
     header: (LazyListScope.() -> Unit)? = null,
+    badge: String? = null,
 ) {
     val listState = rememberLazyListState()
     val bottomInset = LocalMiniPlayerBottomInset.current
@@ -358,6 +316,7 @@ fun WakanFeedList(
                 video = video,
                 onClick = { onVideoClick(video) },
                 onChannelClick = onChannelClick,
+                badge = badge,
             )
         }
         when {
@@ -440,5 +399,6 @@ private fun WakanShortsTab(
     }
 }
 
+private const val SEARCH_TAB = 3
 private const val MIN_SHORTS = 24
 private const val MAX_HOME_PAGES_FOR_SHORTS = 6

@@ -7,6 +7,8 @@
 
 package com.metrolist.android.ui.screens
 
+import com.metrolist.android.wakan.WakanSearchFrame
+import com.metrolist.android.wakan.wakanSearchText
 import android.app.Activity
 import android.content.Intent
 import android.speech.RecognizerIntent
@@ -452,7 +454,7 @@ fun SearchScreen(
                                     searchSuggestions = null,
                                 )
                             },
-                        text = searchScreenText(),
+                        text = wakanSearchText(searchScreenText()),
                         onQueryChange = searchViewModel.shared::onQueryChange,
                         onSearch = submitSearch,
                         onBack = returnToMainSearch,
@@ -566,6 +568,7 @@ fun SearchScreen(
                         focusRequester = focusRequester,
                         searchBarEndPadding = searchBarEndPadding,
                         modifier = Modifier.fillMaxSize(),
+                        contentFrame = { state, onItem, content -> WakanSearchFrame(state, onItem, navigator, content) },
                     )
                 }
             }

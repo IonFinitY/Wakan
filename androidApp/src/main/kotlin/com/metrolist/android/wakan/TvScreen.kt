@@ -6,6 +6,7 @@
 
 package com.metrolist.android.wakan
 
+import com.metrolist.shared.generated.resources.search
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +20,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.metrolist.shared.generated.resources.wakan_iptv_setup_title
 import androidx.compose.ui.graphics.vector.ImageVector
-import com.metrolist.shared.generated.resources.close
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -62,7 +62,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -71,7 +70,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,7 +89,6 @@ import com.metrolist.shared.generated.resources.wakan_iptv_all
 import com.metrolist.shared.generated.resources.wakan_iptv_favorites
 import com.metrolist.shared.generated.resources.wakan_iptv_loading_error
 import com.metrolist.shared.generated.resources.wakan_iptv_recents
-import com.metrolist.shared.generated.resources.wakan_iptv_search_hint
 import com.metrolist.shared.generated.resources.wakan_iptv_theme_cinema
 import com.metrolist.shared.generated.resources.wakan_iptv_theme_docs
 import com.metrolist.shared.generated.resources.wakan_iptv_theme_general
@@ -167,6 +164,8 @@ private sealed interface TvFilter {
 }
 
 internal val LocalTvOpenSetup = staticCompositionLocalOf<() -> Unit> { {} }
+
+internal val LocalTvOpenSearch = staticCompositionLocalOf<() -> Unit> { {} }
 
 internal enum class TvSectionTab(
     val label: StringResource,
@@ -247,55 +246,27 @@ private fun TvTitleRow(
 fun TvScreen(
     onOpenChannel: (IptvChannel) -> Unit,
     onOpenShow: (IptvShow) -> Unit,
-    onOpenActor: (String) -> Unit,
     onOpenSetup: () -> Unit,
+    onOpenSearch: () -> Unit,
 ) {
     val account = remember { IptvAccounts.current() } ?: return
     // A day-old copy is updated on its own, in the background.
     LaunchedEffect(account) { if (IptvCatalogs.isStale()) IptvUpdater.start(account) }
     Column(Modifier.fillMaxSize().padding(top = tabContentTopPadding())) {
-        CompositionLocalProvider(LocalTvOpenSetup provides onOpenSetup) {
+        CompositionLocalProvider(LocalTvOpenSetup provides onOpenSetup, LocalTvOpenSearch provides onOpenSearch) {
             when (WakanTvSession.tab) {
                 TvSectionTab.LIVE -> TvLiveContent(onOpenChannel)
-                TvSectionTab.MOVIES -> TvVodContent(series = false, onOpenShow = onOpenShow, onOpenActor = onOpenActor)
-                TvSectionTab.SERIES -> TvVodContent(series = true, onOpenShow = onOpenShow, onOpenActor = onOpenActor)
+                TvSectionTab.MOVIES -> TvVodContent(series = false, onOpenShow = onOpenShow)
+                TvSectionTab.SERIES -> TvVodContent(series = true, onOpenShow = onOpenShow)
             }
         }
     }
 }
 
-/**
- * The line over the list: filters, when the lists were updated, and search. Searching turns it into
- * the search field; it stays at the top so the keyboard never covers it.
- */
+/** The line over the list: filters, when the lists were updated, and the app's search, opened on TV. */
 @Composable
-internal fun TvFilterBar(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    hint: String,
-    filters: @Composable (Modifier) -> Unit,
-) {
+internal fun TvFilterBar(filters: @Composable (Modifier) -> Unit) {
     val account = remember { IptvAccounts.current() } ?: return
-    var searching by rememberSaveable { mutableStateOf(false) }
-    if (searching || query.isNotBlank()) {
-        val focus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { focus.requestFocus() }
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            placeholder = { Text(hint) },
-            singleLine = true,
-            leadingIcon = { Icon(MetrolistIcons.Outlined.Search, contentDescription = null) },
-            trailingIcon = {
-                IconButton(onClick = {
-                    onQueryChange("")
-                    searching = false
-                }) { Icon(MetrolistIcons.Filled.Close, contentDescription = stringResource(Res.string.close)) }
-            },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus),
-        )
-        return
-    }
     DisposableEffect(Unit) {
         WakanTvSession.contentFocusAttached = true
         onDispose { WakanTvSession.contentFocusAttached = false }
@@ -306,8 +277,9 @@ internal fun TvFilterBar(
     ) {
         filters(Modifier.weight(1f))
         TvUpdateBar(account)
-        IconButton(onClick = { searching = true }, modifier = Modifier.tvFocusHighlight(CircleShape)) {
-            Icon(MetrolistIcons.Outlined.Search, contentDescription = hint)
+        val openSearch = LocalTvOpenSearch.current
+        IconButton(onClick = openSearch, modifier = Modifier.tvFocusHighlight(CircleShape)) {
+            Icon(MetrolistIcons.Outlined.Search, contentDescription = stringResource(Res.string.search))
         }
         // The subscription: change it, send it to a TV, or forget it.
         val openSetup = LocalTvOpenSetup.current
@@ -381,7 +353,6 @@ private fun TvLiveContent(onOpenChannel: (IptvChannel) -> Unit) {
         value = runCatching { IptvLive.catalog(account) }
     }
     var filter by remember { mutableStateOf<TvFilter>(TvFilter.All) }
-    var query by rememberSaveable { mutableStateOf("") }
     var favoritesVersion by remember { mutableIntStateOf(0) }
     val bottomInset = LocalMiniPlayerBottomInset.current
 
@@ -404,11 +375,10 @@ private fun TvLiveContent(onOpenChannel: (IptvChannel) -> Unit) {
         val themes = remember(channels) { IptvTheme.entries.filter { theme -> channels.any { it.theme == theme } } }
         val filters = remember(themes) { listOf(TvFilter.All, TvFilter.Favorites) + themes.map { TvFilter.Theme(it) } }
         val sections: List<Pair<StringResource?, List<IptvChannel>>> =
-            remember(channels, filter, query, favoritesVersion) {
+            remember(channels, filter, favoritesVersion) {
                 val byKey = channels.associateBy { it.key }
                 val favorites = IptvLive.favorites().mapNotNull { byKey[it] }
                 when {
-                    query.isNotBlank() -> listOf(null to IptvLive.search(channels, query))
                     filter == TvFilter.Favorites -> listOf(null to favorites)
                     filter is TvFilter.Theme -> listOf(null to channels.filter { it.theme == (filter as TvFilter.Theme).theme })
                     else ->
@@ -426,7 +396,7 @@ private fun TvLiveContent(onOpenChannel: (IptvChannel) -> Unit) {
                 }
             }
         val flat = remember(sections) { sections.flatMap { it.second }.distinctBy { it.key } }
-        TvFilterBar(query = query, onQueryChange = { query = it }, hint = stringResource(Res.string.wakan_iptv_search_hint)) { modifier ->
+        TvFilterBar { modifier ->
             ChipShelf(
                 options = filters,
                 selectedOption = filter,
