@@ -18,6 +18,7 @@ import com.metrolist.shared.generated.resources.wakan_iptv_stream_failed
 import com.metrolist.shared.wakan.iptv.IptvAccounts
 import com.metrolist.shared.wakan.iptv.IptvApi
 import com.metrolist.shared.wakan.iptv.IptvSubscription
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -26,7 +27,11 @@ import org.jetbrains.compose.resources.stringResource
  * provider then cuts one of them): the account says so, and the user is told instead of a black screen.
  */
 @Composable
-fun IptvFailureMessage(modifier: Modifier = Modifier) {
+fun IptvFailureMessage(
+    modifier: Modifier = Modifier,
+    /** What is said when the screens are not the cause: a channel by default, a film or an episode. */
+    failed: StringResource = Res.string.wakan_iptv_stream_failed,
+) {
     val subscription by produceState<IptvSubscription?>(null) {
         value = IptvAccounts.current()?.let { account -> runCatching { IptvApi(account).subscription() }.getOrNull() }
     }
@@ -36,7 +41,7 @@ fun IptvFailureMessage(modifier: Modifier = Modifier) {
             if (busy != null) {
                 pluralStringResource(Res.plurals.wakan_iptv_screens_busy, busy.maxConnections ?: 1, busy.maxConnections ?: 1)
             } else {
-                stringResource(Res.string.wakan_iptv_stream_failed)
+                stringResource(failed)
             },
         color = Color.White,
         modifier = modifier,

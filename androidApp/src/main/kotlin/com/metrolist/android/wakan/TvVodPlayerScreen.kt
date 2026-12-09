@@ -46,6 +46,8 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.metrolist.shared.cast.WakanIptvCast
 import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.wakan_iptv_episode_failed
+import com.metrolist.shared.generated.resources.wakan_iptv_film_failed
 import com.metrolist.shared.generated.resources.wakan_iptv_subtitle_label
 import com.metrolist.shared.generated.resources.wakan_send_title
 import com.metrolist.shared.generated.resources.wakan_tv
@@ -416,6 +418,7 @@ fun TvVodPlayerScreen(
         }
         if (failed) {
             IptvFailureMessage(
+                failed = if (episode) Res.string.wakan_iptv_episode_failed else Res.string.wakan_iptv_film_failed,
                 modifier =
                     Modifier
                         .align(
