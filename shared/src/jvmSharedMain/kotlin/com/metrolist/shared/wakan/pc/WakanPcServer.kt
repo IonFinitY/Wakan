@@ -132,8 +132,15 @@ class WakanPcServer(
     // The home network address the server was started on; null when there was none.
     @Volatile private var boundAddress: String? = null
 
-    /** Whether the phone's home network address is no longer the one shown (Wi-Fi back, another network). */
-    fun networkChanged(): Boolean = homeNetworkAddress()?.hostAddress != boundAddress
+    /**
+     * Whether the phone's home network address is no longer the one shown (Wi-Fi back, another network).
+     * An address briefly gone is no change: a Wi-Fi blip is left to the page's own grace, not a restart.
+     * Also true while the server could not listen on a network that is there: it is tried again.
+     */
+    fun networkChanged(): Boolean {
+        val now = runCatching { homeNetworkAddress()?.hostAddress }.getOrNull() ?: return false
+        return now != boundAddress
+    }
 
     /** The address by IP, for a computer that does not resolve the phone's name. */
     var directAddress: String? = null
@@ -145,8 +152,8 @@ class WakanPcServer(
      */
     fun start(): String? {
         val address = homeNetworkAddress() ?: return null
-        boundAddress = address.hostAddress
         val server = listen(PREFERRED_PORT) ?: listen(0) ?: return null
+        boundAddress = address.hostAddress
         engine = server
         val port = runBlocking { server.engine.resolvedConnectors().first().port }
         directAddress = "${address.hostAddress}:$port"

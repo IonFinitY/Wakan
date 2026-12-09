@@ -45,6 +45,8 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -64,6 +66,7 @@ import com.metrolist.shared.generated.resources.wakan_pc_waiting
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.tv.RequestTvFocus
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.wakan.pc.PcNow
 import com.metrolist.shared.wakan.pc.PcPageTexts
@@ -404,7 +407,10 @@ private fun WakanPcPairDialog() {
 fun WakanPcScreen(onNavigateBack: () -> Unit) {
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onNavigateBack) {
+            // Focused first on a TV box, as on the TV setup screen: the remote then has somewhere to start.
+            val back = remember { FocusRequester() }
+            RequestTvFocus(back)
+            IconButton(onClick = onNavigateBack, modifier = Modifier.focusRequester(back).tvFocusHighlight(CircleShape)) {
                 Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.back))
             }
             Text(stringResource(Res.string.wakan_pc_entry), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
