@@ -8,8 +8,10 @@ package com.metrolist.android.wakan
 
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.os.Build
 import android.provider.Settings
 import android.view.OrientationEventListener
+import android.view.WindowManager
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -105,12 +107,21 @@ fun rememberWakanFullscreenState(): WakanFullscreenState {
     DisposableEffect(view, fullscreen) {
         val window = activity?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        // The picture also goes beside the camera notch, which otherwise stays an empty pale band.
+        val notch = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+        val cutoutBefore = if (notch) window?.attributes?.layoutInDisplayCutoutMode else null
         if (fullscreen) {
             controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             controller?.hide(WindowInsetsCompat.Type.systemBars())
+            if (notch) {
+                window?.attributes = window.attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
+            }
         }
         onDispose {
-            if (fullscreen) controller?.show(WindowInsetsCompat.Type.systemBars())
+            if (fullscreen) {
+                controller?.show(WindowInsetsCompat.Type.systemBars())
+                if (cutoutBefore != null && window != null) window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = cutoutBefore }
+            }
         }
     }
     return state

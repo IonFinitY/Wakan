@@ -26,9 +26,11 @@ data class SubtitleCue(
 object IptvSubtitleTiming {
     const val FILM_FPS = 23.976
     const val PAL_FPS = 25.0
+    const val CINEMA_FPS = 24.0
 
     private val timeLine =
-        Regex("""(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})""")
+        // WebVTT may leave the hours out ("01:02.500").
+        Regex("""(?:(\d{1,2}):)?(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(?:(\d{1,2}):)?(\d{2}):(\d{2})[,.](\d{1,3})""")
 
     fun parse(text: String): List<SubtitleCue> {
         val lines = text.replace("\r\n", "\n").replace('\r', '\n').split('\n')
@@ -59,7 +61,7 @@ object IptvSubtitleTiming {
         m: String,
         s: String,
         fraction: String,
-    ): Long = ((h.toLong() * 60 + m.toLong()) * 60 + s.toLong()) * 1000 + fraction.padEnd(3, '0').take(3).toLong()
+    ): Long = (((h.toLongOrNull() ?: 0) * 60 + m.toLong()) * 60 + s.toLong()) * 1000 + fraction.padEnd(3, '0').take(3).toLong()
 
     /** The cues as a SubRip file, which every player reads. */
     fun toSrt(cues: List<SubtitleCue>): String =
@@ -134,18 +136,22 @@ object IptvSubtitleTiming {
     }
 
     /** A file covering only part of the film ("cd1", "cd2"): its times stop halfway. */
-    fun isPart(fileName: String?): Boolean = fileName != null && Regex("""(?i)\bcd\s?\d\b|[._ -]cd\d[._ -]""").containsMatchIn(fileName)
+    fun isPart(fileName: String?): Boolean = fileName != null && partFile.containsMatchIn(fileName)
 
     private fun key(text: String): String? =
         text
             .lowercase()
-            .replace(Regex("""<[^>]+>|\{[^}]+}"""), "")
+            .replace(markup, "")
             .filter { it.isLetter() || it == ' ' || it == '\n' }
             .replace('\n', ' ')
             .split(' ')
             .filter(String::isNotEmpty)
             .joinToString(" ")
             .takeIf { it.length >= 18 }
+
+    // Android's regex engine (ICU) wants every brace escaped, even inside a class.
+    private val markup = Regex("""<[^>]+>|\{[^\}]+\}""")
+    private val partFile = Regex("""(?i)\bcd\s?\d\b|[._ -]cd\d[._ -]""")
 
     private const val MIN_SHARED_LINES = 40
 }

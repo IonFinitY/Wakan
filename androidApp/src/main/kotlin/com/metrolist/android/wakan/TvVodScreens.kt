@@ -835,20 +835,24 @@ fun TvVodPlayerScreen(
             }
         wakanIptvLog(context, "subtitles ref=$subtitles found=${value.size}")
     }
-    val subLabel = stringResource(Res.string.wakan_iptv_subtitle_label)
+    val subLabels = (1..5).map { stringResource(Res.string.wakan_iptv_subtitle_label, it) }
     // The internet subtitles are rewritten for the speed the film plays at (a 25-image copy's subtitles
     // drift 4 % on a cinema-speed film) and moved by the user's shift, then read from files.
     var palFilm by remember { mutableStateOf(false) }
     var subShiftMs by remember { mutableLongStateOf(WakanSubtitleShift.of(id, episode)) }
     var chosenSub by remember { mutableStateOf<String?>(null) }
+    // Set when this screen reloads the film with new subtitle files, so the chosen ones are put back.
+    var reselectSub by remember { mutableStateOf(false) }
     val subFiles by produceState(emptyList<Pair<Uri, Int>>(), internetSubs, palFilm, subShiftMs) {
         value =
             withContext(Dispatchers.IO) {
                 val dir = File(context.cacheDir, "wakan-subs").apply { mkdirs() }
+                val prefix = "${if (episode) "e" else "m"}$id-"
+                dir.listFiles { file -> file.name.startsWith(prefix) }?.forEach(File::delete)
                 val target = if (palFilm) IptvSubtitleTiming.PAL_FPS else IptvSubtitleTiming.FILM_FPS
                 internetSubs.map { sub ->
                     val cues = IptvSubtitleTiming.retime(sub.cues, sub.fps ?: target, target, subShiftMs)
-                    val file = File(dir, "${if (episode) "e" else "m"}$id-${sub.number}-${target.toInt()}-$subShiftMs.srt")
+                    val file = File(dir, "$prefix${sub.number}-${target.toInt()}-$subShiftMs.srt")
                     file.writeText(IptvSubtitleTiming.toSrt(cues))
                     Uri.fromFile(file) to sub.number
                 }
@@ -879,7 +883,7 @@ fun TvVodPlayerScreen(
     // Sent to a TV: it plays the film itself; the phone is its remote, then goes on where the TV was.
     val onTv by WakanSend.tv.collectAsState()
     val scope = rememberCoroutineScope()
-    LaunchedEffect(onPc, onTv, subFiles.takeIf { onTv == null }) {
+    LaunchedEffect(onPc, onTv, subFiles.takeIf { onTv == null && !onPc }) {
         onTv?.let { tv ->
             val start = if (player.playbackState == Player.STATE_IDLE) pcPosition ?: IptvResume.position(id, episode) else player.currentPosition
             val length = player.duration.takeIf { it > 0 } ?: 0
@@ -909,11 +913,12 @@ fun TvVodPlayerScreen(
                                 .Builder(uri)
                                 .setMimeType(MimeTypes.APPLICATION_SUBRIP)
                                 // No language: the player never turns them on by itself; see below.
-                                .setLabel(subLabel.replace("%1\$d", number.toString()))
+                                .setLabel(subLabels.getOrElse(number - 1) { subLabels.last() })
                                 .setId("wakan-sub-$number")
                                 .build()
                         },
                     ).build()
+            reselectSub = chosenSub != null
             player.setMediaItem(item, position)
             player.playWhenReady = true
             player.prepare()
@@ -952,6 +957,10 @@ fun TvVodPlayerScreen(
                     failed = true
                 }
 
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState == Player.STATE_READY) failed = false
+                }
+
                 override fun onTracksChanged(tracks: Tracks) {
                     val groups = tracks.groups
                     // A European copy plays at 25 images a second: the subtitles are timed for it then.
@@ -961,22 +970,32 @@ fun TvVodPlayerScreen(
                         ?.frameRate
                         ?.takeIf { it > 0 }
                         ?.let { palFilm = abs(it - 25f) < 0.5f }
-                    val selectedSub =
-                        groups.firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.isSelected && it.getTrackFormat(0).id?.contains("wakan-sub-") == true }
-                    if (selectedSub != null) {
-                        chosenSub = selectedSub.getTrackFormat(0).id
-                    } else if (subsDecided && chosenSub != null) {
-                        // The film was reloaded with retimed files: the subtitles chosen stay on.
-                        val again = groups.firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.getTrackFormat(0).id == chosenSub }
-                        if (again != null) {
-                            player.trackSelectionParameters =
-                                player.trackSelectionParameters
-                                    .buildUpon()
-                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                    .setOverrideForType(TrackSelectionOverride(again.mediaTrackGroup, 0))
-                                    .build()
-                        } else if (groups.any { it.type == C.TRACK_TYPE_TEXT && it.isSelected }) {
-                            chosenSub = null
+                    val internetGroups =
+                        groups.filter { it.type == C.TRACK_TYPE_TEXT && it.getTrackFormat(0).id?.contains("wakan-sub-") == true }
+                    if (internetGroups.isNotEmpty()) {
+                        val selectedSub = internetGroups.firstOrNull { it.isSelected }
+                        val again = if (reselectSub) internetGroups.firstOrNull { it.getTrackFormat(0).id == chosenSub } else null
+                        when {
+                            selectedSub != null -> {
+                                chosenSub = selectedSub.getTrackFormat(0).id
+                                reselectSub = false
+                            }
+
+                            // Reloaded by this screen with retimed files: the subtitles chosen stay on.
+                            again != null -> {
+                                reselectSub = false
+                                player.trackSelectionParameters =
+                                    player.trackSelectionParameters
+                                        .buildUpon()
+                                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                        .setOverrideForType(TrackSelectionOverride(again.mediaTrackGroup, 0))
+                                        .build()
+                            }
+
+                            // The user turned them off or chose the film's own.
+                            subsDecided -> {
+                                chosenSub = null
+                            }
                         }
                     }
                     if (subsDecided) return
