@@ -11,6 +11,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.metrolist.shared.wakan.WakanResume
 import com.metrolist.shared.wakan.WakanVideo
 import com.metrolist.shared.youtube.playback.AndroidContextProvider
 import kotlinx.coroutines.CoroutineScope
@@ -36,8 +37,10 @@ object WakanVideoHistory {
     /** A Short seen this recently is not offered again. */
     private const val SEEN_SHORT_DAYS = 30L
 
-    /** A video counts as unfinished between these bounds, as on YouTube. */
+    /** A video counts as unfinished between these bounds, as on YouTube; its end is [WakanResume.isFinished]. */
     private const val MIN_RESUME_MS = 30_000L
+
+    // The shortest end margin of WakanResume.isFinished: the database leaves out what is surely seen.
     private const val END_MARGIN_MS = 30_000L
     private const val MIN_RESUMABLE_DURATION_MS = 3 * 60_000L
 
@@ -349,7 +352,7 @@ object WakanVideoHistory {
     private fun isResumable(
         positionMs: Long,
         durationMs: Long,
-    ) = durationMs >= MIN_RESUMABLE_DURATION_MS && positionMs >= MIN_RESUME_MS && positionMs <= durationMs - END_MARGIN_MS
+    ) = durationMs >= MIN_RESUMABLE_DURATION_MS && positionMs >= MIN_RESUME_MS && !WakanResume.isFinished(positionMs, durationMs)
 
     private fun Cursor.toVideo() =
         WakanVideo(

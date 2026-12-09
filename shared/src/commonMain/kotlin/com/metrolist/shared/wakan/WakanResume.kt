@@ -41,8 +41,14 @@ data class WakanResumeItem(
 object WakanResume {
     const val MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
 
-    /** Past this share of its length, an item counts as seen. */
-    const val FINISHED_AT = 0.95f
+    /**
+     * Seen: in its last 5 %, the end credits, never less than 30 s nor more than 3 min. The list and
+     * every player's "start again from there" share this one rule.
+     */
+    fun isFinished(
+        positionMs: Long,
+        durationMs: Long,
+    ): Boolean = durationMs > 0 && positionMs >= durationMs - (durationMs / 20).coerceIn(30_000L, 3 * 60_000L)
 
     fun merge(
         items: List<WakanResumeItem>,
@@ -51,7 +57,7 @@ object WakanResume {
     ): List<WakanResumeItem> =
         items
             .asSequence()
-            .filter { it.positionMs > 0 && (it.durationMs <= 0 || it.progress < FINISHED_AT) }
+            .filter { it.positionMs > 0 && !isFinished(it.positionMs, it.durationMs) }
             .filter { it.updatedAt <= 0 || nowMs - it.updatedAt <= MAX_AGE_MS }
             .sortedByDescending { it.updatedAt }
             .distinctBy { it.key }

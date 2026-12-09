@@ -7,6 +7,7 @@
 package com.metrolist.shared.wakan.iptv
 
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.wakan.WakanResume
 import kotlin.time.Clock
 
 /** Where each film or episode was left, to start again from there. */
@@ -68,14 +69,16 @@ object IptvResume {
     internal fun format(entries: List<Entry>): String =
         entries.joinToString("\n") { entry ->
             val head = key(entry.id, entry.episode) + "=" + entry.positionMs
-            val info = entry.info ?: return@joinToString head
+            val info = entry.info
+            if (info == null && entry.updatedAt == 0L) return@joinToString head
+            // Without details (saved by an older version) the title stays empty, and the date is still kept.
             listOf(
                 head,
                 entry.durationMs.toString(),
                 entry.updatedAt.toString(),
-                info.extension.orEmpty(),
-                info.subtitles.orEmpty(),
-                info.title,
+                info?.extension.orEmpty(),
+                info?.subtitles.orEmpty(),
+                info?.title.orEmpty(),
             ).joinToString(FIELD.toString()) { it.replace('\n', ' ').replace(FIELD, ' ') }
         }
 
@@ -107,6 +110,44 @@ object IptvResume {
         Settings.shared.wakanIptvResume = format(entries().filterNot { it.id == id && it.episode == episode })
     }
 
+    /**
+     * Places saved by an older version: dated now, so they leave the list after a month like the
+     * rest; and an episode, whose series is unknown, gets [describe]d when its series' sheet opens.
+     */
+    fun dateUndated(nowMs: Long = Clock.System.now().toEpochMilliseconds()) {
+        val entries = entries()
+        if (entries.none { it.updatedAt == 0L }) return
+        Settings.shared.wakanIptvResume = format(dated(entries, nowMs))
+    }
+
+    internal fun dated(
+        entries: List<Entry>,
+        nowMs: Long,
+    ): List<Entry> = entries.map { if (it.updatedAt == 0L) it.copy(updatedAt = nowMs) else it }
+
+    /** Gives an entry saved without details what the "Continue" list needs to show it; its place is kept. */
+    fun describe(
+        id: Long,
+        episode: Boolean,
+        info: Info,
+        nowMs: Long = Clock.System.now().toEpochMilliseconds(),
+    ) {
+        val entries = entries()
+        val described = described(entries, id, episode, info, nowMs)
+        if (described != entries) Settings.shared.wakanIptvResume = format(described)
+    }
+
+    internal fun described(
+        entries: List<Entry>,
+        id: Long,
+        episode: Boolean,
+        info: Info,
+        nowMs: Long,
+    ): List<Entry> =
+        entries.map {
+            if (it.id == id && it.episode == episode && it.info == null) it.copy(info = info, updatedAt = nowMs) else it
+        }
+
     internal fun updated(
         entries: List<Entry>,
         id: Long,
@@ -118,8 +159,7 @@ object IptvResume {
     ): List<Entry> {
         val previous = entries.firstOrNull { it.id == id && it.episode == episode }
         val kept = entries.filterNot { it.id == id && it.episode == episode }
-        val finished = durationMs > 0 && positionMs > durationMs - 3 * 60 * 1000L
-        if (positionMs < 60 * 1000L || finished) return kept
+        if (positionMs < 60 * 1000L || WakanResume.isFinished(positionMs, durationMs)) return kept
         val entry = Entry(id, episode, positionMs, durationMs, nowMs, info ?: previous?.info)
         return (listOf(entry) + kept).take(100)
     }
