@@ -7,6 +7,7 @@
 package com.metrolist.android.wakan
 
 import android.text.format.Formatter
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -44,6 +45,7 @@ import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -66,6 +68,8 @@ import com.metrolist.shared.generated.resources.wakan_local_music_desc
 import com.metrolist.shared.generated.resources.wakan_local_music_empty
 import com.metrolist.shared.generated.resources.wakan_local_music_folder_empty
 import com.metrolist.shared.generated.resources.wakan_local_music_title
+import com.metrolist.shared.generated.resources.wakan_local_no_access
+import com.metrolist.shared.generated.resources.wakan_local_no_picker
 import com.metrolist.shared.generated.resources.wakan_local_play_all
 import com.metrolist.shared.generated.resources.wakan_local_shuffle
 import com.metrolist.shared.generated.resources.wakan_local_videos_add
@@ -87,6 +91,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.stringResource
@@ -118,13 +124,43 @@ fun LocalVideosScreen(
     val thumbnails = remember { mutableStateMapOf<String, WakanLocalDetails>() }
     var folderToRemove by remember { mutableStateOf<WakanLocalFolder?>(null) }
 
+    val scope = rememberCoroutineScope()
+    val noPicker = stringResource(Res.string.wakan_local_no_picker)
+    val noAccess = stringResource(Res.string.wakan_local_no_access)
+
     fun songOf(file: WakanLocalVideo) = WakanLocalVideos.toSongItem(file, thumbnails[file.id])
+
+    // The tags are read one by one: songs not read yet are read now (the chosen one first, for 3 s at most),
+    // so the queue gets their real title, artist and cover.
+    fun playMusic(
+        index: Int?,
+        shuffle: Boolean,
+    ) {
+        val files = videos
+        if (files.isEmpty()) return
+        val start = index ?: files.indices.random()
+        scope.launch {
+            withTimeoutOrNull(3_000) {
+                withContext(Dispatchers.IO) {
+                    (files.drop(start) + files.take(start)).forEach { file ->
+                        ensureActive()
+                        if (file.id !in thumbnails) thumbnails[file.id] = WakanLocalVideos.details(context, file)
+                    }
+                }
+            }
+            playerConnection?.playLocalMusic(files.map { songOf(it) }, start, shuffle = shuffle)
+        }
+    }
 
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null) {
-                WakanLocalVideos.addFolder(context, uri, kind)
-                revision++
+                // Some providers give no lasting access: the folder is then not kept.
+                if (WakanLocalVideos.addFolder(context, uri, kind)) {
+                    revision++
+                } else {
+                    Toast.makeText(context, noAccess, Toast.LENGTH_LONG).show()
+                }
             }
         }
 
@@ -142,6 +178,7 @@ fun LocalVideosScreen(
         // Pictures, durations and tags come one by one so the list shows up at once.
         withContext(Dispatchers.IO) {
             videos.forEach { video ->
+                ensureActive()
                 if (video.id !in thumbnails) thumbnails[video.id] = WakanLocalVideos.details(context, video)
             }
         }
@@ -180,7 +217,10 @@ fun LocalVideosScreen(
                 }
                 item {
                     FilledTonalButton(
-                        onClick = { picker.launch(null) },
+                        onClick = {
+                            // A TV box may have no folder picker at all.
+                            runCatching { picker.launch(null) }.onFailure { Toast.makeText(context, noPicker, Toast.LENGTH_LONG).show() }
+                        },
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     ) {
                         Icon(MetrolistIcons.Default.Add, contentDescription = null)
@@ -199,16 +239,13 @@ fun LocalVideosScreen(
             } else if (music && videos.isNotEmpty()) {
                 item {
                     Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        FilledTonalButton(onClick = { playerConnection?.playLocalMusic(videos.map { songOf(it) }, 0, shuffle = false) }) {
+                        FilledTonalButton(onClick = { playMusic(0, shuffle = false) }) {
                             Icon(MetrolistIcons.Rounded.PlayArrow, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(Res.string.wakan_local_play_all))
                         }
                         Spacer(Modifier.width(8.dp))
-                        FilledTonalButton(onClick = {
-                            val queue = videos.map { songOf(it) }
-                            playerConnection?.playLocalMusic(queue, queue.indices.random(), shuffle = true)
-                        }) {
+                        FilledTonalButton(onClick = { playMusic(null, shuffle = true) }) {
                             Icon(MetrolistIcons.Rounded.Shuffle, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(Res.string.wakan_local_shuffle))
@@ -229,7 +266,7 @@ fun LocalVideosScreen(
                 if (music) {
                     LocalSongRow(
                         song = songOf(video),
-                        onClick = { playerConnection?.playLocalMusic(videos.map { songOf(it) }, index, shuffle = false) },
+                        onClick = { playMusic(index, shuffle = false) },
                     )
                     return@itemsIndexed
                 }

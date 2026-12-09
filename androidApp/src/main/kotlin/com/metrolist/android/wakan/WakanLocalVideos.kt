@@ -12,6 +12,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.provider.DocumentsContract
 import androidx.core.content.edit
 import androidx.core.net.toUri
@@ -71,6 +72,8 @@ object WakanLocalVideos {
 
     /** Separates the fields of a cached details file; taken out of the tags before they are written. */
     private const val FIELD = "|~|"
+    private val NOT_PLAYABLE_MIMES =
+        setOf("audio/x-mpegurl", "audio/mpegurl", "audio/x-scpls", "audio/midi", "audio/x-midi", "audio/sp-midi")
 
     fun kindOf(id: String?): WakanLocalKind? =
         id?.let { value -> WakanLocalKind.entries.firstOrNull { value.startsWith(it.idPrefix) } }
@@ -118,13 +121,16 @@ object WakanLocalVideos {
             }.sortedBy { it.name.lowercase() }
     }
 
+    /** Keeps [treeUri] in the library; false when the provider gave no lasting access to it. */
     fun addFolder(
         context: Context,
         treeUri: Uri,
         kind: WakanLocalKind = WakanLocalKind.VIDEO,
-    ) {
-        context.contentResolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    ): Boolean {
+        val granted = runCatching { context.contentResolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        if (granted.isFailure) return false
         prefs(context).edit { putStringSet(kind.prefsKey, stored(context, kind) + treeUri.toString()) }
+        return true
     }
 
     fun removeFolder(
@@ -210,7 +216,13 @@ object WakanLocalVideos {
                     }
                 } else {
                     val at = ((durationMs ?: 0L) / 10).coerceAtMost(60_000L) * 1000
-                    retriever.getScaledFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 480, 270)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                        retriever.getScaledFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 480, 270)
+                    } else {
+                        retriever.getFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { frame ->
+                            Bitmap.createScaledBitmap(frame, 480, 270, true).also { if (it !== frame) frame.recycle() }
+                        }
+                    }
                 }
             picture?.let { bitmap -> image.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it) } }
             val title = if (music) tag(retriever, MediaMetadataRetriever.METADATA_KEY_TITLE) else null
@@ -276,8 +288,13 @@ object WakanLocalVideos {
     ) {
         val isDirectory get() = mime == DocumentsContract.Document.MIME_TYPE_DIR
 
+        // Playlists (.m3u, .pls) and MIDI files carry an audio type but are no songs the player can read.
         fun isOf(kind: WakanLocalKind): Boolean =
-            !isDirectory && (mime.startsWith(kind.mimePrefix) || name.substringAfterLast('.', "").lowercase() in kind.extensions)
+            !isDirectory &&
+                (
+                    (mime.startsWith(kind.mimePrefix) && mime !in NOT_PLAYABLE_MIMES) ||
+                        name.substringAfterLast('.', "").lowercase() in kind.extensions
+                )
     }
 
     private fun children(
