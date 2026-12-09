@@ -11,7 +11,10 @@ import kotlin.test.assertTrue
 
 class WakanIptvCastTest {
     /** A DLNA TV that records what it is asked. */
-    private fun fakeTv(calls: MutableList<Pair<String, String>>): HttpServer {
+    private fun fakeTv(
+        calls: MutableList<Pair<String, String>>,
+        refuseSeek: Boolean = false,
+    ): HttpServer {
         val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
         server.createContext("/") { exchange ->
             val action =
@@ -32,7 +35,7 @@ class WakanIptvCastTest {
                         "<response/>"
                     }
                 }
-            exchange.sendResponseHeaders(200, body.toByteArray().size.toLong())
+            exchange.sendResponseHeaders(if (refuseSeek && action == "Seek") 500 else 200, body.toByteArray().size.toLong())
             exchange.responseBody.use { it.write(body.toByteArray()) }
         }
         server.start()
@@ -188,6 +191,58 @@ class WakanIptvCastTest {
                 WakanIptvCast.stop()
             } finally {
                 server.stop(0)
+            }
+        }
+
+    @Test
+    fun aFilmStillPlaysOnATvThatRefusesToSeek() =
+        runBlocking {
+            val calls = Collections.synchronizedList(mutableListOf<Pair<String, String>>())
+            val server = fakeTv(calls, refuseSeek = true)
+            try {
+                val sent =
+                    WakanIptvCast.start(
+                        tv(server),
+                        "vod:77",
+                        "http://provider.example.test/movie/demo/demo/77.mp4",
+                        "video/mp4",
+                        "Star Wars",
+                        live = false,
+                        positionMs = 61_000,
+                        durationMs = 7_200_000,
+                    )
+                assertTrue(sent, calls.toString())
+                assertTrue(calls.any { it.first == "Seek" })
+                assertTrue(calls.none { it.first == "Stop" }, calls.toString())
+                assertEquals(false, WakanIptvCast.state.value?.failed)
+                WakanIptvCast.stop()
+            } finally {
+                server.stop(0)
+            }
+        }
+
+    @Test
+    fun choosingAnotherTvStopsTheFirstOne() =
+        runBlocking {
+            val first = Collections.synchronizedList(mutableListOf<Pair<String, String>>())
+            val second = Collections.synchronizedList(mutableListOf<Pair<String, String>>())
+            val firstTv = fakeTv(first)
+            val secondTv = fakeTv(second)
+            try {
+                val channel = "http://provider.example.test/live/demo/demo/1.ts"
+                assertTrue(WakanIptvCast.start(tv(firstTv), "live:tf1", channel, "video/mp2t", "TF1", live = true, positionMs = 0))
+                val other = tv(secondTv).copy(id = "tv2")
+                assertTrue(WakanIptvCast.start(other, "live:tf1", channel, "video/mp2t", "TF1", live = true, positionMs = 0))
+                assertTrue(first.any { it.first == "Stop" }, first.toString())
+                assertTrue(second.any { it.first == "Play" })
+                // Zapping on the same TV does not stop the one chosen.
+                val stopsBefore = second.count { it.first == "Stop" }
+                assertTrue(WakanIptvCast.start(other, "live:f2", channel, "video/mp2t", "France 2", live = true, positionMs = 0))
+                assertEquals(stopsBefore, second.count { it.first == "Stop" }, second.toString())
+                WakanIptvCast.stop()
+            } finally {
+                firstTv.stop(0)
+                secondTv.stop(0)
             }
         }
 

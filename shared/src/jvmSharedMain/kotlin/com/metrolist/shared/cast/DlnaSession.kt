@@ -175,19 +175,32 @@ internal class DlnaSession(
         // refused before playing is asked again once playing.
         val seekedFirst = positionMs <= 0L || runCatching { seekTo(positionMs) }.isSuccess
         if (autoplay) retryWhileOpening("Play") { play() }
-        if (!seekedFirst) {
-            // Never left playing from the wrong place: a TV that keeps refusing the position is stopped.
-            runCatching { retryWhileOpening("Seek") { seekTo(positionMs) } }.onFailure { error ->
-                runCatching { stop() }
-                throw error
+        // Music is never left playing from the wrong place: a TV that keeps refusing the position is
+        // stopped. A film (IPTV) plays from the start rather than not at all; the remote then shows
+        // where it really is.
+        val video = media.resource.mimeType?.startsWith("video/", ignoreCase = true) == true
+        val startedAt =
+            if (seekedFirst) {
+                positionMs
+            } else {
+                runCatching { retryWhileOpening("Seek") { seekTo(positionMs) } }.fold(
+                    onSuccess = { positionMs },
+                    onFailure = { error ->
+                        if (error is CancellationException || !video) {
+                            runCatching { stop() }
+                            throw error
+                        }
+                        WakanCastLog.line("  Seek refused: playing from the start")
+                        0L
+                    },
+                )
             }
-        }
         _state.value =
             CastSessionState(
                 connected = true,
                 isPlaying = autoplay,
                 isBuffering = autoplay,
-                positionMs = positionMs,
+                positionMs = startedAt,
                 durationMs = media.durationMs,
                 volume = readVolume(logFailure = false) ?: _state.value.volume,
                 mediaGeneration = mediaGeneration,

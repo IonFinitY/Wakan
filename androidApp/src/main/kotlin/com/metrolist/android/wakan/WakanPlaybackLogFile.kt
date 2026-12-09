@@ -7,7 +7,9 @@
 package com.metrolist.android.wakan
 
 import android.content.Context
+import com.metrolist.shared.BuildConfig
 import com.metrolist.shared.cast.WakanCastLog
+import com.metrolist.shared.cast.WakanIptvCast
 import com.metrolist.shared.youtube.playback.PlaybackEventLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,12 +32,17 @@ fun installWakanPlaybackLogFile(
     val file = File(dir, "wakan-playback-log.txt")
     // What happened each time something was sent to a TV, kept across restarts (the log above is not).
     val castLog = File(dir, "wakan-cast-log.txt")
+    // Written on the IPTV log's thread, in order: lines often come from the main thread.
     WakanCastLog.sink = { line ->
-        synchronized(castLog) {
-            if (castLog.length() > 256_000) castLog.writeText(castLog.readText().takeLast(128_000))
-            castLog.appendText(line + "\n")
+        logWriter.execute {
+            runCatching {
+                if (castLog.length() > 256_000) castLog.writeText(castLog.readText().takeLast(128_000))
+                castLog.appendText(line + "\n")
+            }
         }
     }
+    // What FCast TVs are told along with the app's name.
+    WakanIptvCast.appVersion = BuildConfig.APP_VERSION
     scope.launch(Dispatchers.IO) {
         PlaybackEventLog.events.updates.debounce(3_000L).collect { events ->
             if (events.isNotEmpty()) runCatching { file.writeText(PlaybackEventLog.exportText()) }

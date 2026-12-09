@@ -199,7 +199,11 @@ fun TvVodPlayerScreen(
     LaunchedEffect(onPc, onTv, subFiles.takeIf { onTv == null && !onPc }) {
         onTv?.let { tv ->
             val start = resumeAt()
-            val length = player.duration.takeIf { it > 0 } ?: 0
+            // Known even before the phone played it, from the saved place: a TV told the film's length lets it be sought.
+            val length =
+                player.duration.takeIf { it > 0 }
+                    ?: IptvResume.entries().firstOrNull { it.id == id && it.episode == episode }?.durationMs
+                    ?: 0
             player.stop()
             WakanSend.sendIptv(tv, IptvSendItem("vod:$id", title, live = false, urls = listOf(url), positionMs = { start }, durationMs = length))
             try {

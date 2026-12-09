@@ -14,8 +14,8 @@ import java.util.concurrent.Executors
 
 private const val MAX_LOG_BYTES = 200_000L
 
-// One thread, so the lines keep their order; callers are often on the main thread.
-private val logWriter = Executors.newSingleThreadExecutor()
+// One thread, so the lines keep their order; callers are often on the main thread. The cast log uses it too.
+internal val logWriter = Executors.newSingleThreadExecutor()
 
 /**
  * Appends a line to Android/data/<package>/files/wakan-iptv-log.txt, readable over USB, to see why

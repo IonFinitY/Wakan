@@ -11,6 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.InetAddress
 
 /** What a TV plays from IPTV, as the phone's remote shows it. */
@@ -44,10 +46,16 @@ object WakanIptvCast {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
     private var session: CastSession? = null
+
+    // The TV [session] talks to: another TV chosen meanwhile must stop it first, else it goes on alone.
+    private var sessionDevice: CastDevice? = null
     private var watch: Job? = null
     private var generation = 0L
     private val _state = MutableStateFlow<IptvCastState?>(null)
     val state: StateFlow<IptvCastState?> = _state.asStateFlow()
+
+    /** Set by the app: the version FCast receivers are told. */
+    @Volatile var appVersion: String = ""
 
     /** The stream format a TV of [protocol] plays best: HLS for Google Cast, MPEG-TS or the file for DLNA. */
     fun prefersHls(protocol: CastProtocol): Boolean = protocol == CastProtocol.GOOGLE_CAST || protocol == CastProtocol.FCAST
@@ -63,6 +71,7 @@ object WakanIptvCast {
         durationMs: Long = 0,
     ): Boolean =
         mutex.withLock {
+            if (sessionDevice != null && sessionDevice?.id != device.id) stopLocked()
             closeLocked()
             _state.value = IptvCastState(device.name, key, title, live, positionMs = positionMs, durationMs = durationMs)
             WakanCastLog.line("IPTV \"$title\" → ${device.name} (${device.protocol}) $mimeType ${WakanCastLog.safe(url)}")
@@ -71,21 +80,30 @@ object WakanIptvCast {
                     withContext(Dispatchers.IO) {
                         when (device.protocol) {
                             CastProtocol.GOOGLE_CAST -> GoogleCastSession(scope, address(device.host), device.port)
-                            CastProtocol.FCAST -> FcastSession(scope, address(device.host), device.port, "wakan")
+                            CastProtocol.FCAST -> FcastSession(scope, address(device.host), device.port, appVersion)
                             CastProtocol.DLNA, CastProtocol.SONOS -> DlnaSession(scope, requireNotNull(device.endpoint))
                         }
                     }
                 session = next
+                sessionDevice = device
                 watch =
                     scope.launch {
+                        // Once it played, a session that closes by itself (the TV switched off, the
+                        // stream failing there) is a failure: the remote must not look alive.
+                        var wasConnected = false
                         next.state.collect { remote ->
+                            if (remote.connected) wasConnected = true
                             _state.value =
-                                _state.value?.copy(
-                                    playing = remote.isPlaying,
-                                    buffering = remote.isBuffering,
-                                    positionMs = remote.positionMs,
-                                    durationMs = remote.durationMs.takeIf { it > 0 } ?: durationMs,
-                                )
+                                if (wasConnected && !remote.connected) {
+                                    _state.value?.copy(playing = false, buffering = false, failed = true)
+                                } else {
+                                    _state.value?.copy(
+                                        playing = remote.isPlaying,
+                                        buffering = remote.isBuffering,
+                                        positionMs = remote.positionMs,
+                                        durationMs = remote.durationMs.takeIf { it > 0 } ?: durationMs,
+                                    )
+                                }
                         }
                     }
                 val resource =
@@ -101,6 +119,8 @@ object WakanIptvCast {
             }.onFailure {
                 // Given up by the caller (another channel, the screen closed): not a failure to report.
                 if (it is CancellationException) {
+                    // The TV may already have been told to play: it stops too, or nothing could stop it.
+                    withContext(NonCancellable) { stopLocked() }
                     closeLocked()
                     _state.value = null
                     throw it
@@ -120,13 +140,35 @@ object WakanIptvCast {
     /** Stops the TV and forgets it: the phone plays again. */
     suspend fun stop() =
         mutex.withLock {
-            session?.let { runCatching { it.stop() } }
+            stopLocked()
             closeLocked()
             _state.value = null
         }
 
+    /**
+     * Another TV is chosen: the one playing now stops at once, even with nothing open on the phone to
+     * send to the new one (the next channel goes there).
+     */
+    fun switchTo(device: CastDevice) {
+        scope.launch {
+            mutex.withLock {
+                if (sessionDevice == null || sessionDevice?.id == device.id) return@withLock
+                stopLocked()
+                closeLocked()
+                _state.value = null
+            }
+        }
+    }
+
     private suspend fun control(block: suspend (CastSession) -> Unit) {
         mutex.withLock { session }?.let { current -> runCatching { block(current) }.onFailure { if (it is CancellationException) throw it } }
+    }
+
+    // The watch goes first: a TV told to stop must not show as a failure.
+    private suspend fun stopLocked() {
+        watch?.cancel()
+        watch = null
+        session?.let { current -> runCatching { withTimeoutOrNull(STOP_TIMEOUT_MS) { current.stop() } } }
     }
 
     private fun closeLocked() {
@@ -134,7 +176,10 @@ object WakanIptvCast {
         watch = null
         session?.let { runCatching { it.close() } }
         session = null
+        sessionDevice = null
     }
+
+    private const val STOP_TIMEOUT_MS = 3_000L
 
     private fun address(host: String): InetAddress = InetAddress.getAllByName(host.substringBefore('%')).first()
 }
