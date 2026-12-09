@@ -297,14 +297,6 @@ object IptvVod {
         return favoriteKeys().mapNotNull { byKey[it] }
     }
 
-    /** Films stopped part way, to go on with. */
-    fun inProgress(shows: List<IptvShow>): List<IptvShow> {
-        val started = IptvResume.started(episode = false)
-        if (started.isEmpty()) return emptyList()
-        val byId = shows.filter { !it.isSeries }.associateBy { it.id }
-        return started.mapNotNull { byId[it] }
-    }
-
     /** The same film is often listed in several shelves (genre, platform, year): shown once. */
     fun key(show: IptvShow): String = IptvNames.fold(show.title) + "|" + (show.year ?: "")
 

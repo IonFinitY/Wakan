@@ -412,10 +412,12 @@ private fun TvLiveContent(onOpenChannel: (IptvChannel) -> Unit) {
                 modifier = modifier,
             )
         }
+        val resume = rememberWakanResume()
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = bottomInset + 24.dp),
         ) {
+            if (filter == TvFilter.All) wakanResumeShelf(resume)
             sections.forEachIndexed { index, (title, list) ->
                 if (title != null) {
                     item(key = "title-$index") {

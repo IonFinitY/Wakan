@@ -26,13 +26,12 @@
     <string name="wakan_show_less">Show less</string>
     <string name="wakan_channel_videos">Videos</string>
     <string name="wakan_resumed_at">Resumed at %1$s</string>
-    <string name="wakan_continue_watching">Continue watching</string>
     <string name="wakan_video_wrapped_entry">Your %1$s videos Wrapped</string>
     <string name="wakan_video_wrapped_entry_desc">Your channels, your videos and your watch time</string>
     <string name="wakan_video_wrapped_title">Your %1$s in videos</string>
     <string name="wakan_video_wrapped_watch_time">Time spent watching</string>
-    <string name="wakan_duration_hours_minutes">%1$d h %2$02d min</string>
-    <string name="wakan_duration_minutes">%1$d min</string>
+    <string name="wakan_duration_hours_minutes">%1$s h %2$s min</string>
+    <string name="wakan_duration_minutes">%1$s min</string>
     <string name="wakan_video_wrapped_videos">Videos</string>
     <string name="wakan_video_wrapped_shorts">Shorts</string>
     <string name="wakan_video_wrapped_channels">Channels</string>
@@ -150,7 +149,6 @@
     <string name="wakan_iptv_genre_thriller">Thriller</string>
     <string name="wakan_iptv_genre_war">War</string>
     <string name="wakan_iptv_genre_western">Western</string>
-    <string name="wakan_iptv_continue">Continue watching</string>
     <string name="wakan_iptv_actor_title">With %1$s</string>
     <string name="wakan_iptv_actor_none">None of their films or series is in your subscription.</string>
     <string name="wakan_iptv_actor_unknown">This name was not found among actors.</string>
@@ -195,7 +193,7 @@
         <item quantity="other">Your subscription allows %1$d screens at a time, and they are all in use elsewhere.</item>
     </plurals>
     <string name="wakan_radio_started">Radio started: songs like “%1$s” come next.</string>
-    <string name="wakan_continue_watching_remove">Remove from Continue watching</string>
+    <string name="wakan_continue_watching_remove">Remove from Continue</string>
     <string name="wakan_iptv_subtitle_label">French %1$d (internet)</string>
     <string name="wakan_eq_headphones">Equalizer set for your headphones: %1$s (AutoEQ)</string>
     <string name="wakan_send_title">Send to</string>
@@ -283,4 +281,9 @@
     <string name="wakan_type_tv_channel">TV · channel</string>
     <string name="wakan_type_tv_film">TV · film</string>
     <string name="wakan_type_tv_series">TV · series</string>
+    <string name="wakan_type_tv_episode">TV · episode</string>
+    <string name="wakan_type_phone">Phone</string>
+    <string name="wakan_resume">Continue</string>
+    <string name="wakan_resume_left_minutes">%1$s min left</string>
+    <string name="wakan_resume_left_hours">%1$s h %2$s left</string>
 </resources>
