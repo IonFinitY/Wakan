@@ -19,6 +19,8 @@ data class IptvSearchResults(
     val actorFound: Boolean = false,
     /** A list on the device could not be read: what it holds is missing, not absent. */
     val failed: Boolean = false,
+    /** None of the lists is on the device (the first update failed or never ran): nothing could be found. */
+    val missing: Boolean = false,
 ) {
     val isEmpty: Boolean get() = channels.isEmpty() && films.isEmpty() && series.isEmpty()
 }
@@ -45,7 +47,7 @@ object IptvSearch {
                 films = movies?.let { IptvVod.visibleShows(it, IptvVod.visibleShelves(it, countries), countries) }.orEmpty(),
                 series = series?.let { IptvVod.visibleShows(it, IptvVod.visibleShelves(it, countries), countries) }.orEmpty(),
                 query = query,
-            ).copy(failed = failed)
+            ).copy(failed = failed, missing = IptvSection.entries.none { IptvCatalogs.has(it) })
         }
 
     fun match(

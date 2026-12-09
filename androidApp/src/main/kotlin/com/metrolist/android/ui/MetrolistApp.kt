@@ -4,6 +4,7 @@ package com.metrolist.android.ui
 
 import com.metrolist.android.wakan.WakanLocalVideos
 import com.metrolist.android.wakan.WakanSearch
+import com.metrolist.android.wakan.WakanSearchType
 import com.metrolist.android.wakan.WakanSmartShuffleEffect
 import com.metrolist.android.wakan.WakanPcEffect
 import com.metrolist.android.wakan.WakanPlaybackStart
@@ -1333,6 +1334,7 @@ fun MetrolistApp(
 
                             is IncomingDestination.Search -> {
                                 pendingSearchQuery = destination.query
+                                WakanSearch.askedFromOutside(WakanSearchType.ALL) // Wakan
                                 navigator.navigateToRoot(Screen.Search)
                             }
 
@@ -1350,6 +1352,7 @@ fun MetrolistApp(
                                     pendingSearchQuery = destination.query
                                     pendingOpenPlayer = false
                                     if (hasMedia) playerBottomSheetState.collapseSoft()
+                                    WakanSearch.askedFromOutside(WakanSearchType.MUSIC) // Wakan
                                     navigator.navigateToRoot(Screen.Search)
                                 }
                             }

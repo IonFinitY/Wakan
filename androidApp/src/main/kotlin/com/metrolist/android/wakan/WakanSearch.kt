@@ -73,6 +73,8 @@ import com.metrolist.shared.generated.resources.wakan_search_see_all
 import com.metrolist.shared.generated.resources.wakan_search_tv
 import com.metrolist.shared.generated.resources.wakan_search_tv_channels
 import com.metrolist.shared.generated.resources.wakan_search_tv_error
+import com.metrolist.shared.generated.resources.wakan_iptv_update
+import com.metrolist.shared.generated.resources.wakan_search_tv_missing
 import com.metrolist.shared.generated.resources.wakan_search_tv_updating
 import com.metrolist.shared.generated.resources.wakan_search_videos
 import com.metrolist.shared.generated.resources.wakan_type_music
@@ -164,6 +166,14 @@ object WakanSearch {
         requested.value = type
         origin = navigator.state.topLevelRoute.takeIf { it != Screen.Search }
         navigator.navigateToRoot(Screen.Search)
+    }
+
+    /**
+     * A search asked from outside the app (the assistant, a "play" that found nothing): it looks through
+     * [type], whatever chip the last search was left on (under "TV" it would not ask YouTube at all).
+     */
+    fun askedFromOutside(type: WakanSearchType) {
+        requested.value = type
     }
 
     /** Back on the search's own page, when a tab opened it: returns to that tab. False leaves Back as it is. */
@@ -451,7 +461,7 @@ private fun WakanSearchResults(
         val nothing =
             !uiState.isSearching && music.isEmpty() && !musicFailed &&
                 !videos.isLoading && videos.videos.isEmpty() && !videos.hasError &&
-                tv != null && tv.isEmpty && !tvState.failed && !tvState.updating
+                tv != null && tv.isEmpty && !tvState.failed && !tvState.updating && !tv.missing
         if (nothing) item(key = "nothing") { WakanMessage(stringResource(Res.string.wakan_search_nothing)) }
     }
 }
@@ -514,13 +524,19 @@ private fun LazyListScope.tvResults(
         section(Res.string.wakan_search_tv, loading = true, empty = true, onSeeAll = null)
         return
     }
-    if (tv.isEmpty && (state.failed || state.updating)) {
+    if (tv.isEmpty && (state.failed || state.updating || tv.missing)) {
         if (onSeeAll != null) section(Res.string.wakan_search_tv, loading = false, empty = false, onSeeAll = null)
         item(key = "tv-unavailable") {
-            if (state.failed) {
-                WakanRetry(stringResource(Res.string.wakan_search_tv_error), onRetry = state.retry)
-            } else {
-                WakanMessage(stringResource(Res.string.wakan_search_tv_updating))
+            when {
+                state.updating -> WakanMessage(stringResource(Res.string.wakan_search_tv_updating))
+                state.failed -> WakanRetry(stringResource(Res.string.wakan_search_tv_error), onRetry = state.retry)
+                // Downloading them runs the search again (on the new lists' version).
+                else ->
+                    WakanMessage(
+                        text = stringResource(Res.string.wakan_search_tv_missing),
+                        actionLabel = stringResource(Res.string.wakan_iptv_update),
+                        onAction = { IptvAccounts.current()?.let(IptvUpdater::start) },
+                    )
             }
         }
         return

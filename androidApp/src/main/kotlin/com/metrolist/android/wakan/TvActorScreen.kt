@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.back
+import com.metrolist.shared.generated.resources.wakan_iptv_actor_error
 import com.metrolist.shared.generated.resources.wakan_iptv_actor_none
 import com.metrolist.shared.generated.resources.wakan_iptv_actor_unknown
 import com.metrolist.shared.ui.LocalIsTv
@@ -62,12 +64,15 @@ fun TvActorScreen(
     val account = remember { IptvAccounts.current() } ?: return
     val language = remember { Locale.getDefault().language }
     val context = LocalContext.current
-    val result by produceState<Pair<IptvActor?, List<IptvShow>>?>(null, name) {
+    // Raised by "Retry" when Wikidata could not be reached and nothing was found without it.
+    var attempt by remember { mutableIntStateOf(0) }
+    val result by produceState<ActorPage?>(null, name, attempt) {
+        value = null
         // Each step apart: Wikidata out of reach still leaves the cast lists of series to search.
-        val actor =
+        val lookup =
             runCatching { IptvActors.find(name, language) }
                 .onFailure { wakanIptvLog(context, "actor lookup failed: ${it::class.simpleName}") }
-                .getOrNull()
+        val actor = lookup.getOrNull()
         val shows =
             runCatching {
                 val countries = IptvVod.chosenCountries(IptvLive.chosenCountries(IptvLive.catalog(account)))
@@ -83,7 +88,7 @@ fun TvActorScreen(
                 if (actor != null) IptvActors.matches(actor, shows) else shows.filter { it.cast?.contains(name, ignoreCase = true) == true }
             }
         wakanIptvLog(context, "actor works=${actor?.workCount} searched=${shows.size} found=${found.size} lang=$language")
-        value = actor to found
+        value = ActorPage(actor, found, lookupFailed = lookup.isFailure)
     }
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -100,6 +105,11 @@ fun TvActorScreen(
             return@Column
         }
         val (actor, shows) = loaded
+        if (loaded.lookupFailed && shows.isEmpty()) {
+            // Not "unknown": the actor could not be looked up (offline, Wikidata out of reach).
+            WakanRetry(stringResource(Res.string.wakan_iptv_actor_error)) { attempt++ }
+            return@Column
+        }
         PosterGrid(shows, onOpenShow, 0.dp, showEmpty = false) {
             Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 actor?.photo?.let { photo ->
@@ -115,3 +125,9 @@ fun TvActorScreen(
         }
     }
 }
+
+private data class ActorPage(
+    val actor: IptvActor?,
+    val shows: List<IptvShow>,
+    val lookupFailed: Boolean,
+)
