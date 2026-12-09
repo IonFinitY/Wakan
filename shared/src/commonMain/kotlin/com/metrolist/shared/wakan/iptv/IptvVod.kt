@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.concurrent.Volatile
 
 /** A film or a series, with its name cleaned of the provider's tags. */
 data class IptvShow(
@@ -122,8 +123,10 @@ data class IptvVodCatalog(
 
 object IptvVod {
     private val mutex = Mutex()
-    private var movies: Pair<IptvAccount, IptvVodCatalog>? = null
-    private var series: Pair<IptvAccount, IptvVodCatalog>? = null
+    // Reset by the background update outside the mutex: every reader must see it at once.
+    @Volatile private var movies: Pair<IptvAccount, IptvVodCatalog>? = null
+
+    @Volatile private var series: Pair<IptvAccount, IptvVodCatalog>? = null
 
     internal fun reset() {
         movies = null

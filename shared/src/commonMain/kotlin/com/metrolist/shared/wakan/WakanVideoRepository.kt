@@ -13,6 +13,7 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -103,7 +104,7 @@ object WakanVideoRepository {
 
     private suspend fun HttpResponse.json(kind: String): JsonObject {
         val body = bodyAsText()
-        debugResponseSink?.invoke(kind, "HTTP ${status.value}\n$body")
+        debugResponseSink?.let { sink -> withContext(Dispatchers.IO) { sink(kind, "HTTP ${status.value}\n$body") } }
         check(status.isSuccess()) { "YouTube request failed with HTTP ${status.value}" }
         return withContext(Dispatchers.Default) { json.parseToJsonElement(body).jsonObject }
     }

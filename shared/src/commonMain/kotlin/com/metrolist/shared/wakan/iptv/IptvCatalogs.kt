@@ -56,7 +56,6 @@ object IptvCatalogs {
     var storage: IptvStorage? = null
 
     private const val MAX_AGE_MS = 24 * 60 * 60 * 1000L
-    private val memory = MutableStateFlow<Map<IptvSection, Pair<String, String>>>(emptyMap())
 
     private fun file(section: IptvSection) = section.name.lowercase()
 
@@ -71,22 +70,24 @@ object IptvCatalogs {
 
     /** Whether [section] is on the device already (else opening it downloads it). */
     fun has(section: IptvSection): Boolean =
-        memory.value.containsKey(section) ||
-            stored.value[section] ?: (updatedAt(section) != null).also { found -> stored.update { it + (section to found) } }
+        stored.value[section] ?: (updatedAt(section) != null).also { found -> stored.update { it + (section to found) } }
 
     fun isStale(): Boolean = updatedAt()?.let { Clock.System.now().toEpochMilliseconds() - it > MAX_AGE_MS } ?: true
 
-    /** Categories and streams of [section]: from the device when it has them, else downloaded. */
+    /**
+     * Categories and streams of [section]: from the device when it has them, else downloaded. Never kept
+     * in memory: the parsed lists are (IptvLive, IptvVod), and the raw text of a big subscription runs to
+     * tens of megabytes, too much for a TV box.
+     */
     internal suspend fun raw(
         account: IptvAccount,
         section: IptvSection,
     ): Pair<String, String> {
-        memory.value[section]?.let { return it }
         val (categories, streams) =
             withContext(Dispatchers.IO) {
                 storage?.read(file(section) + ".categories") to storage?.read(file(section) + ".streams")
             }
-        if (categories != null && streams != null) return (categories to streams).also { pair -> memory.update { it + (section to pair) } }
+        if (categories != null && streams != null) return categories to streams
         return download(account, section)
     }
 
@@ -104,11 +105,11 @@ object IptvCatalogs {
                 store.write(file(section) + ".updated", Clock.System.now().toEpochMilliseconds().toString())
             }
         }
-        return (categories to streams).also { pair -> memory.update { it + (section to pair) } }
+        if (storage != null) stored.update { it + (section to true) }
+        return categories to streams
     }
 
     fun forget() {
-        memory.value = emptyMap()
         stored.value = emptyMap()
         storage?.clear()
         IptvLive.reset()
