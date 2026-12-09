@@ -17,6 +17,8 @@ data class IptvSearchResults(
     val series: List<IptvShow> = emptyList(),
     /** The words are an actor's name in some film's cast: their page is worth offering. */
     val actorFound: Boolean = false,
+    /** A list on the device could not be read: what it holds is missing, not absent. */
+    val failed: Boolean = false,
 ) {
     val isEmpty: Boolean get() = channels.isEmpty() && films.isEmpty() && series.isEmpty()
 }
@@ -34,12 +36,16 @@ object IptvSearch {
             val series = if (IptvCatalogs.has(IptvSection.SERIES)) orNull { IptvVod.series(account) } else null
             // The same languages as the TV tab shows.
             val countries = IptvVod.chosenCountries(live?.let(IptvLive::chosenCountries).orEmpty())
+            val failed =
+                (live == null && IptvCatalogs.has(IptvSection.LIVE)) ||
+                    (movies == null && IptvCatalogs.has(IptvSection.MOVIES)) ||
+                    (series == null && IptvCatalogs.has(IptvSection.SERIES))
             match(
                 channels = live?.let(IptvLive::visible).orEmpty(),
                 films = movies?.let { IptvVod.visibleShows(it, IptvVod.visibleShelves(it, countries), countries) }.orEmpty(),
                 series = series?.let { IptvVod.visibleShows(it, IptvVod.visibleShelves(it, countries), countries) }.orEmpty(),
                 query = query,
-            )
+            ).copy(failed = failed)
         }
 
     fun match(

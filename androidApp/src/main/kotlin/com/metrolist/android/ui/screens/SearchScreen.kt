@@ -568,7 +568,7 @@ fun SearchScreen(
                         focusRequester = focusRequester,
                         searchBarEndPadding = searchBarEndPadding,
                         modifier = Modifier.fillMaxSize(),
-                        contentFrame = { state, onItem, onItemLong, content -> WakanSearchFrame(state, onItem, onItemLong, navigator, content) },
+                        contentFrame = { state, onItem, onVideoItem, onItemLong, content -> WakanSearchFrame(state, onItem, onVideoItem, onItemLong, navigator, content) },
                     )
                 }
             }

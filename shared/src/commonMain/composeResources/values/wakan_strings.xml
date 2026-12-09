@@ -268,6 +268,7 @@
     <string name="wakan_search_tv_channels">Channels</string>
     <string name="wakan_type_music">Music</string>
     <string name="wakan_type_music_song">Music · song</string>
+    <string name="wakan_type_music_video">Music · video</string>
     <string name="wakan_type_music_album">Music · album</string>
     <string name="wakan_type_music_artist">Music · artist</string>
     <string name="wakan_type_music_playlist">Music · playlist</string>
@@ -288,6 +289,8 @@
     <string name="wakan_search_tv_error">Couldn’t search the TV lists.</string>
     <string name="wakan_search_tv_updating">The TV lists are being updated: their results will follow.</string>
     <string name="wakan_iptv_show_error">Couldn’t load this title.</string>
+    <string name="wakan_iptv_episodes_error">Couldn’t load the episodes.</string>
+    <string name="wakan_iptv_no_episodes">No episodes in the lists yet.</string>
     <string name="wakan_iptv_show_gone">This title is no longer in the lists.</string>
     <string name="wakan_iptv_film_failed">This film won’t play right now.</string>
     <string name="wakan_iptv_episode_failed">This episode won’t play right now.</string>

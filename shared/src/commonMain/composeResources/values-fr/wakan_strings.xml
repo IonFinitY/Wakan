@@ -267,6 +267,7 @@
     <string name="wakan_search_tv_channels">Chaînes</string>
     <string name="wakan_type_music">Musique</string>
     <string name="wakan_type_music_song">Musique · titre</string>
+    <string name="wakan_type_music_video">Musique · clip</string>
     <string name="wakan_type_music_album">Musique · album</string>
     <string name="wakan_type_music_artist">Musique · artiste</string>
     <string name="wakan_type_music_playlist">Musique · playlist</string>
@@ -287,6 +288,8 @@
     <string name="wakan_search_tv_error">Impossible de chercher dans les listes TV.</string>
     <string name="wakan_search_tv_updating">Mise à jour des listes TV : leurs résultats vont suivre.</string>
     <string name="wakan_iptv_show_error">Impossible de charger ce titre.</string>
+    <string name="wakan_iptv_episodes_error">Impossible de charger les épisodes.</string>
+    <string name="wakan_iptv_no_episodes">Pas encore d’épisode dans les listes.</string>
     <string name="wakan_iptv_show_gone">Ce titre n’est plus dans les listes.</string>
     <string name="wakan_iptv_film_failed">Ce film ne se lance pas pour le moment.</string>
     <string name="wakan_iptv_episode_failed">Cet épisode ne se lance pas pour le moment.</string>
