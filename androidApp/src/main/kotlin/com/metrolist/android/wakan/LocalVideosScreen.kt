@@ -386,13 +386,18 @@ fun LocalVideoWatchScreen(onNavigateBack: () -> Unit) {
 
     // A film or any wide video of the phone opens straight in full screen, once its picture size is known.
     val player = if (isConnected) playerConnection?.videoPlayer else null
+    // The size already known is only trusted for the video the page opened on: when the queue moves on,
+    // the player keeps the last video's size until the next one shows its first frame.
+    val opening = remember { booleanArrayOf(true) }
     LaunchedEffect(player, currentSong?.id) {
         val video = player ?: return@LaunchedEffect
         val songId = currentSong?.id ?: return@LaunchedEffect
         val connection = playerConnection ?: return@LaunchedEffect
+        val readNow = opening[0]
+        opening[0] = false
         val wide =
             withTimeoutOrNull(PICTURE_SIZE_TIMEOUT_MS) {
-                video.widePicture(isCurrent = { connection.currentSong.value?.id == songId }).first()
+                video.widePicture(readNow, isCurrent = { connection.currentSong.value?.id == songId }).first()
             } ?: return@LaunchedEffect
         if (wide && !fullscreen.isFullscreen) fullscreen.enter()
     }
@@ -472,10 +477,14 @@ private const val PICTURE_SIZE_TIMEOUT_MS = 10_000L
 /**
  * Whether the playing item has a wide picture, once [isCurrent] says the item asked for is playing
  * and a frame of it is on screen. The session player hides its tracks and names its items by queue
- * entry, so this reads the picture size the frame was drawn with; a size the last item left behind
- * is never used, since it is only read once the player is ready on the item asked for.
+ * entry, so this reads the picture size the frame was drawn with. The size already known is read at
+ * once only when [readNow] (the video the page opened on); after a move in the queue it may still be
+ * the last item's, so only a frame or a size reported from then on counts.
  */
-private fun Player.widePicture(isCurrent: () -> Boolean): Flow<Boolean> =
+private fun Player.widePicture(
+    readNow: Boolean,
+    isCurrent: () -> Boolean,
+): Flow<Boolean> =
     callbackFlow {
         fun decide() {
             if (!isCurrent()) return
@@ -489,7 +498,7 @@ private fun Player.widePicture(isCurrent: () -> Boolean): Flow<Boolean> =
                 override fun onVideoSizeChanged(videoSize: VideoSize) = decide()
             }
         addListener(listener)
-        if (playbackState == Player.STATE_READY) decide()
+        if (readNow && playbackState == Player.STATE_READY) decide()
         awaitClose { removeListener(listener) }
     }
 

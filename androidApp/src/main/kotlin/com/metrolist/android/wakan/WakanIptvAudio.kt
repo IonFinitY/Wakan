@@ -10,6 +10,7 @@ import android.content.Context
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,8 +19,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
@@ -74,14 +77,19 @@ internal fun PauseLocalMusic() {
  * Home, another app or the screen turned off: [onLeave] stops the IPTV player, and [onReturn] runs
  * when the user comes back. Not while [playsElsewhere] (a TV or the computer plays it, the phone is
  * only the remote), nor in a picture-in-picture window, which keeps playing.
+ *
+ * While the app is away, nothing makes the hidden [player] play again: not a Listen Together host
+ * zapping or resuming, not a TV or the computer leaving. It stays paused until the user comes back.
  */
 @Composable
 internal fun IptvBackgroundEffect(
+    player: Player,
     playsElsewhere: Boolean,
     onLeave: () -> Unit,
     onReturn: () -> Unit,
 ) {
     val activity = LocalActivity.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val elsewhere by rememberUpdatedState(playsElsewhere)
     val leave by rememberUpdatedState(onLeave)
     val back by rememberUpdatedState(onReturn)
@@ -95,5 +103,26 @@ internal fun IptvBackgroundEffect(
         if (!left) return@LifecycleEventEffect
         left = false
         back()
+    }
+    DisposableEffect(player, lifecycle) {
+        fun hold() {
+            if (!player.playWhenReady || elsewhere || activity?.isInPictureInPictureMode == true) return
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+            player.playWhenReady = false
+            left = true
+        }
+        val listener =
+            object : Player.Listener {
+                override fun onPlayWhenReadyChanged(
+                    playWhenReady: Boolean,
+                    reason: Int,
+                ) = hold()
+
+                override fun onPlaybackStateChanged(playbackState: Int) = hold()
+            }
+        player.addListener(listener)
+        // Opened while the app is away (a Listen Together host opening a channel).
+        hold()
+        onDispose { player.removeListener(listener) }
     }
 }

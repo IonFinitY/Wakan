@@ -15,9 +15,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import com.metrolist.android.deviceconnect.AndroidDeviceConnect
 import com.metrolist.android.playback.PlayerConnection
+import com.metrolist.shared.deviceconnect.DcPlaybackAction
+import com.metrolist.shared.deviceconnect.DcPlaybackCommand
 import com.metrolist.shared.settings.MusicVideoQuality
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.utils.normalizePlaybackTempo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -83,8 +87,13 @@ class ConnectionVideoTarget(
 
     override fun next() = connection.skipToNext()
 
-    // Applied without being saved: the music keeps its own tempo (see WakanVideoSpeedScope).
-    override fun setSpeed(speed: Float) = connection.setPlaybackSpeedFromRemote(speed)
+    // Applied without being saved: the music keeps its own tempo (see WakanVideoSpeedScope). While the
+    // phone follows another device, that device's speed changes, as play and seek act on it too.
+    override fun setSpeed(speed: Float) {
+        val normalized = normalizePlaybackTempo(speed) ?: return
+        if (AndroidDeviceConnect.intercept(DcPlaybackCommand(DcPlaybackAction.SPEED, speed = normalized))) return
+        connection.setPlaybackSpeedFromRemote(normalized)
+    }
 
     override fun changeQuality(quality: MusicVideoQuality) = connection.changeMusicVideoResolution(quality)
 }
@@ -175,8 +184,9 @@ class PlayerVideoTarget(
     }
 
     internal fun refresh() {
-        // Shown as playing while it loads too: the button then says what the user asked for.
-        isPlaying.value = player.playWhenReady && player.playbackState != Player.STATE_ENDED
+        // Shown as playing while it loads too: the button then says what the user asked for. Stopped by an
+        // error, it shows Play, keeps its controls and answers the remote's Play key.
+        isPlaying.value = player.playWhenReady && player.playbackState != Player.STATE_ENDED && player.playerError == null
         position.value = player.currentPosition
         duration.value = player.duration.takeIf { it > 0 } ?: 0L
         speed.value = player.playbackParameters.speed

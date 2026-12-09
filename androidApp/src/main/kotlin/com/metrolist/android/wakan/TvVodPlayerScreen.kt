@@ -192,6 +192,7 @@ fun TvVodPlayerScreen(
 
     // Home, another app or the screen off: the film pauses where it is, and waits for the user.
     IptvBackgroundEffect(
+        player = player,
         playsElsewhere = !phonePlays,
         onLeave = {
             player.pause()
