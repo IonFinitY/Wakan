@@ -74,6 +74,8 @@
     <string name="wakan_local_music_folder_empty">No songs in this folder.</string>
     <string name="wakan_local_play_all">Play all</string>
     <string name="wakan_local_shuffle">Shuffle</string>
+    <string name="wakan_local_no_picker">This device cannot pick a folder.</string>
+    <string name="wakan_local_no_access">Wakan did not get access to that folder. Try with the phone’s own file picker.</string>
     <string name="wakan_tv">TV</string>
     <string name="wakan_iptv_setup_title">IPTV subscription</string>
     <string name="wakan_iptv_setup_desc">Paste the link or the message your provider sent you: Wakan finds the address, the user name and the password in it.</string>

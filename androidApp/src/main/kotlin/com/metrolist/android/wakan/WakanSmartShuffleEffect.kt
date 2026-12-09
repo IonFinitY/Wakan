@@ -17,6 +17,7 @@ import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.isNonMusicalVideo
 import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.state.GlobalYouTubeRepository
+import com.metrolist.shared.wakan.WakanLocalIds
 import com.metrolist.shared.wakan.WakanSmartShuffle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +40,8 @@ fun WakanSmartShuffleEffect(playerConnection: PlayerConnection) {
     val context = LocalContext.current
     LaunchedEffect(playerConnection) {
         launch {
-            var wasOn = false
+            // Starts from the current state: a recreated activity must not announce it again.
+            var wasOn = WakanSmartShuffle.enabled.value
             WakanSmartShuffle.enabled.collect { on ->
                 if (on && !wasOn) Toast.makeText(context, getString(Res.string.wakan_smart_shuffle_on), Toast.LENGTH_LONG).show()
                 wasOn = on
@@ -60,6 +62,11 @@ fun WakanSmartShuffleEffect(playerConnection: PlayerConnection) {
                     // Shuffle turned off by any means ends smart shuffle too.
                     if (smart && !playerConnection.shuffleModeEnabled.value) WakanSmartShuffle.onShuffleTap(shuffleOn = false)
                     ownSinceSuggestion = OWN_SONGS_PER_SUGGESTION
+                    return@collect
+                }
+                // The phone's own songs have nothing YouTube can suggest from, and their address must never reach it.
+                if (WakanLocalIds.isLocal(song.id)) {
+                    ownSinceSuggestion = 0
                     return@collect
                 }
                 if (song.id in suggested || withContext(Dispatchers.IO) { WakanVideoHistory.isWakanVideo(song.id) }) {
