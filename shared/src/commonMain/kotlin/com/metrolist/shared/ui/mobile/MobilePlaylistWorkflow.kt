@@ -21,6 +21,7 @@ import com.metrolist.shared.playlist.addSongsToLocalPlaylist
 import com.metrolist.shared.playlist.createStoredLocalPlaylist
 import com.metrolist.shared.playlist.createStoredPlaylist
 import com.metrolist.shared.state.GlobalYouTubeRepository
+import com.metrolist.shared.wakan.WakanLocalIds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -47,7 +48,8 @@ internal class MobilePlaylistWorkflow(
         private set
     val name = TextFieldState()
     var createLocally by mutableStateOf(true)
-    val remoteCreationAvailable: Boolean get() = canCreateRemote()
+    val remoteCreationAvailable: Boolean get() = canCreateRemote() && songs.none { WakanLocalIds.isLocal(it.id) }
+    val onlyPhoneSongs: Boolean get() = songs.isNotEmpty() && songs.all { WakanLocalIds.isLocal(it.id) }
     var busy by mutableStateOf(false)
         private set
     var failed by mutableStateOf(false)
@@ -203,8 +205,15 @@ internal class MobilePlaylistWorkflow(
         var allowCurrentDuplicate = allowDuplicate
         while (songs.isNotEmpty()) {
             currentCoroutineContext().ensureActive()
+            val remote = !playlist.isLocal && playlist.browseId != null
+            // Wakan: a phone song in a mixed batch is skipped for a YouTube playlist instead of failing the whole add.
+            if (remote && WakanLocalIds.isLocal(songs.first().id)) {
+                nextIndex++
+                progress[playlist.id] = nextIndex
+                continue
+            }
             val result =
-                if ((playlist.isLocal || playlist.browseId == null) && addLocalBatch != null) {
+                if (!remote && addLocalBatch != null) {
                     addLocalBatch(playlist, songs, allowCurrentDuplicate)
                 } else {
                     val single = add(playlist, songs.first(), allowCurrentDuplicate)

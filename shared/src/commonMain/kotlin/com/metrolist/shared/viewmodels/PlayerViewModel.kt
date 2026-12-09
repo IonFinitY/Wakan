@@ -1,5 +1,6 @@
 package com.metrolist.shared.viewmodels
 
+import com.metrolist.shared.wakan.WakanLocalIds
 import com.metrolist.shared.wakan.WakanSmartShuffle
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Color
@@ -1275,10 +1276,15 @@ class PlayerViewModel(
 
     fun shareSong() {
         val song = _uiState.value.currentSong ?: return
-        platform.shareText(ShareUrls.song(song.id))
+        shareSong(song.toSongItem())
     }
 
     fun shareSong(song: SongItem) {
+        // Wakan: a phone song has no link (its address would show the file path): its title and artist are shared.
+        if (WakanLocalIds.isLocal(song.id)) {
+            platform.shareText(listOf(song.title, song.artists.joinToString { it.name }).filter(String::isNotBlank).joinToString(" – "))
+            return
+        }
         platform.shareText(ShareUrls.song(song.id))
     }
 
@@ -1290,6 +1296,7 @@ class PlayerViewModel(
     fun copySongLink(song: SongItem): String? = copySongLink(song.id)
 
     private fun copySongLink(songId: String): String? {
+        if (WakanLocalIds.isLocal(songId)) return null
         val url = ShareUrls.song(songId)
         return url.takeIf { platform.copyText(it) }
     }

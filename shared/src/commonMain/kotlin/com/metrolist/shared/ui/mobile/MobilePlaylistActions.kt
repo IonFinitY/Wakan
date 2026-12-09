@@ -85,6 +85,9 @@ internal fun MobilePlaylistActions(
     val editablePlaylists =
         remember(userPlaylists, signedIn, hiddenVersion, Settings.shared.hiddenLibraryPlaylistsJson) {
             userPlaylists.orEmpty().selectablePlaylistDetails(signedIn, HiddenLibraryItems.keys())
+        }.let { playlists ->
+            // Wakan: phone songs only go to playlists kept in the app; YouTube cannot take them.
+            if (workflow.onlyPhoneSongs) playlists.filter { it.playlist.isLocal || it.playlist.browseId == null } else playlists
         }
     val songIds = workflow.songs.mapTo(mutableSetOf()) { it.id }
     var playtimes by remember(editablePlaylists) { mutableStateOf(emptyMap<String, Long?>()) }

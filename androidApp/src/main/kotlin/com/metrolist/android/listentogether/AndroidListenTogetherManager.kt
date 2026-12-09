@@ -25,6 +25,7 @@ import com.metrolist.shared.network.HttpFailureLog
 import com.metrolist.shared.playback.MusicQueueSnapshot
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.GlobalYouTubeRepository
+import com.metrolist.shared.wakan.WakanLocalIds
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpTimeout
@@ -111,6 +112,8 @@ object AndroidListenTogetherManager {
     }
 
     fun suggestTrack(song: SongItem) {
+        // Wakan: a phone song only exists on this phone; its address must not reach the room.
+        if (WakanLocalIds.isLocal(song.id)) return
         sharedManager?.suggestTrack(song)
     }
 
@@ -177,7 +180,14 @@ object AndroidListenTogetherManager {
             playback = WakanTogetherPlayback(playback, scope),
             resolver =
                 androidListenTogetherTrackResolver(
-                    metadata = { id -> if (WakanTvTogether.isIptv(id)) null else GlobalYouTubeRepository.instance.getSongMetadata(id) },
+                    metadata = { id ->
+                        // Wakan: an IPTV channel or a phone song is never looked up on YouTube.
+                        if (WakanTvTogether.isIptv(id) || WakanLocalIds.isLocal(id)) {
+                            null
+                        } else {
+                            GlobalYouTubeRepository.instance.getSongMetadata(id)
+                        }
+                    },
                     fallbackArtist = { getString(Res.string.unknown_artist) },
                 ),
             monotonicClockMs = SystemClock::elapsedRealtime,

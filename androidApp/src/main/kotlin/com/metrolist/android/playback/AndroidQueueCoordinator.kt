@@ -34,6 +34,7 @@ import com.metrolist.shared.playback.isRecommendedQueueSource
 import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.GlobalYouTubeRepository
+import com.metrolist.shared.wakan.WakanLocalIds
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -602,7 +603,8 @@ internal class AndroidQueueCoordinator(
         startPlaying: Boolean,
         remoteRepeatMode: DcRepeatMode? = null,
     ) {
-        if (seed.isUnavailable || BlockedContent.isBlocked(seed)) return
+        // Wakan: a phone song's address must never reach YouTube's radio.
+        if (seed.isUnavailable || BlockedContent.isBlocked(seed) || WakanLocalIds.isLocal(seed.id)) return
         val title = context.getString(R.string.song_mix_title, seed.title)
         val current = player.currentSong.value?.takeIf { it.id == seed.id }
         val remote =

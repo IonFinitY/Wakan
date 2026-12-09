@@ -132,6 +132,7 @@ import com.metrolist.shared.ui.navigation.rememberNavigationMotion
 import com.metrolist.shared.ui.theme.ComponentShapes
 import com.metrolist.shared.utils.formatPlaybackSpeed
 import com.metrolist.shared.viewmodels.PlayerViewModel
+import com.metrolist.shared.wakan.WakanLocalIds
 import com.metrolist.shared.wakan.WakanPlayerEq
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
@@ -162,6 +163,8 @@ fun PlayerMenu(
 
     val uiState by playerViewModel.uiState.collectAsState()
     val currentSong = uiState.currentSong
+    // Wakan: a phone song has no YouTube counterpart, so radio, download and links are left out.
+    val phoneSong = WakanLocalIds.isLocal(currentSong?.id)
     val songTitle = currentSong?.title ?: stringResource(Res.string.unknown)
     val artistName = currentSong?.artists?.joinToString(", ") { it.displayName } ?: stringResource(Res.string.unknown_artist)
     val thumbnail = currentSong?.displayThumbnail
@@ -400,15 +403,18 @@ fun PlayerMenu(
                                         songPrimaryActions(
                                             onDismiss = onDismiss,
                                             isGuest = isGuest,
-                                            onStartRadio = currentSong?.let { song -> { playerViewModel.startRadio(song.toSongItem()) } },
+                                            onStartRadio =
+                                                currentSong?.takeUnless { phoneSong }?.let { song ->
+                                                    { playerViewModel.startRadio(song.toSongItem()) }
+                                                },
                                             onAddToPlaylist = {
                                                 currentSong?.toSongItem()?.let { song ->
                                                     addToPlaylist(listOf(song))
                                                     onDismiss()
                                                 }
                                             },
-                                            onShare = playerViewModel::shareSong,
-                                            onAltShare = { playerViewModel.copySongLink() },
+                                            onShare = if (phoneSong) null else ({ playerViewModel.shareSong() }),
+                                            onAltShare = if (phoneSong) null else ({ playerViewModel.copySongLink() }),
                                         ),
                                 )
                             }
@@ -531,6 +537,7 @@ fun PlayerMenu(
                                                     },
                                                 ),
                                             )
+                                            if (phoneSong) removeAt(lastIndex)
                                             dislikeMenuAction(
                                                 isDisliked,
                                                 onDismiss,

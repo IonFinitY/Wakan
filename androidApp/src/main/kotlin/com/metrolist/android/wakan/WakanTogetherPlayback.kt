@@ -10,6 +10,7 @@ import com.metrolist.shared.listentogether.ListenTogetherPlayback
 import com.metrolist.shared.listentogether.PlaybackReadiness
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.playback.MusicQueueSnapshot
+import com.metrolist.shared.wakan.WakanLocalIds
 import com.metrolist.shared.wakan.iptv.IptvAccounts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,16 +48,18 @@ class WakanTogetherPlayback(
             .stateIn(scope, SharingStarted.Eagerly, tv?.let(fromTv)?.value ?: fromMusic.value)
 
     override val connected = music.connected
+    // A phone song stays on this phone: the room sees no track (guests pause) and never gets its file address.
     override val currentSong: StateFlow<SongItem?> =
-        combine(music.currentSong, WakanTvTogether.session) { song, session -> session?.song ?: song?.forRoom() }
-            .stateIn(scope, SharingStarted.Eagerly, tv?.song ?: music.currentSong.value?.forRoom())
+        combine(music.currentSong, WakanTvTogether.session) { song, session -> session?.song ?: song?.forRoomOrNull() }
+            .stateIn(scope, SharingStarted.Eagerly, tv?.song ?: music.currentSong.value?.forRoomOrNull())
     override val playing = either(music.playing) { it.playing }
     override val positionMs = either(music.positionMs) { it.positionMs }
     override val durationMs = either(music.durationMs) { it.durationMs }
     override val volume = music.volume
     override val queue: StateFlow<List<SongItem>> =
-        combine(music.queue, WakanTvTogether.session) { songs, session -> session?.let { listOf(it.song) } ?: songs.map { it.forRoom() } }
-            .stateIn(scope, SharingStarted.Eagerly, tv?.let { listOf(it.song) } ?: music.queue.value.map { it.forRoom() })
+        combine(music.queue, WakanTvTogether.session) { songs, session ->
+            session?.let { listOf(it.song) } ?: songs.mapNotNull { it.forRoomOrNull() }
+        }.stateIn(scope, SharingStarted.Eagerly, tv?.let { listOf(it.song) } ?: music.queue.value.mapNotNull { it.forRoomOrNull() })
     override val readiness = either(music.readiness) { it.readiness }
 
     override fun currentPositionMs(): Long = tv?.positionMs?.value ?: music.currentPositionMs()
@@ -67,7 +70,7 @@ class WakanTogetherPlayback(
 
     override fun currentQueueSnapshot(): MusicQueueSnapshot =
         tv?.let { MusicQueueSnapshot(displayedItems = listOf(it.song), currentIndex = 0) }
-            ?: music.currentQueueSnapshot().let { it.copy(displayedItems = it.displayedItems.map { song -> song.forRoom() }) }
+            ?: music.currentQueueSnapshot().withoutPhoneSongs()
 
     override fun playbackSpeed(): Float = if (tv != null) 1f else music.playbackSpeed()
 
@@ -79,11 +82,15 @@ class WakanTogetherPlayback(
         title: String?,
     ): String? {
         val song = songs.getOrNull(startIndex)
+        // A phone song from another phone cannot be opened here (and must not go to YouTube): skip it.
+        if (WakanLocalIds.isLocal(song?.id)) return null
         val target = song?.id?.let(WakanTvTogether::parse)
         if (target == null) {
             // Back to music: the IPTV player gives the screen back first.
             if (tv != null) WakanTvTogether.close.emit(Unit)
-            return music.playQueueFromRemote(songs.map(::asVideoWhenMarked), startIndex, title)
+            val playable = songs.filterIndexed { index, item -> index == startIndex || !WakanLocalIds.isLocal(item.id) }
+            val playableStart = songs.take(startIndex).count { !WakanLocalIds.isLocal(it.id) }
+            return music.playQueueFromRemote(playable.map(::asVideoWhenMarked), playableStart, title)
         }
         // Without a subscription there is nothing to open.
         if (IptvAccounts.current() == null) return null
@@ -114,17 +121,35 @@ class WakanTogetherPlayback(
             this
         }
 
+    private fun SongItem.forRoomOrNull(): SongItem? = takeUnless { WakanLocalIds.isLocal(id) }?.forRoom()
+
+    // The upcoming queue the room sees, without phone songs; the index still points at the current song,
+    // or just before what follows it when the current one is a phone song.
+    private fun MusicQueueSnapshot.withoutPhoneSongs(): MusicQueueSnapshot {
+        val before = displayedItems.take(currentIndex.coerceAtLeast(0)).count { !WakanLocalIds.isLocal(it.id) }
+        val current = displayedItems.getOrNull(currentIndex)
+        return copy(
+            displayedItems = displayedItems.mapNotNull { it.forRoomOrNull() },
+            currentIndex =
+                when {
+                    current == null -> currentIndex
+                    WakanLocalIds.isLocal(current.id) -> before - 1
+                    else -> before
+                },
+        )
+    }
+
     private fun asVideoWhenMarked(song: SongItem): SongItem =
         if (song.thumbnail?.endsWith(VIDEO_MARK) == true && !song.isWakanVideo) song.copy(musicVideoType = MUSIC_VIDEO_TYPE_UGC) else song
 
     override fun setQueueTitleFromRemote(title: String?) = music.setQueueTitleFromRemote(title)
 
     override suspend fun replaceUpcomingQueueFromRemote(songs: List<SongItem>) {
-        if (tv == null) music.replaceUpcomingQueueFromRemote(songs)
+        if (tv == null) music.replaceUpcomingQueueFromRemote(songs.filterNot { WakanLocalIds.isLocal(it.id) })
     }
 
     override suspend fun addToQueueFromRemote(song: SongItem) {
-        if (tv == null) music.addToQueueFromRemote(song)
+        if (tv == null && !WakanLocalIds.isLocal(song.id)) music.addToQueueFromRemote(song)
     }
 
     override suspend fun skipToNextFromRemote() {

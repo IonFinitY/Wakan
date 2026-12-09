@@ -30,6 +30,7 @@ import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.storage.DownloadedPlaylists
 import com.metrolist.shared.storage.trackedDownloadPlaylistId
+import com.metrolist.shared.wakan.WakanLocalIds
 import com.metrolist.shared.youtube.extraction.models.toContentHints
 import com.metrolist.shared.youtube.playback.PlaybackEventKind
 import com.metrolist.shared.youtube.playback.PlaybackEventLog
@@ -399,6 +400,8 @@ class SongDownloadManager(
         syncRevision: Long? = null,
     ): Int {
         queueRestored.await()
+        // Wakan: a phone song is already on the phone; YouTube would only receive its file address.
+        val songs = songs.filterNot { WakanLocalIds.isLocal(it.id) }
         if (songs.isEmpty()) return 0
         val added =
             synchronized(queueLock) {

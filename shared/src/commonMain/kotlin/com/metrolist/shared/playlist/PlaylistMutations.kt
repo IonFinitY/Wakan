@@ -11,6 +11,7 @@ import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.canEdit
 import com.metrolist.shared.playlist.LibraryDeletionTracker
+import com.metrolist.shared.wakan.WakanLocalIds
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -559,6 +560,8 @@ suspend fun addSongToStoredPlaylist(
             check(entity.isEditable)
             val targetLocalId = entity.id
             check(remoteId == null || repository.canManagePlaylists())
+            // Wakan: a phone song's address must never reach YouTube; it only goes to playlists kept in the app.
+            check(remoteId == null || !WakanLocalIds.isLocal(song.id))
             if (!allowDuplicate && database.dao().checkInPlaylist(targetLocalId, song.id) > 0) {
                 throw PlaylistSongAlreadyPresentException()
             }
