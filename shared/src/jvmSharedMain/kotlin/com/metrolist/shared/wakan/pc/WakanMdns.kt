@@ -30,14 +30,20 @@ class WakanMdns(
     @Volatile private var socket: MulticastSocket? = null
 
     fun start() {
-        val created =
-            MulticastSocket(null).apply {
+        val created = MulticastSocket(null)
+        try {
+            created.apply {
                 reuseAddress = true
                 bind(InetSocketAddress(PORT))
                 timeToLive = 255
                 NetworkInterface.getByInetAddress(address)?.let { networkInterface = it }
                 joinGroup(InetSocketAddress(group, PORT), NetworkInterface.getByInetAddress(address))
             }
+        } catch (e: Exception) {
+            // Not left holding port 5353: the next start, on the next network, needs it.
+            created.close()
+            throw e
+        }
         socket = created
         thread(isDaemon = true, name = "wakan-mdns") {
             // Announced once on start, as a new device does.
