@@ -6,6 +6,8 @@
 
 package com.metrolist.android.wakan
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.metrolist.shared.ui.tv.tvFocusHighlight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -78,6 +80,7 @@ fun WakanHiddenChannelsDialog(onDismiss: () -> Unit) {
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
                             onClick = {
                                 WakanVideoHistory.unhideChannel(channel.id)
                                 channels = channels?.filterNot { it.id == channel.id }
@@ -88,6 +91,10 @@ fun WakanHiddenChannelsDialog(onDismiss: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.close)) } },
+        confirmButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp))) {
+                Text(stringResource(Res.string.close))
+            }
+        },
     )
 }

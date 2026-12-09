@@ -165,7 +165,7 @@
     <string name="wakan_iptv_page_send">Send to the TV</string>
     <string name="wakan_iptv_page_done">Received. You can go back to the TV.</string>
     <string name="wakan_pc_entry">PC screen</string>
-    <string name="wakan_pc_entry_desc">Play what Wakan plays in a computer\'s browser</string>
+    <string name="wakan_pc_entry_desc">Play what Wakan plays in a computer’s browser</string>
     <string name="wakan_pc_send">Send to the PC</string>
     <string name="wakan_pc_hint">On the computer, type this address in the address bar of Chrome, Edge or Firefox:</string>
     <string name="wakan_pc_direct">If it does not open: %1$s</string>
@@ -254,4 +254,14 @@
     <string name="wakan_conn_eq_off">Equalizer off</string>
     <string name="wakan_conn_eq_auto">When headphones connect, Wakan sets the equalizer for them by itself.</string>
     <string name="wakan_conn_eq_open">Equalizer</string>
+    <string name="wakan_settings_title">Wakan</string>
+    <string name="wakan_settings_overview">Videos, TV, headphones, connections, PC screen</string>
+    <string name="wakan_settings_open">Wakan settings</string>
+    <string name="wakan_settings_video_quality">Video quality</string>
+    <string name="wakan_settings_sponsorblock">Skip sponsored parts</string>
+    <string name="wakan_settings_sponsorblock_desc">Jumps over the sponsored parts of videos and podcasts (SponsorBlock)</string>
+    <string name="wakan_settings_hidden_desc">Channels you hid from the Videos home and Shorts</string>
+    <string name="wakan_settings_iptv_language">Language of films and series</string>
+    <string name="wakan_settings_iptv_update">Update the lists</string>
+    <string name="wakan_conn_lt_title">Listen together</string>
 </resources>
