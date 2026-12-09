@@ -2,6 +2,7 @@ package com.metrolist.shared.api
 
 import com.metrolist.shared.api.YouTubeResponseParser.findFirstObject
 import com.metrolist.shared.api.YouTubeResponseParser.parseItem
+import com.metrolist.shared.model.AlbumItem
 import com.metrolist.shared.model.YTItem
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -66,6 +67,42 @@ internal object YouTubeSearchParser {
         return JsonObject(this + ("runs" to JsonArray(metadataRuns)))
     }
 
+    /** One "All" search row, its byline without the leading row type, and that type as YouTube wrote it. */
+    internal class SearchRow(
+        val renderer: JsonObject,
+        val typeLabel: String?,
+    )
+
+    /**
+     * Rows of the "All" search results start their byline with the row type in YouTube's content language
+     * ("Song", "Titre", "Titel"…) before the first bullet. Read as metadata, a label other than the English one
+     * became the artist or the album, so it is recognized by its place, whatever the language.
+     */
+    internal fun searchRow(renderer: JsonObject): SearchRow {
+        val flexColumns = renderer["flexColumns"] as? JsonArray ?: return SearchRow(renderer, null)
+        val column = flexColumns.getOrNull(1) as? JsonObject ?: return SearchRow(renderer, null)
+        val columnRenderer = column["musicResponsiveListItemFlexColumnRenderer"] as? JsonObject ?: return SearchRow(renderer, null)
+        val text = columnRenderer["text"] as? JsonObject ?: return SearchRow(renderer, null)
+        val runs = text["runs"] as? JsonArray ?: return SearchRow(renderer, null)
+        val first = runs.getOrNull(0) as? JsonObject ?: return SearchRow(renderer, null)
+        val label = (first["text"] as? JsonPrimitive)?.contentOrNull?.trim()
+        val separator = ((runs.getOrNull(1) as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull?.trim()
+        if (label.isNullOrEmpty() || '•' in label || first["navigationEndpoint"] != null || separator != "•") {
+            return SearchRow(renderer, null)
+        }
+        val newText = JsonObject(text + ("runs" to JsonArray(runs.drop(2))))
+        val newColumn = JsonObject(column + ("musicResponsiveListItemFlexColumnRenderer" to JsonObject(columnRenderer + ("text" to newText))))
+        val newColumns = JsonArray(flexColumns.toMutableList().also { it[1] = newColumn })
+        return SearchRow(JsonObject(renderer + ("flexColumns" to newColumns)), label)
+    }
+
+    /** Parses an "All" search row; an album keeps its row type ("Single", "EP"…) as the type it shows. */
+    internal fun parseSearchRow(row: SearchRow): YTItem? =
+        when (val item = parseItem(row.renderer)) {
+            is AlbumItem -> if (item.type == null && row.typeLabel != null) item.copy(type = row.typeLabel) else item
+            else -> item
+        }
+
     internal fun parseSearchResponse(response: JsonObject): List<YTItem> {
         val items = mutableListOf<YTItem>()
         val contents =
@@ -117,13 +154,17 @@ internal object YouTubeSearchParser {
                 val itemSection = sectionObj["itemSectionRenderer"]?.jsonObject
                 itemSection?.get("contents")?.jsonArray?.forEach { item ->
                     val itemObj = item.jsonObject
+                    val responsive = itemObj["musicResponsiveListItemRenderer"]?.jsonObject
                     val ytItem =
-                        parseItem(
-                            itemObj["musicResponsiveListItemRenderer"]?.jsonObject
-                                ?: itemObj["musicTwoRowItemRenderer"]?.jsonObject
-                                ?: itemObj["musicNavigationButtonRenderer"]?.jsonObject
-                                ?: itemObj,
-                        )
+                        if (responsive != null) {
+                            parseSearchRow(searchRow(responsive))
+                        } else {
+                            parseItem(
+                                itemObj["musicTwoRowItemRenderer"]?.jsonObject
+                                    ?: itemObj["musicNavigationButtonRenderer"]?.jsonObject
+                                    ?: itemObj,
+                            )
+                        }
                     if (ytItem != null) items.add(ytItem)
                 }
             }

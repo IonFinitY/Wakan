@@ -673,5 +673,46 @@ class YouTubeItemParserTest {
         assertEquals("MPREb_album", song.album?.id)
     }
 
+    @Test
+    fun searchRowsDropTheirRowTypeInAnyContentLanguage() {
+        fun row(
+            title: String,
+            byline: String,
+            extra: String,
+        ) = """{"itemSectionRenderer": {"contents": [{"musicResponsiveListItemRenderer": {
+              "flexColumns": [
+                {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "$title"}]}}},
+                {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": $byline}}}
+              ],
+              $extra
+            }}]}}"""
+        val artist = """{"text": "Alan Walker", "navigationEndpoint": {"browseEndpoint": {"browseId": "UCartist",
+            "browseEndpointContextSupportedConfigs": {"browseEndpointContextMusicConfig": {"pageType": "MUSIC_PAGE_TYPE_ARTIST"}}}}}"""
+        val response =
+            renderer(
+                """{"contents": {"tabbedSearchResultsRenderer": {"tabs": [{"tabRenderer": {"content": {"sectionListRenderer": {"contents": [
+                  ${row("Faded", """[{"text": "Titre"}, {"text": " • "}, $artist, {"text": "5,9 Md lectures"}]""", """"playlistItemData": {"videoId": "song"}""")},
+                  ${row("Faded", """[{"text": "Song"}, {"text": " • "}, $artist, {"text": "5.9B plays"}]""", """"playlistItemData": {"videoId": "english"}""")},
+                  ${row(
+                    "Faded",
+                    """[{"text": "Single"}, {"text": " • "}, $artist, {"text": " • "}, {"text": "2015"}]""",
+                    """"navigationEndpoint": {"browseEndpoint": {"browseId": "MPREb_single",
+                      "browseEndpointContextSupportedConfigs": {"browseEndpointContextMusicConfig": {"pageType": "MUSIC_PAGE_TYPE_ALBUM"}}}}""",
+                )}
+                ]}}}}]}}}""",
+            )
+
+        val items = YouTubeSearchParser.parseSearchResponse(response)
+
+        for (song in items.take(2).map { assertIs<SongItem>(it) }) {
+            assertEquals("Alan Walker", song.artists.single().name)
+            assertNull(song.album)
+        }
+        val single = assertIs<AlbumItem>(items[2])
+        assertEquals("Alan Walker", single.artists.single().name)
+        assertEquals("Single", single.type)
+        assertEquals("2015", single.year)
+    }
+
     private fun renderer(json: String) = Json.parseToJsonElement(json.trimIndent()).jsonObject
 }
