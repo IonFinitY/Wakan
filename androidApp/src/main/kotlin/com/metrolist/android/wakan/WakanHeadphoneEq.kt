@@ -13,6 +13,7 @@ import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
+import androidx.core.content.edit
 import com.metrolist.shared.equalizer.AutoEqCatalog
 import com.metrolist.shared.equalizer.EqualizerProfiles
 import com.metrolist.shared.generated.resources.Res
@@ -130,8 +131,9 @@ object WakanHeadphoneEq {
         val known = choices[name]
         when {
             known != null -> {
-                EqualizerProfiles.setActive(known.profileId.ifEmpty { null })
-                Settings.shared.equalizerEnabled = known.enabled && known.profileId.isNotEmpty()
+                val choice = wakanSoundUpgrade(context, name, known)?.also { choices[name] = it } ?: known
+                EqualizerProfiles.setActive(choice.profileId.ifEmpty { null })
+                Settings.shared.equalizerEnabled = choice.enabled && choice.profileId.isNotEmpty()
             }
 
             // Back on the phone with no setting of its own on record (the app started with headphones
@@ -163,6 +165,61 @@ object WakanHeadphoneEq {
         Settings.shared.wakanHeadphoneEqOutput = OUTPUT_MARK + name
         wakanIptvLog(context, "headphones '$name' eq=${EqualizerProfiles.activeProfileId} on=${Settings.shared.equalizerEnabled}")
     }
+
+    /**
+     * Headphones met before the Wakan sound existed kept the plain AutoEQ correction Wakan had put on
+     * for them. Once per headphones, that correction, if still untouched, moves to its "· Wakan"
+     * version, as new headphones get it. Null when nothing changes; tried again next time when AutoEQ
+     * cannot be reached.
+     */
+    private suspend fun wakanSoundUpgrade(
+        context: Context,
+        name: String,
+        known: Choice,
+    ): Choice? {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val checked = prefs.getStringSet(WAKAN_SOUND_CHECKED_KEY, emptySet()).orEmpty()
+        if (name.isEmpty() || name in checked) return null
+        val markChecked = { prefs.edit { putStringSet(WAKAN_SOUND_CHECKED_KEY, checked + name) } }
+        if (!WakanSound.mayUpgrade(known.profileId, known.enabled, Settings.shared.wakanSound)) {
+            markChecked()
+            return null
+        }
+        val tuned =
+            try {
+                val entry =
+                    withContext(Dispatchers.Default) { WakanHeadphones.model(AutoEqCatalog.models(), name) }?.let(WakanHeadphones::entry)
+                val plain = entry?.let { "autoeq:${it.path}" }
+                val stored = EqualizerProfiles.profiles.firstOrNull { it.id == known.profileId }
+                if (entry != null && plain != null &&
+                    WakanSound.upgradesToWakanSound(
+                        known.profileId,
+                        known.enabled,
+                        Settings.shared.wakanSound,
+                        plain,
+                        stored,
+                        AutoEqCatalog.load(entry),
+                    )
+                ) {
+                    stored?.let(WakanSound::tune)
+                } else {
+                    null
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                wakanIptvLog(context, "headphones '$name' Wakan sound check failed: ${e::class.simpleName}")
+                return null
+            }
+        markChecked()
+        tuned ?: return null
+        if (EqualizerProfiles.profiles.none { it.id == tuned.id }) EqualizerProfiles.add(tuned)
+        wakanIptvLog(context, "headphones '$name' moved to the Wakan sound: ${tuned.id}")
+        return Choice(tuned.id, true)
+    }
+
+    private const val PREFS = "wakan_headphone_eq"
+    private const val WAKAN_SOUND_CHECKED_KEY = "wakan_sound_checked"
 
     // The output whose equalizer setting is in use, as of the last switch; marked, since "" is the phone.
     private const val OUTPUT_MARK = ">"
