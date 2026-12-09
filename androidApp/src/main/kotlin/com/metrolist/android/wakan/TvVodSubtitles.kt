@@ -33,24 +33,6 @@ import com.metrolist.shared.generated.resources.wakan_sub_sync_value
 import org.jetbrains.compose.resources.stringResource
 import java.util.Locale
 
-/** The shift chosen for each film's internet subtitles, kept while the app runs. */
-internal object WakanSubtitleShift {
-    private val shifts = HashMap<String, Long>()
-
-    fun of(
-        id: Long,
-        episode: Boolean,
-    ): Long = shifts["$episode:$id"] ?: 0L
-
-    fun set(
-        id: Long,
-        episode: Boolean,
-        shiftMs: Long,
-    ) {
-        shifts["$episode:$id"] = shiftMs
-    }
-}
-
 /** Moves the subtitles earlier or later by half seconds; applied when closed (the film reloads once). */
 @Composable
 internal fun SubtitleSyncDialog(

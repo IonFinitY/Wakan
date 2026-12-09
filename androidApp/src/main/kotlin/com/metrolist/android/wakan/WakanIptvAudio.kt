@@ -17,16 +17,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.session.MediaSession
 import com.metrolist.android.deviceconnect.AndroidDeviceConnect
 import com.metrolist.android.playback.EqualizerAudioProcessor
 import com.metrolist.android.playback.LocalPlayerConnection
@@ -126,3 +130,71 @@ internal fun IptvBackgroundEffect(
         onDispose { player.removeListener(listener) }
     }
 }
+
+/**
+ * While an IPTV player plays on this phone (picture-in-picture included), the play, pause, next and
+ * previous keys of earbuds, a car or a watch act on it, never on the music paused behind it. Android
+ * sends those keys to the app's media session that played last, not to the window on screen, so the
+ * IPTV player gets a media session of its own while [enabled] and the app is in front; then the keys
+ * go back to the music. [onPlay] replaces a plain play (a live channel goes back to what is on now);
+ * [onNext] and [onPrevious] are the next and previous keys (channels, the next episode).
+ */
+@OptIn(UnstableApi::class)
+@Composable
+internal fun IptvMediaKeys(
+    player: Player,
+    enabled: Boolean,
+    onPlay: (() -> Unit)? = null,
+    onNext: (() -> Unit)? = null,
+    onPrevious: (() -> Unit)? = null,
+) {
+    val context = LocalContext.current
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val active = enabled && lifecycleState.isAtLeast(Lifecycle.State.STARTED)
+    val play by rememberUpdatedState(onPlay)
+    val next by rememberUpdatedState(onNext)
+    val previous by rememberUpdatedState(onPrevious)
+    DisposableEffect(player, active) {
+        if (!active) return@DisposableEffect onDispose {}
+        val keys =
+            object : ForwardingPlayer(player) {
+                override fun play() {
+                    play?.invoke() ?: super.play()
+                }
+
+                override fun seekToNext() {
+                    next?.invoke()
+                }
+
+                override fun seekToNextMediaItem() = seekToNext()
+
+                override fun seekToPrevious() {
+                    previous?.invoke()
+                }
+
+                override fun seekToPreviousMediaItem() = seekToPrevious()
+
+                override fun getAvailableCommands(): Player.Commands =
+                    super
+                        .getAvailableCommands()
+                        .buildUpon()
+                        .removeAll(
+                            Player.COMMAND_SEEK_TO_NEXT,
+                            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                            Player.COMMAND_SEEK_TO_PREVIOUS,
+                            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                        ).addIf(Player.COMMAND_SEEK_TO_NEXT, next != null)
+                        .addIf(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, next != null)
+                        .addIf(Player.COMMAND_SEEK_TO_PREVIOUS, previous != null)
+                        .addIf(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, previous != null)
+                        .build()
+
+                override fun isCommandAvailable(command: Int): Boolean = availableCommands.contains(command)
+            }
+        val session = MediaSession.Builder(context, keys).setId("wakan-iptv-${iptvSessions++}").build()
+        onDispose { session.release() }
+    }
+}
+
+// Each media session needs its own ID, and two IPTV screens overlap while one replaces the other.
+private var iptvSessions = 0

@@ -11,7 +11,16 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import com.metrolist.android.extensions.findActivity
 
 /**
@@ -58,6 +67,21 @@ fun WakanVideoFrameRate() {
         onDispose { if (--videoSurfaces == 0) activity.requestHighestRefreshRate() }
     }
 }
+
+/**
+ * [WakanVideoFrameRate] for a video surface that may only be a thumbnail: claimed while it shows large
+ * (a video screen, the expanded player, picture-in-picture), never by the mini player's small picture,
+ * which would otherwise keep the whole app scrolling at 60 Hz.
+ */
+fun Modifier.wakanVideoFrameRate(active: Boolean): Modifier =
+    composed {
+        var large by remember { mutableStateOf(false) }
+        if (active && large) WakanVideoFrameRate()
+        val minPx = with(LocalDensity.current) { LARGE_VIDEO_MIN.roundToPx() }
+        onSizeChanged { large = it.width >= minPx && it.height >= minPx / 2 }
+    }
+
+private val LARGE_VIDEO_MIN = 120.dp
 
 private fun Activity.releaseRefreshRate() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return

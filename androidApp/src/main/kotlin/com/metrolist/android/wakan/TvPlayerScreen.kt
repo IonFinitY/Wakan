@@ -312,6 +312,14 @@ fun TvPlayerScreen(
     }
 
     val onStep by rememberUpdatedState<(Int) -> Unit> { step(it) }
+    // Earbuds, a car or a watch: their keys pause and play the channel, and zap.
+    IptvMediaKeys(
+        player = player,
+        enabled = onTv == null && !onPc,
+        onPlay = { resumeLive() },
+        onNext = { onStep(1) },
+        onPrevious = { onStep(-1) },
+    )
     val zapSwipe = remember { WakanSideSwipe.Step { onStep(it) } }
     val swipes = rememberWakanSwipes()
 

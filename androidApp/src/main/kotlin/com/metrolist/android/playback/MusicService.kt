@@ -4,6 +4,7 @@ import com.metrolist.android.wakan.installWakanPlaybackLogFile
 import com.metrolist.android.wakan.WakanPlaybackStart
 import com.metrolist.android.wakan.WakanTvTogether
 import com.metrolist.android.wakan.isWakanVideo
+import com.metrolist.shared.wakan.WakanOutsidePlay
 import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.app.PendingIntent
@@ -548,6 +549,11 @@ class MusicService :
     private fun resumeOnBluetoothConnect(request: BluetoothResume) {
         serviceScope.launch {
             if (!request.isCurrent()) return@launch
+            // Wakan: earbuds connecting never bring a video back, now or when the app is next opened.
+            if (!WakanPlaybackStart.allowsOutsidePlay(player.currentSong.value, WakanOutsidePlay.Source.BLUETOOTH_CONNECT, null)) {
+                pendingBluetoothResume = null
+                return@launch
+            }
             val resume = request.withPendingOutputs()
             pendingBluetoothResume = null
             val lifecycle = ProcessLifecycleOwner.get().lifecycle
@@ -664,7 +670,10 @@ class MusicService :
                 onVideoSelected = { song ->
                     if (WakanPlaybackStart.startsAsVideo(song)) videoMode.selectVideoForQueue(song) else videoMode.clearVideoMode(resetViewerPreference = true)
                 },
-                onAudioSelected = { videoMode.clearVideoMode(resetViewerPreference = true) },
+                onAudioSelected = {
+                    WakanPlaybackStart.startsAsMusic()
+                    videoMode.clearVideoMode(resetViewerPreference = true)
+                },
                 castState = { castManager.state.value },
                 onRemotePlay = { serviceScope.launch { castManager.play() } },
             )
@@ -725,7 +734,11 @@ class MusicService :
                     playingAtStop = null
                 },
                 mayPlay = {
-                    WakanPlaybackStart.allowsOutsidePlay(player.currentSong.value, "play", mediaSession?.controllerForCurrentRequest?.packageName)
+                    WakanPlaybackStart.allowsOutsidePlay(
+                        player.currentSong.value,
+                        WakanOutsidePlay.Source.PLAY,
+                        mediaSession?.controllerForCurrentRequest?.packageName,
+                    )
                 },
                 onExplicitPause = {
                     if (!isDestroying && isRunning) {
@@ -810,6 +823,7 @@ class MusicService :
         running.value = true
         observeServiceLifetime()
         observeListenTogetherForegroundDemand()
+        WakanPlaybackStart.follow(serviceScope, player.wantsPlaybackState)
         // Registration reports existing devices too; only a later connection should resume playback.
         audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).mapTo(connectedAudioOutputs) { it.id }
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, mainHandler)
@@ -3983,7 +3997,7 @@ class MusicService :
                     )
                 }
                 playbackRestoreJob.join()
-                if (!WakanPlaybackStart.allowsOutsidePlay(player.currentSong.value, "resumption", controller.packageName)) {
+                if (!WakanPlaybackStart.allowsOutsidePlay(player.currentSong.value, WakanOutsidePlay.Source.RESUMPTION, controller.packageName)) {
                     throw CancellationException()
                 }
                 val generation = automotivePlaybackRequestGate.start(AndroidListenTogetherManager.isGuestPlaybackLocked)

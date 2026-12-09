@@ -57,6 +57,7 @@ import com.metrolist.shared.wakan.iptv.IptvApi
 import com.metrolist.shared.wakan.iptv.IptvEpisode
 import com.metrolist.shared.wakan.iptv.IptvResume
 import com.metrolist.shared.wakan.iptv.IptvSubtitle
+import com.metrolist.shared.wakan.iptv.IptvSubtitleShifts
 import com.metrolist.shared.wakan.iptv.IptvSubtitleTiming
 import com.metrolist.shared.wakan.iptv.IptvSubtitles
 import kotlinx.coroutines.Dispatchers
@@ -67,7 +68,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.jetbrains.compose.resources.stringResource
 import java.io.File
-import kotlin.math.abs
 
 /**
  * A film or an episode, full screen, with Wakan's video controls; it starts again where it was left, and
@@ -107,7 +107,7 @@ fun TvVodPlayerScreen(
     // The internet subtitles are rewritten for the speed the film plays at (a 25-image copy's subtitles
     // drift 4 % on a cinema-speed film) and moved by the user's shift, then read from files.
     var palFilm by remember { mutableStateOf(false) }
-    var subShiftMs by remember { mutableLongStateOf(WakanSubtitleShift.of(id, episode)) }
+    var subShiftMs by remember { mutableLongStateOf(IptvSubtitleShifts.of(id, episode)) }
     var chosenSub by remember { mutableStateOf<String?>(null) }
     // Set when this screen reloads the film with new subtitle files, so the chosen ones are put back.
     var reselectSub by remember { mutableStateOf(false) }
@@ -263,6 +263,8 @@ fun TvVodPlayerScreen(
             WakanPc.media.compareAndSet(stream, null)
         }
     }
+    // Earbuds, a car or a watch: their keys pause and play the film, and skip to the next episode.
+    IptvMediaKeys(player = player, enabled = onTv == null && !onPc, onNext = nextEpisode?.second)
     TvTogetherEffect(
         player = player,
         target = WakanTvTogether.Target.Vod(id, episode, extension),
@@ -276,6 +278,7 @@ fun TvVodPlayerScreen(
     DisposableEffect(player) {
         // A network hiccup (Wi-Fi drop, provider busy) is retried once by itself, from where the film was.
         var retried = false
+        var loggedFps = 0f
         val listener =
             object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
@@ -299,13 +302,18 @@ fun TvVodPlayerScreen(
 
                 override fun onTracksChanged(tracks: Tracks) {
                     val groups = tracks.groups
-                    // A European copy plays at 25 images a second: the subtitles are timed for it then.
+                    // A European copy plays at 25 images a second (50 on European TV): the subtitles are timed for it then.
                     groups
                         .firstOrNull { it.type == C.TRACK_TYPE_VIDEO }
                         ?.getTrackFormat(0)
                         ?.frameRate
                         ?.takeIf { it > 0 }
-                        ?.let { palFilm = abs(it - 25f) < 0.5f }
+                        ?.let { fps ->
+                            val pal = IptvSubtitleTiming.isPalSpeed(fps)
+                            if (fps != loggedFps) wakanIptvLog(context, "subtitles film fps=$fps pal=$pal")
+                            loggedFps = fps
+                            palFilm = pal
+                        }
                     val internetGroups =
                         groups.filter { it.type == C.TRACK_TYPE_TEXT && it.getTrackFormat(0).id?.contains("wakan-sub-") == true }
                     if (internetGroups.isNotEmpty()) {
@@ -457,7 +465,7 @@ fun TvVodPlayerScreen(
                 onDone = { shift ->
                     syncOpen = false
                     if (shift != subShiftMs) {
-                        WakanSubtitleShift.set(id, episode, shift)
+                        IptvSubtitleShifts.set(id, episode, shift)
                         subShiftMs = shift
                     }
                 },
