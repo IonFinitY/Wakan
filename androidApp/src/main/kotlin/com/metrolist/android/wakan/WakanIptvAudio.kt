@@ -7,14 +7,26 @@
 package com.metrolist.android.wakan
 
 import android.content.Context
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.OptIn
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import com.metrolist.android.deviceconnect.AndroidDeviceConnect
 import com.metrolist.android.playback.EqualizerAudioProcessor
+import com.metrolist.android.playback.LocalPlayerConnection
 
 /** How the IPTV players play: a film's sound, which asks the music player to stop. */
 internal val wakanMovieAudio: AudioAttributes =
@@ -43,3 +55,45 @@ internal fun wakanIptvRenderers(context: Context): DefaultRenderersFactory =
                 .setAudioProcessors(arrayOf(EqualizerAudioProcessor()))
                 .build()
     }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+
+/**
+ * Opening an IPTV player pauses the music playing on this phone. Music sent to a speaker or played
+ * by another device that this phone follows goes on: it does not share the phone's sound.
+ */
+@Composable
+internal fun PauseLocalMusic() {
+    val connection = LocalPlayerConnection.current
+    LaunchedEffect(Unit) {
+        val music = connection ?: return@LaunchedEffect
+        if (music.castState.value.isConnected || AndroidDeviceConnect.manager.remote.isFollowing) return@LaunchedEffect
+        if (music.isPlaying.value) music.togglePlayPause()
+    }
+}
+
+/**
+ * Home, another app or the screen turned off: [onLeave] stops the IPTV player, and [onReturn] runs
+ * when the user comes back. Not while [playsElsewhere] (a TV or the computer plays it, the phone is
+ * only the remote), nor in a picture-in-picture window, which keeps playing.
+ */
+@Composable
+internal fun IptvBackgroundEffect(
+    playsElsewhere: Boolean,
+    onLeave: () -> Unit,
+    onReturn: () -> Unit,
+) {
+    val activity = LocalActivity.current
+    val elsewhere by rememberUpdatedState(playsElsewhere)
+    val leave by rememberUpdatedState(onLeave)
+    val back by rememberUpdatedState(onReturn)
+    var left by remember { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (elsewhere || activity?.isInPictureInPictureMode == true) return@LifecycleEventEffect
+        left = true
+        leave()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        if (!left) return@LifecycleEventEffect
+        left = false
+        back()
+    }
+}

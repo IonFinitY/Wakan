@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,7 +44,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.shared.cast.WakanIptvCast
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.wakan_iptv_subtitle_label
@@ -149,8 +149,7 @@ fun TvVodPlayerScreen(
             )
         }
     }
-    val playerConnection = LocalPlayerConnection.current
-    LaunchedEffect(Unit) { if (playerConnection?.isPlaying?.value == true) playerConnection.togglePlayPause() }
+    PauseLocalMusic()
 
     val player =
         remember {
@@ -172,9 +171,32 @@ fun TvVodPlayerScreen(
     // Sent to a TV: it plays the film itself; the phone is its remote, then goes on where the TV was.
     val onTv by WakanSend.tv.collectAsState()
     val scope = rememberCoroutineScope()
+    val phonePlays by rememberUpdatedState(onTv == null && !onPc)
+
+    // Where the film goes on from: where the TV or the computer left it, else where the phone was
+    // (stopped by an error included), else, on opening, the place saved last time.
+    fun resumeAt(): Long =
+        pcPosition?.takeIf { player.playbackState == Player.STATE_IDLE }
+            ?: if (player.currentMediaItem == null) IptvResume.position(id, episode) else player.currentPosition
+
+    // Saved wherever the phone's player stands, an error included; not while a TV or the computer plays it.
+    fun savePhonePlace() {
+        if (!phonePlays || player.currentMediaItem == null || player.currentPosition <= 0) return
+        IptvResume.save(id, episode, player.currentPosition, player.duration.coerceAtLeast(0), resumeInfo)
+    }
+
+    // Home, another app or the screen off: the film pauses where it is, and waits for the user.
+    IptvBackgroundEffect(
+        playsElsewhere = !phonePlays,
+        onLeave = {
+            player.pause()
+            savePhonePlace()
+        },
+        onReturn = {},
+    )
     LaunchedEffect(onPc, onTv, subFiles.takeIf { onTv == null && !onPc }) {
         onTv?.let { tv ->
-            val start = if (player.playbackState == Player.STATE_IDLE) pcPosition ?: IptvResume.position(id, episode) else player.currentPosition
+            val start = resumeAt()
             val length = player.duration.takeIf { it > 0 } ?: 0
             player.stop()
             WakanSend.sendIptv(tv, IptvSendItem("vod:$id", title, live = false, urls = listOf(url), positionMs = { start }, durationMs = length))
@@ -188,10 +210,12 @@ fun TvVodPlayerScreen(
             }
         }
         if (!onPc) {
-            // Subtitles found once the film plays: it goes on from where it is, with them on offer.
-            val position =
-                pcPosition?.takeIf { player.playbackState == Player.STATE_IDLE }
-                    ?: if (player.playbackState == Player.STATE_IDLE) IptvResume.position(id, episode) else player.currentPosition
+            // Subtitles found once the film plays: it goes on from where it is, with them on offer,
+            // and stays paused if the user paused it.
+            val position = resumeAt()
+            val playing = player.currentMediaItem == null || player.playWhenReady
+            // Used once: a later reload (after an error) goes on from where the phone then is.
+            pcPosition = null
             val item =
                 MediaItem
                     .Builder()
@@ -209,11 +233,11 @@ fun TvVodPlayerScreen(
                     ).build()
             reselectSub = chosenSub != null
             player.setMediaItem(item, position)
-            player.playWhenReady = true
+            player.playWhenReady = playing
             player.prepare()
             return@LaunchedEffect
         }
-        val start = if (player.playbackState == Player.STATE_IDLE) pcPosition ?: IptvResume.position(id, episode) else player.currentPosition
+        val start = resumeAt()
         player.stop()
         val stream = WakanPc.Media("vod:$id", url, url.substringBefore('?').endsWith(".m3u8"), live = false, title, tvLabel, start)
         WakanPc.report.value = null
@@ -240,14 +264,27 @@ fun TvVodPlayerScreen(
     // left in the subtitles button. Decided once per film, so the user's own choice then stays.
     var subsDecided by remember { mutableStateOf(false) }
     DisposableEffect(player) {
+        // A network hiccup (Wi-Fi drop, provider busy) is retried once by itself, from where the film was.
+        var retried = false
         val listener =
             object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
+                    if (!retried && error.errorCode in NETWORK_ERRORS) {
+                        retried = true
+                        scope.launch {
+                            delay(RETRY_DELAY_MS)
+                            if (player.playbackState == Player.STATE_IDLE && phonePlays) player.prepare()
+                        }
+                        return
+                    }
                     failed = true
                 }
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
-                    if (playbackState == Player.STATE_READY) failed = false
+                    if (playbackState == Player.STATE_READY) {
+                        failed = false
+                        retried = false
+                    }
                 }
 
                 override fun onTracksChanged(tracks: Tracks) {
@@ -308,11 +345,7 @@ fun TvVodPlayerScreen(
             }
         player.addListener(listener)
         onDispose {
-            if (player.playbackState !=
-                Player.STATE_IDLE
-            ) {
-                IptvResume.save(id, episode, player.currentPosition, player.duration.coerceAtLeast(0), resumeInfo)
-            }
+            savePhonePlace()
             player.removeListener(listener)
             player.release()
         }
@@ -333,14 +366,8 @@ fun TvVodPlayerScreen(
                     IptvResume.save(id, episode, pc.positionMs, pc.durationMs, resumeInfo)
                 }
 
-                player.playbackState != Player.STATE_IDLE -> {
-                    IptvResume.save(
-                        id,
-                        episode,
-                        player.currentPosition,
-                        player.duration.coerceAtLeast(0),
-                        resumeInfo,
-                    )
+                else -> {
+                    savePhonePlace()
                 }
             }
         }
@@ -427,3 +454,8 @@ fun TvVodPlayerScreen(
         }
     }
 }
+
+/** Network and server errors: worth one more try before telling the user. */
+private val NETWORK_ERRORS = PlaybackException.ERROR_CODE_IO_UNSPECIFIED..PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+
+private const val RETRY_DELAY_MS = 2_000L

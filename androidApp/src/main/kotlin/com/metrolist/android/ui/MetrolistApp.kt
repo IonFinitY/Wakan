@@ -864,8 +864,10 @@ fun MetrolistApp(
                 navigationSuiteType.isNavigationBar
         val isImeVisible = WindowInsets.ime.asPaddingValues().calculateBottomPadding() > 0.dp
         val shouldHideMiniPlayerForIme = adaptiveLayout.heightBreakpoint == AdaptiveHeightBreakpoint.COMPACT && isImeVisible
-        // Wakan: the TV tab has its own player; music's bar would only cover the channels.
-        val isWakanTvRoute = currentRoute is Screen.Tv || currentRoute is Screen.TvShow || currentRoute is Screen.TvActor
+        // Wakan: the TV tab and its players have their own; music's bar would only cover the channels.
+        val isWakanTvRoute =
+            currentRoute is Screen.Tv || currentRoute is Screen.TvShow || currentRoute is Screen.TvActor ||
+                currentRoute is Screen.TvPlayer || currentRoute is Screen.TvVodPlayer
         val shouldShowMiniPlayer = hasMedia && !isWakanTvRoute
         val immersiveContent = remember { mutableStateOf(false) }
         val shouldRenderMiniPlayer = shouldShowMiniPlayer && !shouldHideMiniPlayerForIme
@@ -1924,9 +1926,9 @@ fun MetrolistApp(
                             modifier =
                                 Modifier
                                     .fillMaxSize()
-                                    // Wakan: hidden behind the TV tab, the bar must not take the remote's focus.
+                                    // Wakan: hidden behind the TV tab or a video, the bar must not take the remote's focus.
                                     .then(
-                                        if (isWakanTvRoute) {
+                                        if (isWakanTvRoute || immersiveContent.value) {
                                             Modifier.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()
                                         } else {
                                             Modifier
