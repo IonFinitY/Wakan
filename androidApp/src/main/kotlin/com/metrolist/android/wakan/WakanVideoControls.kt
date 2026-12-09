@@ -225,8 +225,8 @@ fun WakanVideoControls(
                         KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> {
                             val wanted =
                                 when (event.keyCode) {
-                                    KeyEvent.KEYCODE_MEDIA_PLAY -> !isPlaying
-                                    KeyEvent.KEYCODE_MEDIA_PAUSE -> isPlaying
+                                    KeyEvent.KEYCODE_MEDIA_PLAY -> !target.wantsPlayback()
+                                    KeyEvent.KEYCODE_MEDIA_PAUSE -> target.wantsPlayback()
                                     else -> true
                                 }
                             if (down && event.repeatCount == 0 && wanted) target.togglePlayPause()

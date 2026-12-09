@@ -48,6 +48,9 @@ interface WakanVideoTarget {
     /** The position right now, which may be ahead of the last [position] update. */
     fun currentPosition(): Long
 
+    /** Whether it is asked to play, loading included: what [togglePlayPause] turns off. */
+    fun wantsPlayback(): Boolean = isPlaying.value
+
     fun togglePlayPause()
 
     fun seekTo(positionMs: Long)
@@ -75,6 +78,9 @@ class ConnectionVideoTarget(
     override val hasSkipButtons = true
 
     override fun currentPosition() = connection.currentPositionMs()
+
+    // Still loading (start, seek, slow network) counts as playing: the toggle would pause it.
+    override fun wantsPlayback() = connection.castState.value.takeIf { it.isConnected }?.isPlaying ?: connection.wantsPlaybackState.value
 
     override fun togglePlayPause() = connection.togglePlayPause()
 

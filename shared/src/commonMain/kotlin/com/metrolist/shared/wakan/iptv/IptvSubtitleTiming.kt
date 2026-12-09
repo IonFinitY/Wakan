@@ -28,6 +28,12 @@ object IptvSubtitleTiming {
     const val PAL_FPS = 25.0
     const val CINEMA_FPS = 24.0
 
+    /**
+     * Whether a copy playing at [frameRate] images a second runs at the European speed: 25, or 50 with
+     * every image doubled (European TV), both 4 % faster than the cinema.
+     */
+    fun isPalSpeed(frameRate: Float): Boolean = abs(frameRate - 25f) < 0.5f || abs(frameRate - 50f) < 0.5f
+
     private val timeLine =
         // WebVTT may leave the hours out ("01:02.500").
         Regex("""(?:(\d{1,2}):)?(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(?:(\d{1,2}):)?(\d{2}):(\d{2})[,.](\d{1,3})""")

@@ -823,7 +823,7 @@ fun MetrolistApp(
             ) {
                 continuePlaybackPromptHandled = true
                 // Wakan: a video left playing is not picked up again as sound only when the app opens.
-                if (withContext(Dispatchers.IO) { WakanPlaybackStart.isVideo(currentSong) }) {
+                if (WakanPlaybackStart.isVideo(currentSong)) {
                     playerConnection.clearPendingContinuePlayback()
                 } else if (resumeOnOpenMode == ResumeOnOpenMode.CONTINUE) {
                     playerConnection.clearPendingContinuePlayback(consumePersistedState = false)
@@ -1232,6 +1232,8 @@ fun MetrolistApp(
                         hostView.keepScreenOn = keepScreenOn
                         onDispose { hostView.keepScreenOn = false }
                     }
+                    // Wakan: the earbuds' play key always answers a video whose picture is on screen.
+                    WakanPlaybackStart.PictureShownEffect(videoPictureShown && (isPlayerExpanded || isInPipMode))
                     LaunchedEffect(isPlayerExpanded, isLandscape) {
                         if (isPlayerExpanded) {
                             playerConnection.ensureConnected()

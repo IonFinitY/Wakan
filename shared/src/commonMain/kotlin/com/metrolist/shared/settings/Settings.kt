@@ -732,12 +732,16 @@ class Settings(
     var wakanIptvRecents by preference("")
     var wakanIptvCountries by preference("")
     var wakanIptvResume by preference("")
+    var wakanIptvSubtitleShifts by preference("")
     var wakanIptvVodFavorites by preference("")
     var wakanIptvVodCountries by preference("")
     var wakanPcToken by preference("")
     var wakanHeadphoneEq by preference("")
     var wakanHeadphoneEqOutput by preference("")
     var wakanSound by preference(true)
+
+    // Wakan: how the queue playing was started: "video" (Videos tab, Shorts), "music", or "" before any.
+    var wakanQueueStart by preference("")
     var lastFmEnabled by preference(true)
     var lastFmUseNowPlaying by preference(true)
     var lastFmShowFriends by preference(true)
