@@ -175,6 +175,8 @@ fun TvPlayerScreen(
     val tvLabel = stringResource(Res.string.wakan_tv)
     // Sent to a TV: it plays the channel itself, zapping included; the phone is its remote.
     val onTv by WakanSend.tv.collectAsState()
+    // Asked again after a failure: the same TV gets it once more.
+    val resend by WakanSend.resend.collectAsState()
     val scope = rememberCoroutineScope()
 
     // Back to what is on now: after a pause (the music took the sound, the remote's pause key) or a stop.
@@ -194,7 +196,7 @@ fun TvPlayerScreen(
     )
 
     // Every version of the channel, each as HLS then MPEG-TS: the first that plays wins.
-    LaunchedEffect(current.key, onPc, onTv) {
+    LaunchedEffect(current.key, onPc, onTv, resend) {
         IptvLive.markWatched(current)
         failed = false
         infoVisible++

@@ -172,6 +172,8 @@ fun TvVodPlayerScreen(
     var pcPosition by remember { mutableStateOf<Long?>(null) }
     // Sent to a TV: it plays the film itself; the phone is its remote, then goes on where the TV was.
     val onTv by WakanSend.tv.collectAsState()
+    // Asked again after a failure: the same TV gets it once more.
+    val resend by WakanSend.resend.collectAsState()
     val scope = rememberCoroutineScope()
     val phonePlays by rememberUpdatedState(onTv == null && !onPc)
 
@@ -196,7 +198,7 @@ fun TvVodPlayerScreen(
         },
         onReturn = {},
     )
-    LaunchedEffect(onPc, onTv, subFiles.takeIf { onTv == null && !onPc }) {
+    LaunchedEffect(onPc, onTv, resend, subFiles.takeIf { onTv == null && !onPc }) {
         onTv?.let { tv ->
             val start = resumeAt()
             // Known even before the phone played it, from the saved place: a TV told the film's length lets it be sought.

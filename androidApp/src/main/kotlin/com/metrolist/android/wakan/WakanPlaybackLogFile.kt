@@ -28,6 +28,8 @@ fun installWakanPlaybackLogFile(
     context: Context,
     scope: CoroutineScope,
 ) {
+    // What FCast TVs are told along with the app's name; set even when there is nowhere to keep the logs.
+    WakanIptvCast.appVersion = BuildConfig.APP_VERSION
     val dir = context.getExternalFilesDir(null) ?: return
     val file = File(dir, "wakan-playback-log.txt")
     // What happened each time something was sent to a TV, kept across restarts (the log above is not).
@@ -41,8 +43,6 @@ fun installWakanPlaybackLogFile(
             }
         }
     }
-    // What FCast TVs are told along with the app's name.
-    WakanIptvCast.appVersion = BuildConfig.APP_VERSION
     scope.launch(Dispatchers.IO) {
         PlaybackEventLog.events.updates.debounce(3_000L).collect { events ->
             if (events.isNotEmpty()) runCatching { file.writeText(PlaybackEventLog.exportText()) }

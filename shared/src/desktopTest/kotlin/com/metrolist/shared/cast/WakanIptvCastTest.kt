@@ -1,7 +1,12 @@
 package com.metrolist.shared.cast
 
 import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.Collections
@@ -14,6 +19,7 @@ class WakanIptvCastTest {
     private fun fakeTv(
         calls: MutableList<Pair<String, String>>,
         refuseSeek: Boolean = false,
+        slowPlayMs: Long = 0,
     ): HttpServer {
         val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
         server.createContext("/") { exchange ->
@@ -25,6 +31,7 @@ class WakanIptvCastTest {
                     .trim('"')
             val request = exchange.requestBody.use { String(it.readBytes()) }
             if (exchange.requestMethod != "GET") calls += action to request
+            if (action == "Play") Thread.sleep(slowPlayMs)
             val body =
                 when {
                     exchange.requestMethod == "GET" -> {
@@ -264,4 +271,52 @@ class WakanIptvCastTest {
             assertEquals(true, WakanIptvCast.state.value?.failed)
             WakanIptvCast.stop()
         }
+
+    /** Sends a channel to a TV slow to play, and leaves while it loads; whether the TV is still wanted then. */
+    private fun leaveWhileLoading(stillWanted: Boolean): List<Pair<String, String>> =
+        runBlocking {
+            val calls = Collections.synchronizedList(mutableListOf<Pair<String, String>>())
+            val server = fakeTv(calls, slowPlayMs = 1_500)
+            try {
+                val sending =
+                    launch(Dispatchers.IO) {
+                        WakanIptvCast.start(
+                            tv(server),
+                            "live:tf1",
+                            "http://provider.example.test/live/demo/demo/1.ts",
+                            "video/mp2t",
+                            "TF1",
+                            live = true,
+                            positionMs = 0,
+                            stillWanted = { stillWanted },
+                        )
+                    }
+                withTimeout(10_000) { while (calls.none { it.first == "Play" }) delay(20) }
+                sending.cancelAndJoin()
+                delay(2_500)
+                val seen = calls.toList()
+                if (stillWanted) {
+                    assertEquals("Télé Samsung", WakanIptvCast.state.value?.deviceName)
+                    assertEquals(false, WakanIptvCast.state.value?.failed)
+                } else {
+                    assertEquals(null, WakanIptvCast.state.value)
+                }
+                WakanIptvCast.stop()
+                seen
+            } finally {
+                server.stop(0)
+            }
+        }
+
+    @Test
+    fun leavingTheScreenWhileTheTvLoadsLeavesItPlaying() {
+        val calls = leaveWhileLoading(stillWanted = true)
+        assertTrue(calls.none { it.first == "Stop" }, calls.toString())
+    }
+
+    @Test
+    fun backToThePhoneWhileTheTvLoadsStopsIt() {
+        val calls = leaveWhileLoading(stillWanted = false)
+        assertTrue(calls.any { it.first == "Stop" }, calls.toString())
+    }
 }
