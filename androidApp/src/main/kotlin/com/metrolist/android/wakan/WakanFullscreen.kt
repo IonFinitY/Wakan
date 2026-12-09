@@ -11,6 +11,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.provider.Settings
 import android.view.OrientationEventListener
+import android.view.Window
 import android.view.WindowManager
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
@@ -18,6 +19,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -27,6 +29,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.metrolist.android.ui.LocalImmersiveContent
+import com.metrolist.shared.ui.LocalIsTv
 
 /** From this width on (tablets, unfolded foldables), turning the window does not mean full screen. */
 private const val LARGE_SCREEN_MIN_DP = 600
@@ -40,16 +43,20 @@ private const val LARGE_SCREEN_MIN_DP = 600
  *
  * The button's request is kept as such, so full screen also works where the window cannot turn
  * (tablets, foldables, split screen), and leaving it never depends on the window turning back.
+ *
+ * On a TV box nothing is ever asked of the orientation (a box asked for portrait may turn the
+ * picture sideways): the video opens in full screen, and back shows its page.
  */
 @Stable
 class WakanFullscreenState internal constructor(
     private val requestOrientation: (Int) -> Unit,
     private val autoRotateEnabled: () -> Boolean,
+    startFullscreen: Boolean = false,
 ) {
     private var pendingLock = Lock.NONE
 
     // Asked with the button, until left with the button, back, or by turning the phone upright again.
-    private var requested by mutableStateOf(false)
+    private var requested by mutableStateOf(startFullscreen)
 
     // Left while the window stays landscape (the portrait request may be ignored).
     private var dismissedInLandscape by mutableStateOf(false)
@@ -121,27 +128,29 @@ class WakanFullscreenState internal constructor(
 fun rememberWakanFullscreenState(): WakanFullscreenState {
     val activity = LocalActivity.current
     val view = LocalView.current
+    val tv = LocalIsTv.current
     val state =
-        remember(activity) {
+        remember(activity, tv) {
             WakanFullscreenState(
-                requestOrientation = { activity?.requestedOrientation = it },
+                requestOrientation = { if (!tv) activity?.requestedOrientation = it },
                 autoRotateEnabled = {
                     activity?.contentResolver?.let {
                         Settings.System.getInt(it, Settings.System.ACCELEROMETER_ROTATION, 0) == 1
                     } ?: false
                 },
+                startFullscreen = tv,
             )
         }
     val configuration = LocalConfiguration.current
     val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val multiWindow = activity?.isInMultiWindowMode == true
     state.windowLandscape = landscape
-    state.turnMeansFullscreen = configuration.smallestScreenWidthDp < LARGE_SCREEN_MIN_DP && !multiWindow
+    state.turnMeansFullscreen = !tv && configuration.smallestScreenWidthDp < LARGE_SCREEN_MIN_DP && !multiWindow
     LaunchedEffect(state, landscape) { state.onWindowTurned(landscape) }
 
-    DisposableEffect(activity) {
+    DisposableEffect(activity, tv) {
         val listener =
-            activity?.let {
+            activity?.takeUnless { tv }?.let {
                 object : OrientationEventListener(it) {
                     override fun onOrientationChanged(orientation: Int) = state.onPhysicalAngle(orientation)
                 }
@@ -150,28 +159,26 @@ fun rememberWakanFullscreenState(): WakanFullscreenState {
         onDispose {
             listener?.disable()
             // An IPTV player that just replaced this page keeps its landscape.
-            if (WakanScreenHolders.landscape == 0) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            if (!tv && WakanScreenHolders.landscape == 0) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 
     val fullscreen = state.isFullscreen
-    DisposableEffect(view, fullscreen) {
+    // Asked again once an IPTV player above this page leaves (a Listen Together guest coming back here):
+    // its leaving gives the bars back, which this page in full screen hides once more.
+    val iptvAbove = WakanScreenHolders.landscape > 0
+    DisposableEffect(view, fullscreen, iptvAbove) {
         val window = activity?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        // The picture also goes beside the camera notch, which otherwise stays an empty pale band.
-        val notch = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
-        val cutoutBefore = if (notch) window?.attributes?.layoutInDisplayCutoutMode else null
         if (fullscreen) {
             controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             controller?.hide(WindowInsetsCompat.Type.systemBars())
-            if (notch) {
-                window?.attributes = window.attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
-            }
+            window?.let(WakanScreenHolders::pictureBesideNotch)
         }
         onDispose {
             if (fullscreen && WakanScreenHolders.landscape == 0) {
                 controller?.show(WindowInsetsCompat.Type.systemBars())
-                if (cutoutBefore != null && window != null) window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = cutoutBefore }
+                window?.let(WakanScreenHolders::restoreNotch)
             }
         }
     }
@@ -188,7 +195,25 @@ internal object WakanScreenHolders {
     var immersive = 0
 
     /** IPTV players holding the window landscape and without system bars. */
-    var landscape = 0
+    var landscape by mutableIntStateOf(0)
+
+    // How the window treated the camera notch before the first screen put the picture beside it.
+    private var notchBefore: Int? = null
+
+    /** The picture also goes beside the camera notch, which otherwise stays an empty pale band. */
+    fun pictureBesideNotch(window: Window) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        if (notchBefore == null) notchBefore = window.attributes.layoutInDisplayCutoutMode
+        window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
+    }
+
+    /** Back to how the window was before any video screen changed it. */
+    fun restoreNotch(window: Window) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        val before = notchBefore ?: return
+        notchBefore = null
+        window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = before }
+    }
 }
 
 /** Hides the app's bars and the music mini player for as long as the calling screen is shown. */

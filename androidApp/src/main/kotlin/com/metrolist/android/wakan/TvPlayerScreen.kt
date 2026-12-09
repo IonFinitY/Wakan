@@ -7,9 +7,7 @@
 package com.metrolist.android.wakan
 
 import android.content.pm.ActivityInfo
-import android.os.Build
 import android.view.KeyEvent
-import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
@@ -91,6 +89,7 @@ import com.metrolist.shared.generated.resources.wakan_iptv_remove_favorite
 import com.metrolist.shared.generated.resources.wakan_iptv_stream_failed
 import com.metrolist.shared.generated.resources.wakan_send_title
 import com.metrolist.shared.generated.resources.wakan_tv
+import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.wakan.iptv.IptvAccounts
 import com.metrolist.shared.wakan.iptv.IptvApi
@@ -191,6 +190,7 @@ fun TvPlayerScreen(
     // Home, another app or the screen off: the sound stops (nothing is kept of a live channel), and the
     // channel comes back live when the user does.
     IptvBackgroundEffect(
+        player = player,
         playsElsewhere = onTv != null || onPc,
         onLeave = { player.stop() },
         onReturn = { resumeLive() },
@@ -692,34 +692,33 @@ private fun InfoBar(
 /** Landscape, without system bars or the app's bars, for as long as the TV plays. */
 @Composable
 internal fun FullscreenLandscape() {
+    // A TV box is never asked for an orientation: it is landscape already, and may misread the request.
     val activity = LocalActivity.current
     val view = LocalView.current
+    val tv = LocalIsTv.current
     WakanImmersiveScreen()
     DisposableEffect(activity, view) {
         WakanScreenHolders.landscape++
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        if (!tv) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         val controller = activity?.window?.let { WindowCompat.getInsetsController(it, view) }
         controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller?.hide(WindowInsetsCompat.Type.systemBars())
-        // The picture also goes beside the camera notch, which otherwise stays an empty pale band.
         val window = activity?.window
-        val cutoutBefore = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) window?.attributes?.layoutInDisplayCutoutMode else null
-        if (window != null && cutoutBefore != null) {
-            window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
-        }
+        window?.let(WakanScreenHolders::pictureBesideNotch)
         onDispose {
             // One player can replace another (a Listen Together guest following the host): the one
             // leaving last must not undo the one that just came.
             if (--WakanScreenHolders.landscape == 0) {
-                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                if (!tv) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 controller?.show(WindowInsetsCompat.Type.systemBars())
-                if (window != null && cutoutBefore != null) window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = cutoutBefore }
+                window?.let(WakanScreenHolders::restoreNotch)
             }
         }
     }
     // Going immersive removes the music mini-player, which frees the orientation as it leaves (a
     // frame later): asked again once it is gone, or a film opened with music queued stays upright.
     LaunchedEffect(activity) {
+        if (tv) return@LaunchedEffect
         repeat(3) { withFrameNanos { } }
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     }
