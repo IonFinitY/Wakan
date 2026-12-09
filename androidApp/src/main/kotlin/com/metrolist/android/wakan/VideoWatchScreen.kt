@@ -36,13 +36,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,7 +58,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.metrolist.android.playback.LocalPlayerConnection
-import com.metrolist.android.ui.LocalImmersiveContent
 import com.metrolist.android.ui.player.MusicVideoSurface
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.back
@@ -176,18 +176,15 @@ fun VideoWatchScreen(
         }
     }
 
-    val immersiveContent = LocalImmersiveContent.current
-    DisposableEffect(immersiveContent) {
-        immersiveContent.value = true
-        onDispose { immersiveContent.value = false }
-    }
+    WakanImmersiveScreen()
+    WakanVideoSpeedScope(playerConnection)
 
     val fullscreen = rememberWakanFullscreenState()
     BackHandler(enabled = fullscreen.isFullscreen) { fullscreen.exit() }
     // Kept across full screen and back: the brightness set by a swipe stays until the page closes.
     val swipes = rememberWakanSwipes()
 
-    val surface: @Composable (Modifier) -> Unit = { modifier ->
+    val surfaceContent: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier, contentAlignment = Alignment.Center) {
             MusicVideoSurface(
                 player = if (isConnected) playerConnection?.videoPlayer else null,
@@ -211,6 +208,10 @@ fun VideoWatchScreen(
             }
         }
     }
+    // One picture moved between the page and full screen, not a new one: no black flash, and the
+    // controls keep their state.
+    val latestSurface by rememberUpdatedState(surfaceContent)
+    val surface = remember { movableContentOf { modifier: Modifier -> latestSurface(modifier) } }
 
     if (fullscreen.isFullscreen) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {

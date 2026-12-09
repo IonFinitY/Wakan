@@ -80,6 +80,7 @@ import com.metrolist.shared.generated.resources.wakan_send_tv_music_desc
 import com.metrolist.shared.generated.resources.wakan_send_tvs
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.tv.tvFocusHighlight
+import com.metrolist.shared.utils.formatDuration
 import com.metrolist.shared.wakan.iptv.IptvAccounts
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -399,7 +400,7 @@ internal fun TvRemoteOverlay(
             state.failed -> Text(stringResource(Res.string.wakan_send_failed, name), color = MaterialTheme.colorScheme.error)
         }
         if (seekable && state != null && !state.failed) {
-            Text("${remoteClock(state.positionMs)} / ${remoteClock(state.durationMs)}", color = Color.White.copy(alpha = 0.8f))
+            Text("${formatDuration(state.positionMs)} / ${formatDuration(state.durationMs)}", color = Color.White.copy(alpha = 0.8f))
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilledIconButton(onClick = { scope.launch { WakanIptvCast.seekTo(state.positionMs - 10_000) } }, modifier = Modifier.tvFocusHighlight(CircleShape)) {
                     Icon(MetrolistIcons.Outlined.Replay, contentDescription = null)
@@ -419,12 +420,4 @@ internal fun TvRemoteOverlay(
             Text(stringResource(Res.string.wakan_send_stop_tv), color = Color.White)
         }
     }
-}
-
-private fun remoteClock(ms: Long): String {
-    val total = ms.coerceAtLeast(0) / 1000
-    val hours = total / 3600
-    val minutes = total % 3600 / 60
-    val seconds = total % 60
-    return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds) else "%d:%02d".format(minutes, seconds)
 }

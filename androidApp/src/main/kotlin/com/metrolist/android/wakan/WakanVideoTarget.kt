@@ -17,6 +17,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import com.metrolist.android.playback.PlayerConnection
 import com.metrolist.shared.settings.MusicVideoQuality
+import com.metrolist.shared.settings.Settings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -69,7 +70,7 @@ class ConnectionVideoTarget(
     override val speed get() = connection.playbackSpeedFlow
     override val hasSkipButtons = true
 
-    override fun currentPosition() = connection.currentPosition.value
+    override fun currentPosition() = connection.currentPositionMs()
 
     override fun togglePlayPause() = connection.togglePlayPause()
 
@@ -82,7 +83,8 @@ class ConnectionVideoTarget(
 
     override fun next() = connection.skipToNext()
 
-    override fun setSpeed(speed: Float) = connection.setPlaybackSpeed(speed)
+    // Applied without being saved: the music keeps its own tempo (see WakanVideoSpeedScope).
+    override fun setSpeed(speed: Float) = connection.setPlaybackSpeedFromRemote(speed)
 
     override fun changeQuality(quality: MusicVideoQuality) = connection.changeMusicVideoResolution(quality)
 }
@@ -92,6 +94,27 @@ fun rememberConnectionVideoTarget(
     connection: PlayerConnection,
     hasQualities: Boolean = true,
 ): WakanVideoTarget = remember(connection, hasQualities) { ConnectionVideoTarget(connection, hasQualities) }
+
+/**
+ * YouTube and phone videos play in the music player, so their speed is kept apart from the music
+ * tempo saved in the settings: the first video screen starts at normal speed, the speed chosen on
+ * it lasts while the user stays among video screens, and leaving the last one gives the music its
+ * own tempo back. Counted, as one video screen can replace another.
+ */
+@Composable
+fun WakanVideoSpeedScope(connection: PlayerConnection?) {
+    DisposableEffect(connection) {
+        if (connection == null) return@DisposableEffect onDispose {}
+        if (VideoSpeedHolders.count++ == 0) connection.setPlaybackSpeedFromRemote(1f)
+        onDispose {
+            if (--VideoSpeedHolders.count == 0) connection.setPlaybackSpeedFromRemote(Settings.shared.playbackSpeed)
+        }
+    }
+}
+
+private object VideoSpeedHolders {
+    var count = 0
+}
 
 /** A Media3 player of its own (IPTV films); [onNext] is the next episode, when there is one. */
 class PlayerVideoTarget(
@@ -111,6 +134,12 @@ class PlayerVideoTarget(
 
     override fun togglePlayPause() {
         when {
+            // Stopped by an error (a network drop): loaded again, it goes on from where it stopped.
+            player.playbackState == Player.STATE_IDLE && player.currentMediaItem != null -> {
+                player.prepare()
+                player.play()
+            }
+
             player.playbackState == Player.STATE_ENDED -> {
                 player.seekTo(0)
                 player.play()

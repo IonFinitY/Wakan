@@ -37,13 +37,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,13 +53,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import com.metrolist.android.LocalMiniPlayerBottomInset
 import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.playback.PlayerConnection
-import com.metrolist.android.ui.LocalImmersiveContent
 import com.metrolist.android.ui.player.MusicVideoSurface
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.back
@@ -80,6 +79,7 @@ import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.screens.LibraryAutoPlaylist
+import com.metrolist.shared.utils.formatDuration
 import com.metrolist.shared.wakan.WakanVideo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -243,7 +243,7 @@ fun LocalVideosScreen(
                             thumbnail = thumbnail,
                             channelName = null,
                             channelId = null,
-                            durationText = durationMs?.takeIf { it > 0 }?.let(::formatClock),
+                            durationText = durationMs?.takeIf { it > 0 }?.let { formatDuration(it) },
                             metadata = video.sizeBytes.takeIf { it > 0 }?.let { Formatter.formatShortFileSize(context, it) },
                         ),
                     onClick = {
@@ -328,11 +328,8 @@ fun LocalVideoWatchScreen(onNavigateBack: () -> Unit) {
     val currentSong by (playerConnection?.currentSong ?: remember { MutableStateFlow<SongItem?>(null) }).collectAsState()
     val queue = WakanLocalSession.queue
 
-    val immersiveContent = LocalImmersiveContent.current
-    DisposableEffect(immersiveContent) {
-        immersiveContent.value = true
-        onDispose { immersiveContent.value = false }
-    }
+    WakanImmersiveScreen()
+    WakanVideoSpeedScope(playerConnection)
     val fullscreen = rememberWakanFullscreenState()
     BackHandler(enabled = fullscreen.isFullscreen) { fullscreen.exit() }
     // Kept across full screen and back: the brightness set by a swipe stays until the page closes.
@@ -343,11 +340,15 @@ fun LocalVideoWatchScreen(onNavigateBack: () -> Unit) {
     LaunchedEffect(player, currentSong?.id) {
         val video = player ?: return@LaunchedEffect
         val songId = currentSong?.id ?: return@LaunchedEffect
-        val wide = withTimeoutOrNull(PICTURE_SIZE_TIMEOUT_MS) { video.widePictureOf(songId).first() } ?: return@LaunchedEffect
+        val connection = playerConnection ?: return@LaunchedEffect
+        val wide =
+            withTimeoutOrNull(PICTURE_SIZE_TIMEOUT_MS) {
+                video.widePicture(isCurrent = { connection.currentSong.value?.id == songId }).first()
+            } ?: return@LaunchedEffect
         if (wide && !fullscreen.isFullscreen) fullscreen.enter()
     }
 
-    val surface: @Composable (Modifier) -> Unit = { modifier ->
+    val surfaceContent: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier, contentAlignment = Alignment.Center) {
             MusicVideoSurface(
                 player = player,
@@ -370,6 +371,10 @@ fun LocalVideoWatchScreen(onNavigateBack: () -> Unit) {
             }
         }
     }
+    // One picture moved between the page and full screen, not a new one: no black flash, and the
+    // controls keep their state.
+    val latestSurface by rememberUpdatedState(surfaceContent)
+    val surface = remember { movableContentOf { modifier: Modifier -> latestSurface(modifier) } }
     if (fullscreen.isFullscreen) {
         Box(Modifier.fillMaxSize().background(Color.Black)) { surface(Modifier.fillMaxSize()) }
         return
@@ -403,7 +408,7 @@ fun LocalVideoWatchScreen(onNavigateBack: () -> Unit) {
                             thumbnail = song.thumbnail,
                             channelName = null,
                             channelId = null,
-                            durationText = song.duration?.let { formatClock(it * 1000) },
+                            durationText = song.duration?.let { formatDuration(it * 1000) },
                         ),
                     onClick = { if (!playing) playerConnection?.playLocalVideos(queue, index) },
                     modifier = if (playing) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier,
@@ -416,35 +421,26 @@ fun LocalVideoWatchScreen(onNavigateBack: () -> Unit) {
 private const val PICTURE_SIZE_TIMEOUT_MS = 10_000L
 
 /**
- * Whether the item [mediaId] has a wide picture, once it is the player's current item and its tracks
- * are known: false for a file without picture. Never decided from a size the last item left behind.
+ * Whether the playing item has a wide picture, once [isCurrent] says the item asked for is playing
+ * and a frame of it is on screen. The session player hides its tracks and names its items by queue
+ * entry, so this reads the picture size the frame was drawn with; a size the last item left behind
+ * is never used, since it is only read once the player is ready on the item asked for.
  */
-private fun Player.widePictureOf(mediaId: String): Flow<Boolean> =
+private fun Player.widePicture(isCurrent: () -> Boolean): Flow<Boolean> =
     callbackFlow {
-        fun fromTracks(): Boolean? {
-            if (currentMediaItem?.mediaId != mediaId || currentTracks.isEmpty) return null
-            val group = currentTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected } ?: return false
-            val format = (0 until group.length).firstOrNull(group::isTrackSelected)?.let(group::getTrackFormat) ?: return null
-            if (format.width <= 0 || format.height <= 0) return null
-            return if (format.rotationDegrees % 180 != 0) format.height > format.width else format.width > format.height
+        fun decide() {
+            if (!isCurrent()) return
+            val size = videoSize
+            if (size.width > 0 && size.height > 0) trySend(size.width * size.pixelWidthHeightRatio > size.height)
         }
         val listener =
             object : Player.Listener {
-                override fun onEvents(
-                    player: Player,
-                    events: Player.Events,
-                ) {
-                    fromTracks()?.let { trySend(it) }
-                }
+                override fun onRenderedFirstFrame() = decide()
 
-                override fun onVideoSizeChanged(videoSize: VideoSize) {
-                    if (currentMediaItem?.mediaId == mediaId && videoSize.width > 0 && videoSize.height > 0) {
-                        trySend(videoSize.width * videoSize.pixelWidthHeightRatio > videoSize.height)
-                    }
-                }
+                override fun onVideoSizeChanged(videoSize: VideoSize) = decide()
             }
-        fromTracks()?.let { trySend(it) }
         addListener(listener)
+        if (playbackState == Player.STATE_READY) decide()
         awaitClose { removeListener(listener) }
     }
 
@@ -516,7 +512,7 @@ private fun LocalSongRow(
         song.duration?.let { seconds ->
             Spacer(Modifier.width(8.dp))
             Text(
-                text = formatClock(seconds * 1000),
+                text = formatDuration(seconds * 1000),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

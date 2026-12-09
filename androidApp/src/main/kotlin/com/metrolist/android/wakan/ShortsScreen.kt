@@ -57,7 +57,6 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.Player
 import com.metrolist.android.playback.LocalPlayerConnection
-import com.metrolist.android.ui.LocalImmersiveContent
 import com.metrolist.android.ui.player.MusicVideoSurface
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.back
@@ -165,11 +164,8 @@ fun ShortsScreen(
     val isPlaying by (playerConnection?.isPlaying ?: remember { MutableStateFlow(false) }).collectAsState()
     val pagerState = rememberPagerState(initialPage = viewModel.startIndex) { viewModel.shorts.size }
 
-    val immersiveContent = LocalImmersiveContent.current
-    DisposableEffect(immersiveContent) {
-        immersiveContent.value = true
-        onDispose { immersiveContent.value = false }
-    }
+    WakanImmersiveScreen()
+    WakanVideoSpeedScope(playerConnection)
 
     // Shorts loop like on YouTube; the user's own repeat mode comes back when leaving.
     DisposableEffect(playerConnection) {

@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.metrolist.android.playback.PlayerConnection
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.wakan_resumed_at
+import com.metrolist.shared.utils.formatDuration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -94,7 +95,7 @@ fun WakanVideoProgressEffect(playerConnection: PlayerConnection) {
                             Toast
                                 .makeText(
                                     context,
-                                    getString(Res.string.wakan_resumed_at, formatClock(resumeAt)),
+                                    getString(Res.string.wakan_resumed_at, formatDuration(resumeAt)),
                                     Toast.LENGTH_SHORT,
                                 ).show()
                         }
@@ -123,12 +124,4 @@ fun WakanVideoProgressEffect(playerConnection: PlayerConnection) {
             delay(if (resumeTarget != null || !resumeChecked) RESUME_TICK_MS else TICK_MS)
         }
     }
-}
-
-internal fun formatClock(ms: Long): String {
-    val total = ms / 1000
-    val h = total / 3600
-    val m = total % 3600 / 60
-    val s = total % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
 }
