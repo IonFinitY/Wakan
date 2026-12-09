@@ -29,18 +29,21 @@ object IptvAccounts {
             .takeIf { it.isNotBlank() }
             ?.let { runCatching { json.decodeFromString(IptvAccount.serializer(), it) }.getOrNull() }
 
+    // The account changes in the settings first: an update of the old one still writing then sees it
+    // and leaves the device alone once it was cleared (see IptvCatalogs.download).
     fun save(account: IptvAccount) {
-        if (current() != account) {
+        val changed = current() != account
+        Settings.shared.wakanIptvAccount = json.encodeToString(IptvAccount.serializer(), account)
+        if (changed) {
             IptvUpdater.cancel()
             IptvCatalogs.forget()
         }
-        Settings.shared.wakanIptvAccount = json.encodeToString(IptvAccount.serializer(), account)
     }
 
     fun forget() {
+        Settings.shared.wakanIptvAccount = ""
         IptvUpdater.cancel()
         IptvCatalogs.forget()
-        Settings.shared.wakanIptvAccount = ""
     }
 
     /**

@@ -6,6 +6,8 @@
 
 package com.metrolist.shared.wakan.iptv
 
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -102,21 +104,34 @@ object IptvCatalogs {
         val categories = api.text(section.categoriesAction)
         val streams = api.text(section.streamsAction)
         // Forgotten or replaced while downloading: the other account's lists must not land on the device.
+        // Under the lock of forget(), which runs after the account changed: a write either ends before the
+        // device is cleared or sees the new account.
         val kept =
             withContext(Dispatchers.IO) {
-                val store = storage?.takeIf { IptvAccounts.current() == account } ?: return@withContext false
-                store.write(file(section) + ".categories", categories)
-                store.write(file(section) + ".streams", streams)
-                store.write(file(section) + ".updated", Clock.System.now().toEpochMilliseconds().toString())
-                true
+                synchronized(writeLock) {
+                    val store = storage?.takeIf { IptvAccounts.current() == account }
+                    if (store == null) {
+                        false
+                    } else {
+                        store.write(file(section) + ".categories", categories)
+                        store.write(file(section) + ".streams", streams)
+                        store.write(file(section) + ".updated", Clock.System.now().toEpochMilliseconds().toString())
+                        true
+                    }
+                }
             }
         if (kept) stored.update { it + (section to true) }
         return categories to streams
     }
 
+    private val writeLock = SynchronizedObject()
+
+    /** Clears the device's lists: call it once the account was changed or removed in the settings. */
     fun forget() {
-        stored.value = emptyMap()
-        storage?.clear()
+        synchronized(writeLock) {
+            stored.value = emptyMap()
+            storage?.clear()
+        }
         IptvLive.reset()
         IptvVod.reset()
         IptvEpg.clear()
@@ -186,8 +201,8 @@ object IptvUpdater {
 
     /** The account was forgotten or replaced: its update stops, and writes nothing more. */
     fun cancel() {
+        // Kept, cancelled: the next start waits for it to end.
         job?.cancel()
-        job = null
         run++
         updating = null
         _step.value = null
