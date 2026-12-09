@@ -6,6 +6,8 @@
 
 package com.metrolist.android.wakan
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import com.metrolist.shared.generated.resources.search
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -251,7 +253,15 @@ fun TvScreen(
 ) {
     val account = remember { IptvAccounts.current() } ?: return
     // A day-old copy is updated on its own, in the background.
-    LaunchedEffect(account) { if (IptvCatalogs.isStale()) IptvUpdater.start(account) }
+    LaunchedEffect(account) {
+        // Read from disk away from the main thread; each section's presence is then known in memory.
+        val stale =
+            withContext(Dispatchers.IO) {
+                IptvSection.entries.forEach { IptvCatalogs.has(it) }
+                IptvCatalogs.isStale()
+            }
+        if (stale) IptvUpdater.start(account)
+    }
     Column(Modifier.fillMaxSize().padding(top = tabContentTopPadding())) {
         CompositionLocalProvider(LocalTvOpenSetup provides onOpenSetup, LocalTvOpenSearch provides onOpenSearch) {
             when (WakanTvSession.tab) {
@@ -299,7 +309,7 @@ private fun TvUpdateBar(
     val failed by IptvUpdater.failed.collectAsState()
     val version by IptvUpdater.version.collectAsState()
     val running = step
-    val updated = remember(version) { IptvCatalogs.updatedAt() }
+    val updated = produceState<Long?>(null, version) { value = withContext(Dispatchers.IO) { IptvCatalogs.updatedAt() } }.value
     // Short: "1 hr. ago" beside the button; the steps and the failure are told by its description.
     val description =
         when {
