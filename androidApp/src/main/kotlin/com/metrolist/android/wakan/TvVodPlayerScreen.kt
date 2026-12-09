@@ -84,6 +84,7 @@ fun TvVodPlayerScreen(
     onOpenEpisode: (id: Long, extension: String?, title: String, subtitles: String?) -> Unit,
 ) {
     val context = LocalContext.current
+    WakanVideoFrameRate()
     val account = remember { IptvAccounts.current() } ?: return
     val api = remember(account) { IptvApi(account) }
     var failed by remember { mutableStateOf(false) }

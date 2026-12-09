@@ -398,6 +398,7 @@ import com.metrolist.shared.utils.parseYouTubePodcastId
 import com.metrolist.shared.utils.parseYouTubeStartPositionMs
 import com.metrolist.shared.utils.parseYouTubeUrl
 import com.metrolist.shared.viewmodels.PlayerViewModel
+import com.metrolist.shared.wakan.WakanReleaseNotes
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -2378,7 +2379,8 @@ private fun GitHubRelease.changelogSnippet(): String {
     return lines
         .subList(startIndex, lines.size)
         .take(15)
-        .joinToString("\n")
+        // Wakan: commit subjects read without their "fix(wakan): " prefix.
+        .joinToString("\n", transform = WakanReleaseNotes::readable)
 }
 
 val navTabMetadata: Map<String, Any> = mapOf("nav_tab" to true)

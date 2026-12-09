@@ -21,6 +21,7 @@ import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.youtube.playback.PlaybackResource
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 
 /** What a set of phone folders holds: the library has one tile for each. */
 enum class WakanLocalKind(
@@ -323,18 +324,27 @@ object WakanLocalVideos {
         }.getOrNull().orEmpty()
     }
 
+    // Folders already found to hold files, so a big Music folder (one search per artist) opens at once
+    // the next time. Only "yes" answers are kept: a folder rarely loses all its songs.
+    private val known: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     private fun contains(
         context: Context,
         folder: WakanLocalFolder,
         kind: WakanLocalKind,
         depth: Int,
     ): Boolean {
+        val key = "${kind.name}|${folder.treeUri}|${folder.documentId}"
+        if (key in known) return true
         val children = children(context, folder)
-        if (children.any { it.isOf(kind) }) return true
-        if (depth <= 0) return false
-        return children.filter { it.isDirectory }.any {
-            contains(context, WakanLocalFolder(folder.treeUri, it.documentId, it.name), kind, depth - 1)
-        }
+        val found =
+            children.any { it.isOf(kind) } ||
+                depth > 0 &&
+                children.filter { it.isDirectory }.any {
+                    contains(context, WakanLocalFolder(folder.treeUri, it.documentId, it.name), kind, depth - 1)
+                }
+        if (found) known += key
+        return found
     }
 
     private fun stored(
