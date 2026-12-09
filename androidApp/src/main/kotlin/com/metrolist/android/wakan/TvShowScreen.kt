@@ -64,6 +64,8 @@ import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.wakan_iptv_add_favorite
 import com.metrolist.shared.generated.resources.wakan_iptv_director
 import com.metrolist.shared.generated.resources.wakan_iptv_episode
+import com.metrolist.shared.generated.resources.wakan_iptv_episodes_error
+import com.metrolist.shared.generated.resources.wakan_iptv_no_episodes
 import com.metrolist.shared.generated.resources.wakan_iptv_play
 import com.metrolist.shared.generated.resources.wakan_iptv_remove_favorite
 import com.metrolist.shared.generated.resources.wakan_iptv_season
@@ -103,12 +105,15 @@ fun TvShowScreen(
         value = runCatching { if (series) IptvVod.series(account) else IptvVod.movies(account) }.map { catalog -> catalog.shows.firstOrNull { it.id == id } }
     }
     val show = found?.getOrNull()
-    val details by produceState<IptvDetails?>(null, id, series) {
+    val details by produceState<IptvDetails?>(null, id, series, attempt) {
         if (!series) value = runCatching { api.movieInfo(id) }.getOrNull()
     }
-    val episodes by produceState<List<IptvEpisode>?>(null, id, series) {
-        if (series) value = runCatching { api.seriesEpisodes(id) }.getOrDefault(emptyList())
+    // Null while loading; a failure offers to try again rather than showing no season.
+    val loadedEpisodes by produceState<Result<List<IptvEpisode>>?>(null, id, series, attempt) {
+        value = null
+        if (series) value = runCatching { api.seriesEpisodes(id) }
     }
+    val episodes = loadedEpisodes?.getOrNull()
     var season by rememberSaveable(id) { mutableStateOf<Int?>(null) }
     // Episodes left part way by an older version saved no series: now known, they join the "Continue" list.
     LaunchedEffect(show, episodes) {
@@ -254,8 +259,12 @@ fun TvShowScreen(
         }
         if (series) {
             val list = episodes
-            if (list == null) {
+            if (loadedEpisodes == null) {
                 item(key = "episodes-loading") { WakanLoading() }
+            } else if (list == null) {
+                item(key = "episodes-error") { WakanRetry(stringResource(Res.string.wakan_iptv_episodes_error)) { attempt++ } }
+            } else if (list.isEmpty()) {
+                item(key = "episodes-none") { WakanMessage(stringResource(Res.string.wakan_iptv_no_episodes)) }
             } else {
                 val seasons = list.map { it.season }.distinct()
                 val chosen = season?.takeIf { it in seasons } ?: seasons.firstOrNull()
