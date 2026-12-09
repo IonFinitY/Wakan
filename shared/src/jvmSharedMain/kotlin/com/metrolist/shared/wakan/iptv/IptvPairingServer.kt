@@ -6,6 +6,7 @@
 
 package com.metrolist.shared.wakan.iptv
 
+import com.metrolist.shared.wakan.homeNetworkAddress
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.serverConfig
@@ -20,8 +21,6 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.runBlocking
-import java.net.Inet4Address
-import java.net.NetworkInterface
 import java.security.SecureRandom
 
 /** The page a phone without Wakan opens from the QR code, in the user's language. */
@@ -47,7 +46,7 @@ class IptvPairingServer {
         page: IptvPairingPage,
         onReceived: (String) -> Unit,
     ): String? {
-        val address = localAddress() ?: return null
+        val address = homeNetworkAddress() ?: return null
         val server =
             embeddedServer(
                 CIO,
@@ -87,13 +86,6 @@ class IptvPairingServer {
         engine?.stop(200, 500)
         engine = null
     }
-
-    private fun localAddress(): Inet4Address? =
-        NetworkInterface.getNetworkInterfaces().toList()
-            .filter { it.isUp && !it.isLoopback && !it.isVirtual }
-            .flatMap { it.inetAddresses.toList() }
-            .filterIsInstance<Inet4Address>()
-            .firstOrNull { it.isSiteLocalAddress }
 
     private fun escape(text: String) = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 

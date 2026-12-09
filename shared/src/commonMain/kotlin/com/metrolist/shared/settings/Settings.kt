@@ -736,6 +736,7 @@ class Settings(
     var wakanIptvVodCountries by preference("")
     var wakanPcToken by preference("")
     var wakanHeadphoneEq by preference("")
+    var wakanHeadphoneEqOutput by preference("")
     var lastFmEnabled by preference(true)
     var lastFmUseNowPlaying by preference(true)
     var lastFmShowFriends by preference(true)

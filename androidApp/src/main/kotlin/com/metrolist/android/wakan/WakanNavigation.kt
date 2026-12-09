@@ -77,6 +77,10 @@ fun EntryProviderScope<NavKey>.wakanVideoEntries(
     entry<Screen.WakanConnections>(metadata = navTabMetadata + detailViewModelMetadata) {
         WakanConnectionsScreen(onNavigateBack = { navigator.goBack() }, onNavigate = { navigator.navigate(it) })
     }
+    // Settings › Wakan on its own, out of the settings' pages: one Back returns where it was opened from.
+    entry<Screen.WakanSettings>(metadata = navTabMetadata + detailViewModelMetadata) {
+        WakanSettingsScreen(onNavigateBack = { navigator.goBack() })
+    }
     entry<Screen.TvSetup>(metadata = navTabMetadata + detailViewModelMetadata) {
         TvSetupScreen(
             onNavigateBack = { navigator.goBack() },

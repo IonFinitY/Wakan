@@ -234,6 +234,7 @@ private fun PcChoice(context: Context) {
     val running by WakanPc.running.collectAsState()
     val address by WakanPc.address.collectAsState()
     val connected by WakanPc.connected.collectAsState()
+    val start = rememberLocalNetworkGate(required = false) { WakanPc.start(context) }
     Choice(
         icon = MetrolistIcons.Filled.Devices,
         title = stringResource(Res.string.wakan_pc_entry),
@@ -245,7 +246,7 @@ private fun PcChoice(context: Context) {
                 else -> ""
             },
         selected = running,
-        onClick = { if (!running) WakanPc.start(context) },
+        onClick = { if (!running) start() },
     )
     if (running) {
         TextButton(onClick = { WakanPc.stop() }, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp))) {
@@ -313,7 +314,8 @@ private fun IptvTvChoices(
                 },
             selected = chosen?.id == device.id,
             onClick = {
-                // The open screen sees the new TV and sends what it shows.
+                // The TV playing until now stops; the open screen sees the new TV and sends what it shows.
+                WakanIptvCast.switchTo(device)
                 WakanSend.tv.value = device
                 onChosen()
             },
