@@ -24,6 +24,7 @@ import com.metrolist.shared.settings.ContentUndoHints
 import com.metrolist.shared.settings.ContentUndoPage
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.viewmodels.LIBRARY_REFRESH_TTL_MILLIS
+import com.metrolist.shared.wakan.WakanLocalIds
 import com.metrolist.shared.youtube.logging.YtLogger
 import kotlinx.atomicfu.atomic
 import kotlinx.atomicfu.locks.ReentrantLock
@@ -926,7 +927,9 @@ object SongLikeState {
     }
 
     private fun pendingVotes(): Map<String, SongVote> =
-        runCatching { Json.decodeFromString<Map<String, SongVote>>(Settings.shared.pendingSongVotesJson) }.getOrDefault(emptyMap())
+        runCatching { Json.decodeFromString<Map<String, SongVote>>(Settings.shared.pendingSongVotesJson) }
+            .getOrDefault(emptyMap())
+            .let(WakanLocalIds::withoutLocal)
 
     private fun savePendingVotes(votes: Map<String, SongVote>) {
         Settings.shared.pendingSongVotesJson = Json.encodeToString(votes)
@@ -948,9 +951,12 @@ object SongLikeState {
     ) = queueVotes(mapOf(songId to vote))
 
     private fun queueVotes(
-        votes: Map<String, SongVote>,
+        allVotes: Map<String, SongVote>,
         sync: Boolean = true,
     ) {
+        // Wakan: a like on a phone song stays on the phone; YouTube doesn't know that id.
+        val votes = WakanLocalIds.withoutLocal(allVotes)
+        if (votes.isEmpty()) return
         remoteSyncGate.withLock {
             importVoteChanges?.addAll(votes.keys)
             successfulRefresh = null
