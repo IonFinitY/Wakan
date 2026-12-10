@@ -1,0 +1,52 @@
+package com.metrolist.android.wakan
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.recognize_music
+import com.metrolist.shared.generated.resources.shuffle
+import com.metrolist.shared.ui.icons.MetrolistIcons
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+
+/** Music's two quick actions at the top of its home, where nothing covers the covers. */
+@Composable
+fun WakanHomeActions(
+    onShuffle: () -> Unit,
+    onRecognize: () -> Unit,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Action(MetrolistIcons.Rounded.Shuffle, Res.string.shuffle, onShuffle, Modifier.weight(1f))
+        Action(MetrolistIcons.Outlined.AudioCapture, Res.string.recognize_music, onRecognize, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun Action(
+    icon: ImageVector,
+    label: StringResource,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
+    FilledTonalButton(onClick = onClick, contentPadding = ButtonDefaults.ButtonWithIconContentPadding, modifier = modifier) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+        Text(stringResource(label), maxLines = 1)
+    }
+}

@@ -106,6 +106,7 @@ import com.metrolist.shared.ui.navigation.LocalRootContentActive
 import com.metrolist.shared.ui.screens.HomeContent
 import com.metrolist.shared.ui.screens.HomeShelf
 import com.metrolist.shared.ui.screens.homeContentText
+import com.metrolist.android.wakan.WakanHomeActions
 import com.metrolist.shared.ui.tv.RequestTvFocus
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.ui.wrapped.WrappedHomeCard
@@ -184,24 +185,6 @@ fun HomeScreen(
     var isRefreshing by remember { mutableStateOf(false) }
     val showTopRefreshIndicator = isRefreshing || uiState.isRefreshing
     val isTv = LocalIsTv.current
-    var showFloatingActions by remember { mutableStateOf(true) }
-    val fabNestedScrollConnection =
-        remember {
-            object : NestedScrollConnection {
-                override fun onPreScroll(
-                    available: Offset,
-                    source: NestedScrollSource,
-                ): Offset {
-                    if (source == NestedScrollSource.UserInput) {
-                        when {
-                            available.y < -1f -> showFloatingActions = false
-                            available.y > 1f -> showFloatingActions = true
-                        }
-                    }
-                    return Offset.Zero
-                }
-            }
-        }
 
     val selectedChip = uiState.selectedChip
 
@@ -311,6 +294,12 @@ fun HomeScreen(
                     }
                 }
                 if (!isTv) wakanDaylistCard() // Wakan: playlist of the moment
+                // Wakan: shuffle and song recognition at the top, in place of buttons floating over the covers.
+                if (!isTv) {
+                    item(key = "wakan_home_actions") {
+                        WakanHomeActions(onShuffle = ::shuffleHomeContent, onRecognize = onNavigateToRecognition)
+                    }
+                }
                 when {
                     uiState.showLoadingPlaceholder -> {
                         item(key = "home_loading") {
@@ -364,7 +353,7 @@ fun HomeScreen(
     }
 
     Box(
-        modifier = Modifier.fillMaxSize().nestedScroll(fabNestedScrollConnection),
+        modifier = Modifier.fillMaxSize(),
     ) {
         if (enablePullToRefresh) {
             val pullToRefreshState = rememberPullToRefreshState()
@@ -393,46 +382,6 @@ fun HomeScreen(
             homeContent()
         }
 
-        if (!isTv) {
-            AnimatedVisibility(
-                visible = (LocalIsTv.current || showFloatingActions),
-                enter = fadeIn() + slideInVertically { it / 2 },
-                exit = fadeOut() + slideOutVertically { it / 2 },
-                modifier =
-                    Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(
-                            bottom = floatingActionsBottomInset.value,
-                        ),
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    SmallFloatingActionButton(
-                        onClick = onNavigateToRecognition,
-                        shape = RoundedCornerShape(8.dp),
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    ) {
-                        Icon(
-                            imageVector = MetrolistIcons.Outlined.AudioCapture,
-                            contentDescription = stringResource(Res.string.recognize_music),
-                        )
-                    }
-                    FloatingActionButton(
-                        onClick = ::shuffleHomeContent,
-                        shape = RoundedCornerShape(12.dp),
-                    ) {
-                        Icon(
-                            imageVector = MetrolistIcons.Rounded.Shuffle,
-                            contentDescription = stringResource(Res.string.shuffle),
-                        )
-                    }
-                }
-            }
-        }
     }
 
     HomeItemMenu(
