@@ -6,7 +6,11 @@
 
 package com.metrolist.android.wakan
 
-import com.metrolist.shared.wakan.iptv.IptvSubtitles
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import com.metrolist.android.playback.LocalPlayerConnection
@@ -51,23 +55,12 @@ fun EntryProviderScope<NavKey>.wakanVideoEntries(
             onPlay = { id, episode, extension, title, subtitles -> navigator.navigate(Screen.TvVodPlayer(id, episode, extension, title, subtitles)) },
         )
     }
-    entry<Screen.TvVodPlayer>(metadata = navTabMetadata + detailViewModelMetadata) { route ->
-        TvVodPlayerScreen(
-            id = route.id,
-            episode = route.episode,
-            extension = route.extension,
-            title = route.title,
-            subtitles = route.subtitles ?: IptvSubtitles.Ref.movie(route.id, null).takeIf { !route.episode },
-            onNavigateBack = { navigator.goBack() },
-            onOpenEpisode = { id, extension, title, subtitles ->
-                // In place of the one ending: back from the next episode is the series' sheet.
-                navigator.goBack()
-                navigator.navigate(Screen.TvVodPlayer(id, true, extension, title, subtitles))
-            },
-        )
+    // The TV players are drawn above the pages by WakanTvOverlay, which keeps them playing elsewhere.
+    entry<Screen.TvVodPlayer>(metadata = navTabMetadata + detailViewModelMetadata) {
+        Box(Modifier.fillMaxSize().background(Color.Black))
     }
-    entry<Screen.TvPlayer>(metadata = navTabMetadata + detailViewModelMetadata) { route ->
-        TvPlayerScreen(channelKey = route.channelKey, onNavigateBack = { navigator.goBack() })
+    entry<Screen.TvPlayer>(metadata = navTabMetadata + detailViewModelMetadata) {
+        Box(Modifier.fillMaxSize().background(Color.Black))
     }
     entry<Screen.WakanPc>(metadata = navTabMetadata + detailViewModelMetadata) {
         WakanPcScreen(onNavigateBack = { navigator.goBack() })

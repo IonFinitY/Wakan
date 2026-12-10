@@ -1,0 +1,224 @@
+package com.metrolist.android.wakan
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.Player
+import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.close
+import com.metrolist.shared.generated.resources.pause
+import com.metrolist.shared.generated.resources.play
+import com.metrolist.shared.generated.resources.wakan_tv
+import com.metrolist.shared.wakan.iptv.IptvSubtitles
+import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.navigation.Navigator
+import com.metrolist.shared.ui.navigation.Screen
+import org.jetbrains.compose.resources.stringResource
+
+/**
+ * The channel or film playing, kept while the user goes elsewhere in the app. One thing plays at a
+ * time: leaving its page shrinks it to a bar (the TV goes on), music or a video started stops it.
+ */
+object WakanTvPlaying {
+    var route by mutableStateOf<Screen?>(null)
+        private set
+
+    /** What the bar shows, given by the player page: a channel's name and logo, or a film's title. */
+    var title by mutableStateOf<String?>(null)
+    var image by mutableStateOf<String?>(null)
+    var player by mutableStateOf<Player?>(null)
+
+    /** Plays again (a live channel goes back to what is on now). */
+    var resume: () -> Unit = {}
+
+    fun isPlayerRoute(route: Screen?) = route is Screen.TvPlayer || route is Screen.TvVodPlayer
+
+    /** A TV page is shown: it becomes what plays, in place of the one before. */
+    fun open(route: Screen) {
+        if (this.route == route) return
+        this.route = route
+        title = null
+        image = null
+        player = null
+        resume = {}
+    }
+
+    /** Stopped: its page leaves every list, so Back never opens it again. */
+    fun close(navigator: Navigator) {
+        val closing = route ?: return
+        route = null
+        title = null
+        image = null
+        player = null
+        resume = {}
+        if (navigator.state.currentRoute == closing) navigator.goBack()
+        navigator.state.backStacks.values.forEach { stack ->
+            if (stack.size > 1) stack.removeAll { it == closing && it != stack.first() }
+        }
+    }
+
+    /** Back to the page playing: where it was left, or opened again over the page shown. */
+    fun expand(navigator: Navigator) {
+        val playing = route ?: return
+        val part = navigator.state.backStacks.entries.firstOrNull { it.value.lastOrNull() == playing }?.key
+        if (part != null && part != navigator.state.topLevelRoute) navigator.navigate(part) else navigator.navigate(playing)
+    }
+}
+
+/**
+ * The TV player, above the app's pages: full screen while its page is shown, kept out of sight while
+ * the user goes elsewhere. On a remote, a channel left is a channel stopped.
+ */
+@Composable
+fun WakanTvOverlay(
+    navigator: Navigator,
+    currentRoute: Screen,
+    directional: Boolean,
+) {
+    LaunchedEffect(currentRoute) { if (WakanTvPlaying.isPlayerRoute(currentRoute)) WakanTvPlaying.open(currentRoute) }
+    val route = WakanTvPlaying.route ?: return
+    val shown = currentRoute == route
+    if (!shown && directional) {
+        LaunchedEffect(route) { WakanTvPlaying.close(navigator) }
+        return
+    }
+    key(route) {
+        Box(
+            if (shown) {
+                Modifier.fillMaxSize()
+            } else {
+                // Out of sight, it never takes the focus of the page shown.
+                Modifier.size(0.dp).focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()
+            },
+        ) {
+            when (route) {
+                is Screen.TvPlayer -> {
+                    TvPlayerScreen(channelKey = route.channelKey, reduced = !shown, onNavigateBack = { navigator.goBack() })
+                }
+
+                is Screen.TvVodPlayer -> {
+                    TvVodPlayerScreen(
+                        id = route.id,
+                        episode = route.episode,
+                        extension = route.extension,
+                        title = route.title,
+                        subtitles = route.subtitles ?: IptvSubtitles.Ref.movie(route.id, null).takeIf { !route.episode },
+                        reduced = !shown,
+                        onNavigateBack = { navigator.goBack() },
+                        onOpenEpisode = { id, extension, title, subtitles ->
+                            // In place of the one ending: back from the next episode is the series' sheet.
+                            navigator.goBack()
+                            navigator.navigate(Screen.TvVodPlayer(id, true, extension, title, subtitles))
+                        },
+                    )
+                }
+
+                else -> {}
+            }
+        }
+    }
+}
+
+/** The TV playing while the user is elsewhere, where music's bar would be: back to it, pause, or stop. */
+@Composable
+fun WakanTvBar(
+    navigator: Navigator,
+    height: Dp,
+    modifier: Modifier = Modifier,
+) {
+    WakanTvPlaying.route ?: return
+    val player = WakanTvPlaying.player
+    var playing by remember(player) { mutableStateOf(player?.playWhenReady == true) }
+    DisposableEffect(player) {
+        val listener =
+            object : Player.Listener {
+                override fun onPlayWhenReadyChanged(
+                    playWhenReady: Boolean,
+                    reason: Int,
+                ) {
+                    playing = playWhenReady
+                }
+            }
+        player?.addListener(listener)
+        onDispose { player?.removeListener(listener) }
+    }
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        tonalElevation = 3.dp,
+        shadowElevation = 3.dp,
+        modifier = modifier.fillMaxWidth().height(height).padding(horizontal = 12.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxSize().clickable { WakanTvPlaying.expand(navigator) }.padding(horizontal = 12.dp),
+        ) {
+            Box(
+                Modifier.size(width = 64.dp, height = 40.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface),
+                contentAlignment = Alignment.Center,
+            ) {
+                val image = WakanTvPlaying.image
+                if (image != null) {
+                    TvImage(url = image, modifier = Modifier.fillMaxSize().padding(4.dp))
+                } else {
+                    Icon(MetrolistIcons.Filled.Tv, contentDescription = null)
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    WakanTvPlaying.title.orEmpty(),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    stringResource(Res.string.wakan_tv),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f),
+                    maxLines = 1,
+                )
+            }
+            IconButton(onClick = { if (playing) player?.pause() else WakanTvPlaying.resume() }) {
+                Icon(
+                    if (playing) MetrolistIcons.Filled.Pause else MetrolistIcons.Rounded.PlayArrow,
+                    contentDescription = stringResource(if (playing) Res.string.pause else Res.string.play),
+                )
+            }
+            IconButton(onClick = { WakanTvPlaying.close(navigator) }) {
+                Icon(MetrolistIcons.Filled.Close, contentDescription = stringResource(Res.string.close))
+            }
+        }
+    }
+}

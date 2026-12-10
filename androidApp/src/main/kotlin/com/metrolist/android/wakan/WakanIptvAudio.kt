@@ -66,16 +66,17 @@ internal fun wakanIptvRenderers(context: Context): DefaultRenderersFactory =
     }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 
 /**
- * Opening an IPTV player pauses the music playing on this phone. Music sent to a speaker or played
- * by another device that this phone follows goes on: it does not share the phone's sound.
+ * Opening an IPTV player stops what this phone's music player holds (music or a video): one thing
+ * plays at a time, and the user's new choice takes its place, bar included. Music sent to a speaker
+ * or played by another device that this phone follows goes on: it does not share the phone's sound.
  */
 @Composable
-internal fun PauseLocalMusic() {
+internal fun StopLocalPlayback() {
     val connection = LocalPlayerConnection.current
     LaunchedEffect(Unit) {
         val music = connection ?: return@LaunchedEffect
         if (music.castState.value.isConnected || AndroidDeviceConnect.manager.remote.isFollowing) return@LaunchedEffect
-        if (music.isPlaying.value) music.togglePlayPause()
+        if (music.currentSong.value != null) music.stop()
     }
 }
 

@@ -11,7 +11,9 @@ import com.metrolist.android.wakan.WakanPlaybackStart
 import com.metrolist.android.wakan.WakanConnections
 import com.metrolist.android.wakan.WakanTopBarActions
 import com.metrolist.android.wakan.WakanParts
-import com.metrolist.android.wakan.WakanPausedMusic
+import com.metrolist.android.wakan.WakanTvBar
+import com.metrolist.android.wakan.WakanTvOverlay
+import com.metrolist.android.wakan.WakanTvPlaying
 import com.metrolist.android.wakan.WakanPartTitle
 import com.metrolist.android.wakan.WakanTvTogether
 import com.metrolist.android.wakan.WakanTvTogetherRoutes
@@ -801,9 +803,13 @@ fun MetrolistApp(
         val downloadRequests by downloadManager.requests.collectAsState()
 
         val currentSong by playerConnection.currentSong.collectAsState(initial = null)
-        // Wakan: back in Music, the music a video paused is there again, paused where it was.
-        LaunchedEffect(navigationState.topLevelRoute) {
-            if (WakanParts.partOf(navigationState.topLevelRoute) == WakanSearchType.MUSIC) WakanPausedMusic.restore(playerConnection)
+        // Wakan: one thing plays at a time. Music or a video started stops the TV playing elsewhere.
+        LaunchedEffect(playerConnection) {
+            var wasPlaying = playerConnection.isPlaying.value
+            playerConnection.isPlaying.collect { playing ->
+                if (playing && !wasPlaying) WakanTvPlaying.close(navigator)
+                wasPlaying = playing
+            }
         }
         val isPlaying by playerConnection.isPlaying.collectAsState()
         val hasMedia = currentSong != null
@@ -888,9 +894,14 @@ fun MetrolistApp(
                     usesDirectionalNavigation &&
                         (currentRoute is Screen.Tv || currentRoute is Screen.TvShow || currentRoute is Screen.TvActor)
                 )
-        val shouldShowMiniPlayer = hasMedia && !isWakanTvRoute
+        // Wakan: the TV playing while the user is elsewhere has its own bar, in place of music's.
+        val wakanTvBarShown =
+            WakanTvPlaying.route != null && WakanTvPlaying.route != navigationState.currentRoute && !usesDirectionalNavigation
+        val shouldShowMiniPlayer = hasMedia && !isWakanTvRoute && WakanTvPlaying.route == null
         val immersiveContent = remember { mutableStateOf(false) }
         val shouldRenderMiniPlayer = shouldShowMiniPlayer && !shouldHideMiniPlayerForIme
+        // Room kept along the bottom for music's bar or the TV's.
+        val reservesMiniPlayer = shouldRenderMiniPlayer || (wakanTvBarShown && !shouldHideMiniPlayerForIme)
 
         val topLevelScreens = remember { setOf(Screen.Home, Screen.Videos, Screen.Tv, Screen.Library, Screen.EasterEgg) }
         val shouldShowTopBar =
@@ -968,28 +979,28 @@ fun MetrolistApp(
             }
         val miniPlayerInsets =
             calculateMiniPlayerInsets(
-                systemBottomInset = if (shouldRenderMiniPlayer) safeBottomPadding else navigationBarBottomPadding,
+                systemBottomInset = if (reservesMiniPlayer) safeBottomPadding else navigationBarBottomPadding,
                 navigationBottomInset = navigationBottomInset,
                 navigationConsumesSpace = navigationConsumesSpace,
-                playerHeight = if (shouldRenderMiniPlayer) miniPlayerHeight else 0.dp,
-                playerBottomSpacing = if (shouldRenderMiniPlayer) miniPlayerBottomSpacing else 0.dp,
+                playerHeight = if (reservesMiniPlayer) miniPlayerHeight else 0.dp,
+                playerBottomSpacing = if (reservesMiniPlayer) miniPlayerBottomSpacing else 0.dp,
             )
         val miniPlayerCollapsedBound =
-            if (!shouldRenderMiniPlayer) {
+            if (!reservesMiniPlayer) {
                 0.dp
             } else {
                 miniPlayerHeight + miniPlayerInsets.bottomOffset
             }
 
         val hiddenMiniPlayerContentInset =
-            if (shouldRenderMiniPlayer) {
+            if (reservesMiniPlayer) {
                 miniPlayerHeight + hiddenMiniPlayerBottomOffset
             } else {
                 navigationBarBottomPadding
             }
         val floatingContentInset = if (useFloatingNavBar && shouldShowNavigationBar) floatingNavBarHeight else 0.dp
         val visibleMiniPlayerContentInset =
-            (if (shouldRenderMiniPlayer) miniPlayerHeight + miniPlayerBottomSpacing else 0.dp) + floatingContentInset
+            (if (reservesMiniPlayer) miniPlayerHeight + miniPlayerBottomSpacing else 0.dp) + floatingContentInset
         val miniPlayerContentInset = {
             val animatedInset =
                 if (hasBottomNavigation) {
@@ -1910,6 +1921,8 @@ fun MetrolistApp(
                                                                     navigationMotion.predictiveBackTransition()
                                                                 },
                                                             )
+                                                            // Wakan: the TV player, kept playing while the user goes elsewhere.
+                                                            WakanTvOverlay(navigator, navigationState.currentRoute, usesDirectionalNavigation)
                                                         }
                                                     }
                                                 }
@@ -2075,6 +2088,14 @@ fun MetrolistApp(
                                     playerBottomSheetState.collapseSoft()
                                     navigator.navigate(Screen.Integrations)
                                 },
+                            )
+                        }
+
+                        if (wakanTvBarShown && !shouldHideMiniPlayerForIme) {
+                            WakanTvBar(
+                                navigator = navigator,
+                                height = miniPlayerHeight,
+                                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = miniPlayerInsets.bottomOffset),
                             )
                         }
                     }
