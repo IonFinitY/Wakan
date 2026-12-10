@@ -3,6 +3,15 @@ package com.metrolist.android.wakan
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import com.metrolist.shared.generated.resources.wakan_iptv_next_channel
+import com.metrolist.shared.generated.resources.wakan_iptv_previous_channel
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -60,8 +69,27 @@ object WakanTvPlaying {
     var image by mutableStateOf<String?>(null)
     var player by mutableStateOf<Player?>(null)
 
+    /** For a channel, the programme on now. */
+    var subtitle by mutableStateOf<String?>(null)
+
+    /** How far along, from 0 to 1: a film's place, or the programme on now. */
+    var progress: () -> Float? = { null }
+
+    /** Zaps to the channel before (-1) or after (1); null for a film. */
+    var step by mutableStateOf<((Int) -> Unit)?>(null)
+
     /** Plays again (a live channel goes back to what is on now). */
     var resume: () -> Unit = {}
+
+    private fun clear() {
+        title = null
+        image = null
+        player = null
+        subtitle = null
+        progress = { null }
+        step = null
+        resume = {}
+    }
 
     fun isPlayerRoute(route: Screen?) = route is Screen.TvPlayer || route is Screen.TvVodPlayer
 
@@ -69,20 +97,14 @@ object WakanTvPlaying {
     fun open(route: Screen) {
         if (this.route == route) return
         this.route = route
-        title = null
-        image = null
-        player = null
-        resume = {}
+        clear()
     }
 
     /** Stopped: its page leaves every list, so Back never opens it again. */
     fun close(navigator: Navigator) {
         val closing = route ?: return
         route = null
-        title = null
-        image = null
-        player = null
-        resume = {}
+        clear()
         if (navigator.state.currentRoute == closing) navigator.goBack()
         navigator.state.backStacks.values.forEach { stack ->
             if (stack.size > 1) stack.removeAll { it == closing && it != stack.first() }
@@ -151,7 +173,10 @@ fun WakanTvOverlay(
     }
 }
 
-/** The TV playing while the user is elsewhere, where music's bar would be: back to it, pause, or stop. */
+/**
+ * The TV playing while the user is elsewhere, where music's bar would be. A tap or a swipe up goes back
+ * to it, a swipe down stops it; a channel zaps from here and says what is on.
+ */
 @Composable
 fun WakanTvBar(
     navigator: Navigator,
@@ -174,60 +199,109 @@ fun WakanTvBar(
         player?.addListener(listener)
         onDispose { player?.removeListener(listener) }
     }
+    var progress by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(WakanTvPlaying.route) {
+        while (true) {
+            progress = WakanTvPlaying.progress()?.coerceIn(0f, 1f)
+            delay(1_000)
+        }
+    }
+    val swipe = with(LocalDensity.current) { 48.dp.toPx() }
+    var dragged by remember { mutableFloatStateOf(0f) }
+    val step = WakanTvPlaying.step
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.secondaryContainer,
         tonalElevation = 3.dp,
         shadowElevation = 3.dp,
-        modifier = modifier.fillMaxWidth().height(height).padding(horizontal = 12.dp),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .height(height)
+                .padding(horizontal = 12.dp)
+                .graphicsLayer { translationY = dragged.coerceAtLeast(0f) }
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures(
+                        onDragEnd = {
+                            when {
+                                dragged > swipe -> WakanTvPlaying.close(navigator)
+                                dragged < -swipe -> WakanTvPlaying.expand(navigator)
+                            }
+                            dragged = 0f
+                        },
+                        onDragCancel = { dragged = 0f },
+                    ) { _, amount -> dragged += amount }
+                },
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxSize().clickable { WakanTvPlaying.expand(navigator) }.padding(horizontal = 12.dp),
-        ) {
-            // A channel's logo is wide, a film's poster tall.
-            val poster = WakanTvPlaying.route is Screen.TvVodPlayer && WakanTvPlaying.image != null
-            Box(
-                Modifier
-                    .size(width = if (poster) 40.dp else 64.dp, height = if (poster) 56.dp else 40.dp)
-                    .clip(RoundedCornerShape(if (poster) 6.dp else 8.dp))
-                    .background(MaterialTheme.colorScheme.surface),
-                contentAlignment = Alignment.Center,
+        Box(Modifier.fillMaxSize()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxSize().clickable { WakanTvPlaying.expand(navigator) }.padding(start = 12.dp, end = 4.dp),
             ) {
-                val image = WakanTvPlaying.image
-                if (image != null) {
-                    TvImage(
-                        url = image,
-                        contentScale = if (poster) ContentScale.Crop else ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize().padding(if (poster) 0.dp else 4.dp),
+                // A channel's logo is wide, a film's poster tall.
+                val poster = WakanTvPlaying.route is Screen.TvVodPlayer && WakanTvPlaying.image != null
+                Box(
+                    Modifier
+                        .size(width = if (poster) 40.dp else 56.dp, height = if (poster) 56.dp else 40.dp)
+                        .clip(RoundedCornerShape(if (poster) 6.dp else 8.dp))
+                        .background(MaterialTheme.colorScheme.surface),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val image = WakanTvPlaying.image
+                    if (image != null) {
+                        TvImage(
+                            url = image,
+                            contentScale = if (poster) ContentScale.Crop else ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize().padding(if (poster) 0.dp else 4.dp),
+                        )
+                    } else {
+                        Icon(MetrolistIcons.Filled.Tv, contentDescription = null)
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        WakanTvPlaying.title.orEmpty(),
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    Text(
+                        WakanTvPlaying.subtitle ?: stringResource(Res.string.wakan_tv),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (step != null) {
+                    IconButton(onClick = { step(-1) }) {
+                        Icon(MetrolistIcons.Rounded.SkipPrevious, contentDescription = stringResource(Res.string.wakan_iptv_previous_channel))
+                    }
+                }
+                IconButton(onClick = { if (playing) player?.pause() else WakanTvPlaying.resume() }) {
+                    Icon(
+                        if (playing) MetrolistIcons.Filled.Pause else MetrolistIcons.Rounded.PlayArrow,
+                        contentDescription = stringResource(if (playing) Res.string.pause else Res.string.play),
+                    )
+                }
+                if (step != null) {
+                    IconButton(onClick = { step(1) }) {
+                        Icon(MetrolistIcons.Rounded.SkipNext, contentDescription = stringResource(Res.string.wakan_iptv_next_channel))
+                    }
                 } else {
-                    Icon(MetrolistIcons.Filled.Tv, contentDescription = null)
+                    IconButton(onClick = { WakanTvPlaying.close(navigator) }) {
+                        Icon(MetrolistIcons.Filled.Close, contentDescription = stringResource(Res.string.close))
+                    }
                 }
             }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    WakanTvPlaying.title.orEmpty(),
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            progress?.let { value ->
+                LinearProgressIndicator(
+                    progress = { value },
+                    drawStopIndicator = {},
+                    gapSize = 0.dp,
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp).height(2.dp),
                 )
-                Text(
-                    stringResource(Res.string.wakan_tv),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f),
-                    maxLines = 1,
-                )
-            }
-            IconButton(onClick = { if (playing) player?.pause() else WakanTvPlaying.resume() }) {
-                Icon(
-                    if (playing) MetrolistIcons.Filled.Pause else MetrolistIcons.Rounded.PlayArrow,
-                    contentDescription = stringResource(if (playing) Res.string.pause else Res.string.play),
-                )
-            }
-            IconButton(onClick = { WakanTvPlaying.close(navigator) }) {
-                Icon(MetrolistIcons.Filled.Close, contentDescription = stringResource(Res.string.close))
             }
         }
     }

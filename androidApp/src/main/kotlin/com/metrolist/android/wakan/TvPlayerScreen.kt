@@ -101,6 +101,7 @@ import com.metrolist.shared.wakan.iptv.IptvLiveCatalog
 import com.metrolist.shared.wakan.iptv.IptvProgram
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlin.time.Clock
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import java.text.DateFormat
@@ -323,6 +324,21 @@ fun TvPlayerScreen(
     }
 
     val onStep by rememberUpdatedState<(Int) -> Unit> { step(it) }
+    // The bar zaps too, and says what is on now and how far along it is.
+    SideEffect { WakanTvPlaying.step = { onStep(it) } }
+    LaunchedEffect(current.key) {
+        WakanTvPlaying.subtitle = null
+        WakanTvPlaying.progress = { null }
+        val programs = IptvEpg.cached(current) ?: runCatching { IptvEpg.nowAndNext(account, current) }.getOrNull() ?: return@LaunchedEffect
+        fun now() = Clock.System.now().toEpochMilliseconds()
+        WakanTvPlaying.progress = {
+            programs.firstOrNull { now() in it.startMs until it.endMs }?.let { (now() - it.startMs).toFloat() / (it.endMs - it.startMs) }
+        }
+        while (true) {
+            WakanTvPlaying.subtitle = programs.firstOrNull { now() in it.startMs until it.endMs }?.title
+            delay(60_000)
+        }
+    }
     // Earbuds, a car or a watch: their keys pause and play the channel, and zap.
     IptvMediaKeys(
         player = player,

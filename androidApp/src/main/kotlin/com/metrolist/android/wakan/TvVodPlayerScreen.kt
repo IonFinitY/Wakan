@@ -220,6 +220,9 @@ fun TvVodPlayerScreen(
         WakanTvPlaying.title = title
         WakanTvPlaying.image = poster
         WakanTvPlaying.player = player
+        WakanTvPlaying.progress = {
+            player.duration.takeIf { it > 0 }?.let { player.currentPosition.toFloat() / it }
+        }
         WakanTvPlaying.resume = {
             player.playWhenReady = true
             if (player.playbackState == Player.STATE_IDLE) player.prepare()

@@ -107,6 +107,7 @@
     <string name="wakan_iptv_stream_failed">Cette chaîne ne marche pas pour le moment.</string>
     <string name="wakan_iptv_channels">Chaînes</string>
     <string name="wakan_iptv_previous_channel">Chaîne précédente</string>
+    <string name="wakan_iptv_next_channel">Chaîne suivante</string>
     <string name="wakan_iptv_all">Toutes</string>
     <string name="wakan_iptv_from_image">Depuis une image</string>
     <string name="wakan_iptv_image_no_text">Aucun texte lisible sur cette image.</string>
