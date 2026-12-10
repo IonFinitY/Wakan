@@ -45,6 +45,12 @@ object WakanSleepTimer {
     var endsAt by mutableStateOf<Long?>(null)
         private set
 
+    /**
+     * Whether the dialog is open. It lives here, not in the button, because the player's buttons fade
+     * after a few seconds and would take the dialog with them.
+     */
+    var dialogOpen by mutableStateOf(false)
+
     /** Pauses music's player: given by the app, which holds it. */
     var pauseMusic: () -> Unit = {}
 
@@ -72,16 +78,20 @@ private val SLEEP_MINUTES = listOf(15, 30, 45, 60, 90, 120)
 /** The moon among a player's buttons: a tap sets the timer, or shows what is left and cancels it. */
 @Composable
 fun WakanSleepTimerButton(onUse: () -> Unit = {}) {
-    var open by remember { mutableStateOf(false) }
     WakanControlButton(
         icon = MetrolistIcons.Outlined.Bedtime,
         contentDescription = stringResource(Res.string.sleep_timer),
         onClick = {
             onUse()
-            open = true
+            WakanSleepTimer.dialogOpen = true
         },
     )
-    if (open) WakanSleepTimerDialog(onDismiss = { open = false })
+}
+
+/** Placed once at the app's root, above every player. */
+@Composable
+fun WakanSleepTimerHost() {
+    if (WakanSleepTimer.dialogOpen) WakanSleepTimerDialog(onDismiss = { WakanSleepTimer.dialogOpen = false })
 }
 
 @Composable
