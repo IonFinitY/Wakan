@@ -366,6 +366,7 @@ fun WakanVideoControls(
                     modifier = Modifier.align(Alignment.TopStart),
                 ) {
                     actions { showControls(true) }
+                    WakanSleepTimerButton { showControls(true) }
                     VideoSettingsButton(
                         target = target,
                         onUse = { showControls(true) },
