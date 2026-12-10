@@ -112,7 +112,6 @@ import com.metrolist.shared.ui.components.RefreshIndicator
 import com.metrolist.shared.ui.components.SwipeBackLayout
 import com.metrolist.shared.ui.components.focusOutline
 import com.metrolist.shared.ui.components.singleLineMarquee
-import com.metrolist.shared.ui.equalizer.MetroEqScreen
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.menu.ExpressiveSelectionMenu
@@ -132,6 +131,7 @@ import org.jetbrains.compose.resources.stringResource
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
+import com.metrolist.shared.wakan.WakanSoundScreen
 
 @Composable
 fun SharedSettingsScreen(
@@ -143,10 +143,8 @@ fun SharedSettingsScreen(
             availablePages = host.availablePages + SettingsPageId.EQUALIZER,
             pageContent = { page, onBack, onNavigate ->
                 if (page == SettingsPageId.EQUALIZER) {
-                    MetroEqScreen(
-                        rememberProfilePicker = host.rememberMetroEqProfilePicker,
-                        isAudioProcessingAvailable = host.isAudioProcessingAvailable,
-                    )
+                    // Wakan: its one sound screen, Metrolist's equalizer inside it.
+                    WakanSoundScreen(rememberProfilePicker = host.rememberMetroEqProfilePicker)
                 } else if (page == SettingsPageId.LYRICS_AI_SETUP) {
                     AiTranslationSetup(host.hostChoices[SettingsHostChoice.LYRICS_TARGET_LANGUAGE].orEmpty(), onBack)
                 } else {

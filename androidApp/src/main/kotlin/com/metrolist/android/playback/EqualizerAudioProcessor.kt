@@ -6,21 +6,29 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import com.metrolist.shared.equalizer.AudioSpectrumMeter
-import com.metrolist.shared.equalizer.EqualizerConfiguration
-import com.metrolist.shared.equalizer.EqualizerProfile
-import com.metrolist.shared.equalizer.EqualizerProfiles
 import com.metrolist.shared.equalizer.MAX_AUDIO_BOOST_DB
 import com.metrolist.shared.equalizer.MIN_AUDIO_PREAMP_DB
 import com.metrolist.shared.equalizer.ParametricEqualizer
+import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.wakan.WakanAudio
+import com.metrolist.shared.wakan.WakanPart
 import java.nio.ByteBuffer
 
-/** Bypasses non-16-bit PCM to avoid failing playback on unsupported formats. */
+/**
+ * Bypasses non-16-bit PCM to avoid failing playback on unsupported formats.
+ *
+ * Wakan: plays Wakan's one sound ([WakanAudio]) for the part playing: the main player is music, or
+ * videos when its queue was started as videos; the IPTV players are TV.
+ */
 @OptIn(UnstableApi::class)
 internal class EqualizerAudioProcessor(
-    private val configuration: () -> EqualizerConfiguration = { EqualizerProfiles.configuration },
+    private val part: () -> WakanPart = ::wakanMainPart,
+    /** 5.1 and 7.1 sound mixed down to stereo here (on a phone), so the 3D immersion works on films too. */
+    private val downmix: Boolean = false,
 ) : BaseAudioProcessor() {
-    constructor(outputBoostDb: () -> Float, activeProfile: () -> EqualizerProfile?) :
-        this({ EqualizerConfiguration(activeProfile(), outputBoostDb().toDouble()) })
+    // The input's channel count when it is mixed down to stereo, 0 otherwise.
+    private var downmixFrom = 0
+    private var surround = ShortArray(0)
 
     private var equalizer: ParametricEqualizer? = null
     private var samples = ShortArray(0)
@@ -42,8 +50,12 @@ internal class EqualizerAudioProcessor(
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         configuredFormat = inputAudioFormat
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) return AudioProcessor.AudioFormat.NOT_SET
-        equalizer = ParametricEqualizer(inputAudioFormat.sampleRate, inputAudioFormat.channelCount)
-        return inputAudioFormat
+        val channels = inputAudioFormat.channelCount
+        downmixFrom = if (downmix && (channels == 6 || channels == 8)) channels else 0
+        val output =
+            if (downmixFrom > 0) AudioProcessor.AudioFormat(inputAudioFormat.sampleRate, 2, C.ENCODING_PCM_16BIT) else inputAudioFormat
+        equalizer = ParametricEqualizer(output.sampleRate, output.channelCount)
+        return output
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -56,20 +68,29 @@ internal class EqualizerAudioProcessor(
         val size = inputBuffer.remaining()
         if (size == 0) return
         val eq = equalizer
-        val current = configuration()
+        val playing = part()
+        val current = WakanAudio.configuration(playing)
         eq?.update(current.profile)
+        eq?.spatial?.update(WakanAudio.spatial(playing))
         val boostDb = current.preampDb.coerceIn(MIN_AUDIO_PREAMP_DB, MAX_AUDIO_BOOST_DB)
-        if ((eq == null || eq.canBypassPcm16(boostDb)) && !AudioSpectrumMeter.hasConsumers.value) {
+        if (downmixFrom == 0 && (eq == null || eq.canBypassPcm16(boostDb)) && !AudioSpectrumMeter.hasConsumers.value) {
             gainReductionDb = 0f
             pendingInput = inputBuffer
             pendingOutput = inputBuffer.duplicate().order(inputBuffer.order())
             return
         }
-        val output = replaceOutputBuffer(size)
-        val count = size / 2
+        val count = if (downmixFrom > 0) size / 2 / downmixFrom * 2 else size / 2
+        val output = replaceOutputBuffer(count * 2)
         if (samples.size < count) samples = ShortArray(count)
         // Media3 PCM buffers use native byte order, which the short views inherit.
-        inputBuffer.asShortBuffer().get(samples, 0, count)
+        if (downmixFrom > 0) {
+            val inCount = size / 2
+            if (surround.size < inCount) surround = ShortArray(inCount)
+            inputBuffer.asShortBuffer().get(surround, 0, inCount)
+            mixDown(surround, downmixFrom, samples, count / 2)
+        } else {
+            inputBuffer.asShortBuffer().get(samples, 0, count)
+        }
         inputBuffer.position(inputBuffer.limit())
         if (eq != null) {
             eq.processPcm16(samples, count, boostDb)
@@ -78,8 +99,8 @@ internal class EqualizerAudioProcessor(
         AudioSpectrumMeter.accept(
             samples,
             count,
-            inputAudioFormat.channelCount,
-            inputAudioFormat.sampleRate,
+            outputAudioFormat.channelCount,
+            outputAudioFormat.sampleRate,
             eq?.gainReductionDb?.toFloat() ?: 0f,
         )
         output.asShortBuffer().put(samples, 0, count)
@@ -117,5 +138,36 @@ internal class EqualizerAudioProcessor(
         equalizer = null
         configuredFormat = AudioProcessor.AudioFormat.NOT_SET
         gainReductionDb = 0f
+    }
+}
+
+/** The part the main player plays: videos when its queue was started as videos, music otherwise. */
+internal fun wakanMainPart(): WakanPart = if (Settings.shared.wakanQueueStart == "video") WakanPart.VIDEO else WakanPart.MUSIC
+
+/**
+ * Front left, front right, centre, LFE, then the surrounds (5.1: back; 7.1: back then side), as
+ * Media3 orders them: the ITU stereo downmix, centre and surrounds at -3 dB, a little of the LFE for
+ * the impact, scaled so a full mix rarely reaches the limiter.
+ */
+private fun mixDown(
+    input: ShortArray,
+    channels: Int,
+    output: ShortArray,
+    frames: Int,
+) {
+    val center = 0.707
+    val surround = 0.707
+    val lfe = 0.5
+    val scale = 0.55
+    for (frame in 0 until frames) {
+        val i = frame * channels
+        var left = input[i] + center * input[i + 2] + lfe * input[i + 3] + surround * input[i + 4]
+        var right = input[i + 1] + center * input[i + 2] + lfe * input[i + 3] + surround * input[i + 5]
+        if (channels == 8) {
+            left += surround * input[i + 6]
+            right += surround * input[i + 7]
+        }
+        output[frame * 2] = (left * scale).coerceIn(-32768.0, 32767.0).toInt().toShort()
+        output[frame * 2 + 1] = (right * scale).coerceIn(-32768.0, 32767.0).toInt().toShort()
     }
 }

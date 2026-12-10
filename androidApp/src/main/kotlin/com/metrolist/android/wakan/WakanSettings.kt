@@ -20,16 +20,9 @@ import com.metrolist.android.ui.screens.settings.SettingsSubScreenGroup
 import com.metrolist.android.ui.screens.settings.SettingsSubScreenItem
 import com.metrolist.android.ui.screens.settings.listChooserSettingsItem
 import com.metrolist.android.ui.screens.settings.switchSettingsItem
-import com.metrolist.shared.equalizer.EqualizerProfiles
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.music_video_quality_auto
 import com.metrolist.shared.generated.resources.music_video_quality_resolution
-import com.metrolist.shared.generated.resources.wakan_conn_eq_headphones
-import com.metrolist.shared.generated.resources.wakan_conn_eq_none
-import com.metrolist.shared.generated.resources.wakan_conn_eq_off
-import com.metrolist.shared.generated.resources.wakan_conn_eq_open
-import com.metrolist.shared.generated.resources.wakan_conn_eq_profile
-import com.metrolist.shared.generated.resources.wakan_conn_eq_title
 import com.metrolist.shared.generated.resources.wakan_conn_iptv_none
 import com.metrolist.shared.generated.resources.wakan_conn_iptv_provider
 import com.metrolist.shared.generated.resources.wakan_conn_iptv_updated
@@ -57,9 +50,12 @@ import com.metrolist.shared.generated.resources.wakan_settings_title
 import com.metrolist.shared.generated.resources.wakan_settings_video_quality
 import com.metrolist.shared.generated.resources.wakan_tv
 import com.metrolist.shared.generated.resources.wakan_videos
+import com.metrolist.shared.generated.resources.wakan_sound_now
+import com.metrolist.shared.generated.resources.wakan_sound_phone
+import com.metrolist.shared.generated.resources.wakan_sound_title
 import com.metrolist.shared.settings.MusicVideoQuality
+import com.metrolist.shared.wakan.WakanSoundDialog
 import com.metrolist.shared.settings.Settings
-import com.metrolist.shared.ui.equalizer.MetroEqDialog
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.LocalNavigator
 import com.metrolist.shared.ui.navigation.Screen
@@ -90,7 +86,7 @@ fun WakanSettingsScreen(
     val navigator = LocalNavigator.current
     var showEqualizer by remember { mutableStateOf(false) }
     if (showEqualizer) {
-        MetroEqDialog(
+        WakanSoundDialog(
             onDismiss = { showEqualizer = false },
             rememberProfilePicker = { onPicked -> rememberMetroEqProfilePicker(onPicked) },
         )
@@ -294,23 +290,15 @@ private fun HeadphoneSettings(
     equalizerShown: Boolean,
     onOpenEqualizer: () -> Unit,
 ) {
-    val headphones by WakanHeadphoneEq.headphones.collectAsState()
-    val name = headphones?.takeIf { it.isNotEmpty() }
-    // Read again when the headphones change, and once the equalizer closes.
-    val switched by WakanHeadphoneEq.switched.collectAsState()
-    val profile = remember(headphones, switched, equalizerShown) { EqualizerProfiles.activeProfile?.name?.takeIf { Settings.shared.equalizerEnabled } }
-    val state =
-        listOf(
-            name?.let { stringResource(Res.string.wakan_conn_eq_headphones, it) } ?: stringResource(Res.string.wakan_conn_eq_none),
-            profile?.let { stringResource(Res.string.wakan_conn_eq_profile, it) } ?: stringResource(Res.string.wakan_conn_eq_off),
-        ).joinToString("\n")
+    val output by WakanHeadphoneEq.headphones.collectAsState()
+    val name = output.orEmpty().ifEmpty { stringResource(Res.string.wakan_sound_phone) }
     SettingsSubScreenGroup(
-        title = stringResource(Res.string.wakan_conn_eq_title),
+        title = stringResource(Res.string.wakan_sound_title),
         items =
             listOf(
                 SettingsSubScreenItem(
-                    title = stringResource(Res.string.wakan_conn_eq_open),
-                    description = state,
+                    title = stringResource(Res.string.wakan_sound_title),
+                    description = stringResource(Res.string.wakan_sound_now, name),
                     icon = MetrolistIcons.Outlined.Headphones,
                     onClick = onOpenEqualizer,
                 ),

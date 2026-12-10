@@ -81,7 +81,7 @@ import com.metrolist.shared.generated.resources.settings
 import com.metrolist.shared.generated.resources.wakan_seek_seconds
 import com.metrolist.shared.settings.MusicVideoQuality
 import com.metrolist.shared.settings.Settings
-import com.metrolist.shared.ui.equalizer.MetroEqDialog
+import com.metrolist.shared.wakan.WakanSoundDialog
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.utils.formatDuration
@@ -542,7 +542,7 @@ private fun VideoSettingsButton(
     var open by remember { mutableStateOf(false) }
     var equalizer by remember { mutableStateOf(false) }
     if (equalizer) {
-        MetroEqDialog(
+        WakanSoundDialog(
             onDismiss = { equalizer = false },
             rememberProfilePicker = { onPicked -> rememberMetroEqProfilePicker(onPicked) },
         )

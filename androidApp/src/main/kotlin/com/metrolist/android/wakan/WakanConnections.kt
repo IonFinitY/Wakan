@@ -50,15 +50,7 @@ import com.metrolist.android.ui.component.TopBarIconButton
 import com.metrolist.android.ui.component.rememberMetroEqProfilePicker
 import com.metrolist.android.ui.screens.settings.SettingsSubScreen
 import com.metrolist.shared.cast.CastState
-import com.metrolist.shared.equalizer.EqualizerProfiles
 import com.metrolist.shared.generated.resources.Res
-import com.metrolist.shared.generated.resources.wakan_conn_eq_auto
-import com.metrolist.shared.generated.resources.wakan_conn_eq_headphones
-import com.metrolist.shared.generated.resources.wakan_conn_eq_none
-import com.metrolist.shared.generated.resources.wakan_conn_eq_off
-import com.metrolist.shared.generated.resources.wakan_conn_eq_open
-import com.metrolist.shared.generated.resources.wakan_conn_eq_profile
-import com.metrolist.shared.generated.resources.wakan_conn_eq_title
 import com.metrolist.shared.generated.resources.wakan_conn_iptv_add
 import com.metrolist.shared.generated.resources.wakan_conn_iptv_manage
 import com.metrolist.shared.generated.resources.wakan_conn_iptv_none
@@ -97,7 +89,6 @@ import com.metrolist.shared.listentogether.ListenTogetherConnectionState
 import com.metrolist.shared.listentogether.ListenTogetherRoomRole
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.CastDeviceDialog
-import com.metrolist.shared.ui.equalizer.MetroEqDialog
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.LocalNavigator
 import com.metrolist.shared.ui.navigation.Navigator
@@ -240,7 +231,6 @@ fun WakanConnectionsScreen(
             }
             ListenTogetherCard(onNavigate)
             IptvCard(onNavigate)
-            HeadphonesCard()
             // Every Wakan option, the ones of the screens above included.
             TextButton(
                 onClick = { navigator.openOrReturnTo(Screen.WakanSettings) },
@@ -435,37 +425,7 @@ private fun IptvCard(onNavigate: (Screen) -> Unit) {
     }
 }
 
-/** The Bluetooth headphones on now, and the equalizer setting they got. */
-@Composable
-private fun HeadphonesCard() {
-    val headphones by WakanHeadphoneEq.headphones.collectAsState()
-    val name = headphones?.takeIf { it.isNotEmpty() }
-    var showEqualizer by remember { mutableStateOf(false) }
-    // Read again when the headphones change, and once the equalizer closes: it follows them.
-    val switched by WakanHeadphoneEq.switched.collectAsState()
-    val profile = remember(headphones, switched, showEqualizer) { EqualizerProfiles.activeProfile?.name?.takeIf { Settings.shared.equalizerEnabled } }
-    if (showEqualizer) {
-        MetroEqDialog(
-            onDismiss = { showEqualizer = false },
-            rememberProfilePicker = { onPicked -> rememberMetroEqProfilePicker(onPicked) },
-        )
-    }
-    ConnectionCard(
-        MetrolistIcons.Outlined.Headphones,
-        stringResource(Res.string.wakan_conn_eq_title),
-        active = name != null,
-        actions = {
-            CardButton(stringResource(Res.string.wakan_conn_eq_open), primary = true) { showEqualizer = true }
-        },
-    ) {
-        StateLine(
-            name?.let { stringResource(Res.string.wakan_conn_eq_headphones, it) } ?: stringResource(Res.string.wakan_conn_eq_none),
-            on = name != null,
-        )
-        StateLine(profile?.let { stringResource(Res.string.wakan_conn_eq_profile, it) } ?: stringResource(Res.string.wakan_conn_eq_off))
-        StateLine(stringResource(Res.string.wakan_conn_eq_auto))
-    }
-}
+
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
