@@ -173,7 +173,9 @@ fun WakanPartTitle(
                 .size.width
                 .toDp()
         }
-        val chips = (12.dp * 2 + 18.dp) * tabs.size + 6.dp * (tabs.size - 1)
+        // On an upright phone the tabs not chosen are slimmer, which leaves room for the chosen one's name.
+        val idlePadding = if (narrow) 8.dp else 12.dp
+        val chips = (12.dp * 2 + 18.dp) + (idlePadding * 2 + 18.dp) * (tabs.size - 1) + 6.dp * (tabs.size - 1)
         val withLabel = chips + 6.dp + width(selectedLabel, labelStyle)
         val showTitle = !narrow || maxWidth >= withLabel + 16.dp + width(title, titleStyle)
         val showLabel = !narrow || maxWidth >= withLabel
@@ -190,7 +192,7 @@ fun WakanPartTitle(
                             .then(tabModifier)
                             .tvFocusHighlight(RoundedCornerShape(50))
                             .clickable { onSelect(index) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = if (isSelected) 12.dp else idlePadding, vertical = 8.dp),
                 ) {
                     val color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                     val label = stringResource(tab.label)
