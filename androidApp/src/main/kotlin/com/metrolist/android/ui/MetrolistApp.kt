@@ -880,10 +880,14 @@ fun MetrolistApp(
                 navigationSuiteType.isNavigationBar
         val isImeVisible = WindowInsets.ime.asPaddingValues().calculateBottomPadding() > 0.dp
         val shouldHideMiniPlayerForIme = adaptiveLayout.heightBreakpoint == AdaptiveHeightBreakpoint.COMPACT && isImeVisible
-        // Wakan: the TV tab and its players have their own; music's bar would only cover the channels.
+        // Wakan: music's bar stays in the TV part on a phone, since music keeps playing there;
+        // only the full-screen TV players, and the whole TV part on a remote, hide it.
         val isWakanTvRoute =
-            currentRoute is Screen.Tv || currentRoute is Screen.TvShow || currentRoute is Screen.TvActor ||
-                currentRoute is Screen.TvPlayer || currentRoute is Screen.TvVodPlayer
+            currentRoute is Screen.TvPlayer || currentRoute is Screen.TvVodPlayer ||
+                (
+                    usesDirectionalNavigation &&
+                        (currentRoute is Screen.Tv || currentRoute is Screen.TvShow || currentRoute is Screen.TvActor)
+                )
         val shouldShowMiniPlayer = hasMedia && !isWakanTvRoute
         val immersiveContent = remember { mutableStateOf(false) }
         val shouldRenderMiniPlayer = shouldShowMiniPlayer && !shouldHideMiniPlayerForIme
