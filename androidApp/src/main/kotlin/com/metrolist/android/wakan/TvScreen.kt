@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import androidx.compose.ui.platform.LocalConfiguration
+import com.metrolist.shared.ui.LocalIsTv
 import androidx.compose.ui.platform.LocalContext
 import com.metrolist.shared.generated.resources.wakan_iptv_next
 import java.util.Date
@@ -87,6 +88,8 @@ import androidx.compose.ui.unit.dp
 import com.metrolist.android.LocalMiniPlayerBottomInset
 import com.metrolist.android.ui.component.tabContentTopPadding
 import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.wakan_iptv_add_favorite
+import com.metrolist.shared.generated.resources.wakan_iptv_remove_favorite
 import com.metrolist.shared.generated.resources.wakan_iptv_favorites
 import com.metrolist.shared.generated.resources.wakan_iptv_favorites_empty
 import com.metrolist.shared.generated.resources.wakan_iptv_loading_error
@@ -301,6 +304,7 @@ private fun TvLiveContent(onOpenChannel: (IptvChannel) -> Unit) {
             )
         }
         val resume = rememberWakanResume(WakanResumePart.TV)
+        val columns = if (LocalConfiguration.current.screenWidthDp >= 600 && !LocalIsTv.current) 2 else 1
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = bottomInset + 24.dp),
@@ -318,20 +322,31 @@ private fun TvLiveContent(onOpenChannel: (IptvChannel) -> Unit) {
                     }
                 }
             }
-            items(list, key = { it.key }) { channel ->
-                TvChannelRow(
-                    channel = channel,
-                    onClick = {
-                        WakanTvSession.zapList = list
-                        WakanTvSession.opening("channel-${channel.key}")
-                        onOpenChannel(channel)
-                    },
-                    onLongClick = {
-                        IptvLive.toggleFavorite(channel)
-                        favoritesVersion++
-                    },
-                    favorite = channel in favorites,
-                )
+            // A wide screen (a phone on its side, a tablet) shows the guide on two columns.
+            items(list.chunked(columns), key = { row -> row.first().key }) { row ->
+                Row {
+                    row.forEach { channel ->
+                        TvChannelRow(
+                            channel = channel,
+                            onClick = {
+                                WakanTvSession.zapList = list
+                                WakanTvSession.opening("channel-${channel.key}")
+                                onOpenChannel(channel)
+                            },
+                            onLongClick = {
+                                IptvLive.toggleFavorite(channel)
+                                favoritesVersion++
+                            },
+                            favorite = channel in favorites,
+                            onToggleFavorite = {
+                                IptvLive.toggleFavorite(channel)
+                                favoritesVersion++
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
             }
         }
     }
@@ -347,6 +362,8 @@ internal fun TvChannelRow(
     onLongClick: (() -> Unit)? = null,
     selected: Boolean = false,
     favorite: Boolean = false,
+    // Shown as a star at the end of the line: one tap, where the long press could not be guessed.
+    onToggleFavorite: (() -> Unit)? = null,
 ) {
     val account = remember { IptvAccounts.current() }
     var programs by remember(channel.key) { mutableStateOf(IptvEpg.cached(channel)) }
@@ -392,12 +409,21 @@ internal fun TvChannelRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                if (favorite) {
+                if (favorite && onToggleFavorite == null) {
                     Spacer(Modifier.width(6.dp))
                     Icon(MetrolistIcons.Filled.Star, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                 }
             }
             programs?.let { GuideLines(it) }
+        }
+        if (onToggleFavorite != null) {
+            IconButton(onClick = onToggleFavorite, modifier = Modifier.tvFocusHighlight(CircleShape)) {
+                Icon(
+                    if (favorite) MetrolistIcons.Filled.Star else MetrolistIcons.Outlined.Star,
+                    contentDescription = stringResource(if (favorite) Res.string.wakan_iptv_remove_favorite else Res.string.wakan_iptv_add_favorite),
+                    tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
