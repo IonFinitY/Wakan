@@ -2095,7 +2095,11 @@ fun MetrolistApp(
                             WakanTvBar(
                                 navigator = navigator,
                                 height = miniPlayerHeight,
-                                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = miniPlayerInsets.bottomOffset),
+                                modifier =
+                                    Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(start = miniPlayerRailPadding(), bottom = miniPlayerInsets.bottomOffset)
+                                        .windowInsetsPadding(horizontalSystemBars.only(WindowInsetsSides.Horizontal)),
                             )
                         }
                     }
