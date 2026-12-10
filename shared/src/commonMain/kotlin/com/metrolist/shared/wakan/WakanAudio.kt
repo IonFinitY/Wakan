@@ -102,11 +102,22 @@ enum class WakanTweak(
 object WakanDeviceProfiles {
     const val NONE = "none"
     const val PHONE = "wakan:phone"
+    const val IN_EAR = "wakan:in_ear"
+    const val EARBUDS_OPEN = "wakan:earbuds_open"
+    const val HEADPHONES_CLOSED = "wakan:headphones_closed"
+    const val HEADPHONES_OPEN = "wakan:headphones_open"
+    const val SPEAKER_SMALL = "wakan:speaker_small"
+    const val SPEAKER_BIG = "wakan:speaker_big"
+    const val SPEAKER_PC = "wakan:speaker_pc"
     const val CAR = "wakan:car"
+    const val CAR_HIFI = "wakan:car_hifi"
     const val CAR_BO = "wakan:car_bo"
     const val MEGABOOM = "wakan:megaboom3"
 
-    val builtIn = listOf(PHONE, CAR, CAR_BO, MEGABOOM)
+    /** The kinds of device anyone may have: chosen by themselves when the exact model is unknown. */
+    val types = listOf(IN_EAR, EARBUDS_OPEN, HEADPHONES_CLOSED, HEADPHONES_OPEN, SPEAKER_SMALL, SPEAKER_BIG, SPEAKER_PC, CAR, CAR_HIFI)
+
+    val builtIn = listOf(PHONE) + types + listOf(CAR_BO, MEGABOOM)
 
     /**
      * The phone's own speakers: nothing below what they can play (no distortion when the bass is
@@ -117,6 +128,45 @@ object WakanDeviceProfiles {
             ParametricEqBand(150.0, 0.0, 0.7, FilterType.HPQ),
             pk(250.0, 1.5, 1.0),
             pk(3000.0, -1.0, 1.5),
+        )
+
+    // The types: what most models of the kind get wrong against the Harman target, kept gentle since
+    // the exact model is unknown.
+
+    /** Sealed earbuds: a mid-bass bump, the ear's own lift around 3 kHz missing, a sibilant peak. */
+    private val inEar = listOf(pk(200.0, -1.5, 0.9), pk(3000.0, 2.0, 1.2), pk(7000.0, -2.0, 2.5))
+
+    /** Unsealed earbuds (AirPods style): the bass leaks out of the ear. */
+    private val earbudsOpen = listOf(lowShelf(110.0, 3.5), pk(4500.0, -1.0, 2.0))
+
+    /** Closed headphones: boomy around 150 Hz, voices a little behind, hard highs. */
+    private val headphonesClosed = listOf(pk(150.0, -1.5, 0.9), pk(2800.0, 1.5, 1.2), pk(8500.0, -1.5, 2.0))
+
+    /** Open headphones: the deep bass rolls off. */
+    private val headphonesOpen = listOf(lowShelf(70.0, 3.0), pk(2500.0, 1.0, 1.2), pk(7000.0, -1.0, 2.0))
+
+    /** Small Bluetooth speakers: nothing they cannot play, their bass hump and hard highs eased, voices out. */
+    private val speakerSmall =
+        listOf(
+            ParametricEqBand(60.0, 0.0, 0.7, FilterType.HPQ),
+            pk(140.0, -1.5, 1.0),
+            pk(2000.0, 1.5, 1.0),
+            pk(6000.0, -1.0, 2.0),
+        )
+
+    /** Big speakers and soundbars: a boxy low end and buried dialogue. */
+    private val speakerBig = listOf(pk(110.0, -1.0, 1.0), pk(300.0, -1.0, 1.0), pk(2500.0, 1.5, 1.0), highShelf(10_000.0, 1.0))
+
+    /**
+     * Computer speakers, a computer the phone plays through included: small boxes on the desk, close
+     * to the ears, with a bass hump from the desk and the wall behind, nothing really below 60 Hz.
+     */
+    private val speakerPc =
+        listOf(
+            ParametricEqBand(60.0, 0.0, 0.7, FilterType.HPQ),
+            pk(120.0, -2.0, 1.0),
+            pk(400.0, -1.0, 1.0),
+            pk(2500.0, 1.0, 1.0),
         )
 
     /** Any car: the cabin already adds bass; it booms around the doors and hides the voices under road noise. */
@@ -131,7 +181,8 @@ object WakanDeviceProfiles {
     /**
      * An Audi with its Bang & Olufsen system (15 to 19 speakers, already tuned by B&O): only the
      * cabin's own faults are taken off — door boom, a boxy low-mid — voices lifted over road noise,
-     * the dashboard tweeters' hardness softened and the air B&O is known for kept.
+     * the dashboard tweeters' hardness softened and the air B&O is known for kept. Any car with a
+     * premium system (Bose, Harman Kardon, Burmester…) has the same faults.
      */
     private val carBangOlufsen =
         listOf(
@@ -157,8 +208,15 @@ object WakanDeviceProfiles {
     fun bands(id: String): List<ParametricEqBand>? =
         when (id) {
             PHONE -> phone
+            IN_EAR -> inEar
+            EARBUDS_OPEN -> earbudsOpen
+            HEADPHONES_CLOSED -> headphonesClosed
+            HEADPHONES_OPEN -> headphonesOpen
+            SPEAKER_SMALL -> speakerSmall
+            SPEAKER_BIG -> speakerBig
+            SPEAKER_PC -> speakerPc
             CAR -> car
-            CAR_BO -> carBangOlufsen
+            CAR_HIFI, CAR_BO -> carBangOlufsen
             MEGABOOM -> megaboom
             NONE -> emptyList()
             else -> null
@@ -173,7 +231,33 @@ object WakanDeviceProfiles {
             "megaboom" in lower -> MEGABOOM
             "audi" in words -> CAR_BO
             words.any { it in CAR_WORDS } || lower.startsWith("my car") -> CAR
+            words.any { it in PC_WORDS } || PC_PREFIXES.any { lower.startsWith(it) } -> SPEAKER_PC
+            words.any { it in BIG_SPEAKER_WORDS } || "barre de son" in lower -> SPEAKER_BIG
+            SPEAKER_WORDS.any { it in lower } -> SPEAKER_SMALL
             else -> null
+        }
+    }
+
+    /**
+     * The type for a device AutoEQ does not know, from what the phone says it is ([kind], null when
+     * it cannot tell) and its name: most Bluetooth headphones today are earbuds.
+     */
+    fun typeFor(
+        name: String,
+        kind: WakanDeviceKind?,
+    ): String {
+        guess(name)?.let { return it }
+        val lower = name.lowercase()
+        val words = lower.split(NOT_WORD).filter { it.isNotEmpty() }
+        return when (kind) {
+            WakanDeviceKind.CAR -> CAR
+            WakanDeviceKind.SPEAKER -> SPEAKER_SMALL
+            WakanDeviceKind.PHONE -> PHONE
+            else ->
+                when {
+                    words.any { it in OVER_EAR_WORDS } || lower.startsWith("wh-") -> HEADPHONES_CLOSED
+                    else -> IN_EAR
+                }
         }
     }
 
@@ -183,13 +267,22 @@ object WakanDeviceProfiles {
     ): WakanDeviceKind =
         when {
             name.isEmpty() -> WakanDeviceKind.PHONE
-            correctionId == CAR || correctionId == CAR_BO -> WakanDeviceKind.CAR
-            correctionId == MEGABOOM -> WakanDeviceKind.SPEAKER
-            correctionId.startsWith("autoeq:") -> WakanDeviceKind.HEADPHONES
+            correctionId == CAR || correctionId == CAR_HIFI || correctionId == CAR_BO -> WakanDeviceKind.CAR
+            correctionId == MEGABOOM || correctionId in SPEAKER_TYPES -> WakanDeviceKind.SPEAKER
+            correctionId in HEADPHONE_TYPES || correctionId.startsWith("autoeq:") -> WakanDeviceKind.HEADPHONES
             guess(name) == CAR || guess(name) == CAR_BO -> WakanDeviceKind.CAR
-            SPEAKER_WORDS.any { it in name.lowercase() } -> WakanDeviceKind.SPEAKER
+            guess(name) in SPEAKER_TYPES -> WakanDeviceKind.SPEAKER
             else -> WakanDeviceKind.HEADPHONES
         }
+
+    private val HEADPHONE_TYPES = setOf(IN_EAR, EARBUDS_OPEN, HEADPHONES_CLOSED, HEADPHONES_OPEN)
+
+    private val SPEAKER_TYPES = setOf(SPEAKER_SMALL, SPEAKER_BIG, SPEAKER_PC)
+
+    // Windows names computers "DESKTOP-…" or "LAPTOP-…" by itself.
+    private val PC_PREFIXES = listOf("desktop-", "laptop-")
+
+    private val PC_WORDS = setOf("pc", "computer", "ordinateur", "macbook", "imac", "windows")
 
     private val NOT_WORD = Regex("""[^\p{L}\p{N}]+""")
 
@@ -201,6 +294,10 @@ object WakanDeviceProfiles {
         )
 
     private val SPEAKER_WORDS = listOf("boom", "speaker", "flip", "charge", "jbl go", "soundlink", "enceinte", "beosound", "sonos")
+
+    private val BIG_SPEAKER_WORDS = setOf("soundbar", "bar", "partybox", "boombox", "sonos", "beosound", "homepod")
+
+    private val OVER_EAR_WORDS = setOf("headphones", "headphone", "casque", "max", "qc", "momentum", "overear", "over")
 }
 
 /**
@@ -335,6 +432,12 @@ object WakanAudio {
         return listOf(lowShelf(100.0, (6.0 * amount * 2).roundToInt() / 2.0), highShelf(10_000.0, (2.0 * amount * 2).roundToInt() / 2.0))
     }
 
+    /**
+     * Each step must be heard on every device. Speakers sit close together (a phone's a few
+     * centimetres apart), so they need a much wider image than headphones, where the crossfeed alone
+     * already moves the sound out of the head. A mono recording has no width to spread: the room's
+     * reflections are what it gains.
+     */
     fun spatialFor(
         kind: WakanDeviceKind,
         immersion: WakanImmersion,
@@ -348,18 +451,19 @@ object WakanAudio {
 
             WakanImmersion.NATURAL -> {
                 when (kind) {
-                    WakanDeviceKind.HEADPHONES -> Spatial(0.3, base, 0.0)
-                    WakanDeviceKind.PHONE -> Spatial(0.0, base * 1.25, 0.0)
-                    else -> Spatial(0.0, base * 1.1, 0.0)
+                    WakanDeviceKind.HEADPHONES -> Spatial(0.45, base * 1.15, 0.1)
+                    WakanDeviceKind.PHONE -> Spatial(0.0, base * 2.0, 0.08)
+                    WakanDeviceKind.SPEAKER -> Spatial(0.0, base * 1.7, 0.08)
+                    WakanDeviceKind.CAR -> Spatial(0.0, base * 1.4, 0.04)
                 }
             }
 
             WakanImmersion.IMMERSIVE -> {
                 when (kind) {
-                    WakanDeviceKind.HEADPHONES -> Spatial(0.4, base * 1.3, 0.16)
-                    WakanDeviceKind.PHONE -> Spatial(0.0, base * 1.5, 0.08)
-                    WakanDeviceKind.SPEAKER -> Spatial(0.0, base * 1.35, 0.1)
-                    WakanDeviceKind.CAR -> Spatial(0.0, base * 1.2, 0.0)
+                    WakanDeviceKind.HEADPHONES -> Spatial(0.35, base * 1.8, 0.35)
+                    WakanDeviceKind.PHONE -> Spatial(0.0, base * 2.8, 0.25)
+                    WakanDeviceKind.SPEAKER -> Spatial(0.0, base * 2.3, 0.22)
+                    WakanDeviceKind.CAR -> Spatial(0.0, base * 1.8, 0.1)
                 }
             }
         }
