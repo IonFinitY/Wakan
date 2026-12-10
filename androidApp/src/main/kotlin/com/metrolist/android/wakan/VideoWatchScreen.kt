@@ -355,7 +355,8 @@ private fun VideoInfo(
                 FilterChip(
                     selected = liked,
                     onClick = { onLike(if (liked) WakanLikeStatus.INDIFFERENT else WakanLikeStatus.LIKE) },
-                    label = { Text(details.likeCountText ?: stringResource(Res.string.wakan_like)) },
+                    // YouTube's own word ("J'aime") when it gives no count: the app's, in the app's language.
+                    label = { Text(details.likeCountText?.takeIf { text -> text.any(Char::isDigit) } ?: stringResource(Res.string.wakan_like)) },
                     leadingIcon = {
                         // No thumb-up glyph ships with Metrolist: the thumb-down one turned upside down.
                         Icon(

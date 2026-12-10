@@ -355,7 +355,7 @@ private fun TvLiveContent(onOpenChannel: (IptvChannel) -> Unit) {
                 modifier = modifier,
             )
         }
-        val resume = rememberWakanResume()
+        val resume = rememberWakanResume(WakanResumePart.TV)
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = bottomInset + 24.dp),

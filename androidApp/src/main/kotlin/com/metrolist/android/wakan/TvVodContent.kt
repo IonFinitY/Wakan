@@ -210,7 +210,7 @@ fun TvVodContent(
         }
 
         else -> {
-            ShelfList(data, shelves, shows, onOpenShow, bottomInset, header, favoritesVersion)
+            ShelfList(data, shelves, shows, series, onOpenShow, bottomInset, header, favoritesVersion)
         }
     }
 }
@@ -291,6 +291,7 @@ private fun ShelfList(
     data: IptvVodCatalog,
     shelves: List<IptvShelf>,
     shows: List<IptvShow>,
+    series: Boolean,
     onOpenShow: (IptvShow) -> Unit,
     bottomInset: Dp,
     header: @Composable () -> Unit,
@@ -298,7 +299,7 @@ private fun ShelfList(
 ) {
     val recent = remember(shows) { IptvVod.recentlyAdded(shows) }
     val favorites = remember(data, favoritesVersion) { IptvVod.favorites(data.shows) }
-    val resume = rememberWakanResume()
+    val resume = rememberWakanResume(if (series) WakanResumePart.TV_SERIES else WakanResumePart.TV_FILMS)
     val filled = remember(data, shelves) { shelves.map { it to data.byShelf[it.id].orEmpty() }.filter { it.second.isNotEmpty() } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset + 24.dp)) {
         item(key = "header") { header() }
