@@ -77,6 +77,7 @@ fun MusicVideoSurface(
     cropVideoToFill: Boolean = fillContainer,
     useSurfaceView: Boolean = false,
     showControls: Boolean = true,
+    showPlaceholder: Boolean = true,
     isPip: Boolean = false,
     onFullscreenClick: (() -> Unit)? = null,
     onPiPClick: (() -> Unit)? = null,
@@ -157,6 +158,15 @@ fun MusicVideoSurface(
                         reason,
                         isPip,
                     )
+                    // Replacing the current queue entry with its music-video counterpart updates the session mediaId
+                    // after the first video frame has already rendered on this surface; keep the frame visible.
+                    if (
+                        reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
+                        hasFrame &&
+                        effectivePlayer?.playbackState == Player.STATE_READY
+                    ) {
+                        return
+                    }
                     hasFrame = false
                     videoAspectRatio = null
                 }
@@ -251,9 +261,9 @@ fun MusicVideoSurface(
                         Modifier
                     },
                 ).then(if (shape != null) Modifier.clip(shape) else Modifier)
-                .background(Color.Black),
+                .then(if (showPlaceholder) Modifier.background(Color.Black) else Modifier),
     ) {
-        if (videoAlpha < 1f) {
+        if (showPlaceholder && videoAlpha < 1f) {
             AsyncImage(
                 url = artworkUrl,
                 contentDescription = null,
@@ -323,7 +333,7 @@ fun MusicVideoSurface(
                 Modifier
                     .fillMaxSize()
                     .then(if (shape != null) Modifier.clip(shape) else Modifier)
-                    .alpha(videoAlpha),
+                    .alpha(if (showPlaceholder) videoAlpha else 0f),
         )
 
         if (showControls && isVideoReady) {
