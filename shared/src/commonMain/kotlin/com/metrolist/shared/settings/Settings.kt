@@ -740,6 +740,16 @@ class Settings(
     var wakanHeadphoneEqOutput by preference("")
     var wakanSound by preference(true)
 
+    // Wakan's one sound (WakanAudio): device corrections, ambiance per part, sliders, immersion.
+    var wakanSoundOn by preference(true)
+    var wakanSoundAuto by preference(true)
+    var wakanSoundDevices by preference("")
+    var wakanSoundParts by preference("")
+    var wakanSoundManual by preference("music")
+    var wakanSoundTweaks by preference("")
+    var wakanSoundLoudness by preference(true)
+    var wakanSoundImmersion by preference("NATURAL")
+
     // Wakan: how the queue playing was started: "video" (Videos tab, Shorts), "music", or "" before any.
     var wakanQueueStart by preference("")
     var lastFmEnabled by preference(true)

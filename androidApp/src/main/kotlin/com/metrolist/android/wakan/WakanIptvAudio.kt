@@ -33,6 +33,8 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.MediaSession
 import com.metrolist.android.deviceconnect.AndroidDeviceConnect
 import com.metrolist.android.playback.EqualizerAudioProcessor
+import com.metrolist.android.utils.isAndroidTv
+import com.metrolist.shared.wakan.WakanPart
 import com.metrolist.android.playback.LocalPlayerConnection
 
 /** How the IPTV players play: a film's sound, which asks the music player to stop. */
@@ -44,8 +46,8 @@ internal val wakanMovieAudio: AudioAttributes =
         .build()
 
 /**
- * The IPTV players' sound goes through Wakan's equalizer too (the profile chosen for the music, AutoEQ
- * included), as music and YouTube videos do. A TV that sends Dolby sound to its amplifier untouched
+ * The IPTV players' sound goes through Wakan's sound too, with the TV part's ambiance, as music and
+ * YouTube videos do with theirs. A TV that sends Dolby sound to its amplifier untouched
  * skips it, as it should.
  */
 @OptIn(UnstableApi::class)
@@ -59,7 +61,7 @@ internal fun wakanIptvRenderers(context: Context): DefaultRenderersFactory =
             DefaultAudioSink
                 .Builder(context)
                 .setEnableFloatOutput(false)
-                .setAudioProcessors(arrayOf(EqualizerAudioProcessor()))
+                .setAudioProcessors(arrayOf(EqualizerAudioProcessor(part = { WakanPart.TV }, downmix = !context.isAndroidTv())))
                 .build()
     }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 

@@ -86,6 +86,7 @@ import com.metrolist.shared.playback.playbackNormalizationGain
 import com.metrolist.shared.playback.playbackOutputGain
 import com.metrolist.shared.playback.songsShareAlbum
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.wakan.WakanAudio
 import com.metrolist.shared.state.GlobalYouTube
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.state.SongMetadataState
@@ -1005,7 +1006,7 @@ class ExoPlaybackPlayer(
         scope.launch {
             snapshotFlow {
                 Triple(
-                    EqualizerProfiles.configuration,
+                    WakanAudio.configuration(wakanMainPart()) to WakanAudio.spatial(wakanMainPart()),
                     Settings.shared.skipSilence to Settings.shared.crossfadeEnabled,
                     Settings.shared.audioNormalization to Settings.shared.loudnessLevel,
                 )
@@ -2121,8 +2122,9 @@ class ExoPlaybackPlayer(
             player === exo && normalizationProcessors[player] != null &&
                 silenceSupport.keys.none { it !== player && it.audioSessionId == player.audioSessionId } &&
                 (nextPlaylistIndex == C.INDEX_UNSET || nextResource.normalizationGain() <= 1f) &&
+                !WakanAudio.spatial(wakanMainPart()).isActive &&
                 AudioOffloadEligibility(
-                    equalizer = EqualizerProfiles.configuration,
+                    equalizer = WakanAudio.configuration(wakanMainPart()),
                     normalizationGain = normalizationGain,
                     skipSilence = Settings.shared.skipSilence,
                     speed = parameters.speed,
@@ -3673,7 +3675,9 @@ class ExoPlaybackPlayer(
                     "candidate_or_retired"
                 },
             )
-            val equalizer = EqualizerProfiles.configuration
+            val equalizer = WakanAudio.configuration(wakanMainPart())
+            put("wakanSpatial", WakanAudio.spatial(wakanMainPart()).toString())
+            put("wakanOutput", WakanAudio.output)
             put("metroEqEnabled", (equalizer.profile != null).toString())
             put("metroEqPreampDb", equalizer.preampDb.toString())
             put("appSessionEffects", "none; MetroEQ and normalization process PCM")

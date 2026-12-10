@@ -79,7 +79,6 @@ import com.metrolist.shared.ui.components.PopupContent
 import com.metrolist.shared.ui.components.PopupVisibility
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.utils.toPolygonShape
-import com.metrolist.shared.wakan.WakanEqHeadphonesLine
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -170,7 +169,6 @@ private fun EqualizerProfileDialog(
                             pluralStringResource(Res.plurals.equalizer_profile_count, profiles.size, profiles.size),
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        WakanEqHeadphonesLine(Modifier)
                     }
                     IconButton(onClick = onDismiss, shapes = IconButtonDefaults.shapes()) {
                         Icon(MetrolistIcons.Default.Close, stringResource(Res.string.close))

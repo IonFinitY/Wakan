@@ -67,6 +67,7 @@ import com.metrolist.shared.wakan.WakanPlayerEq
 import com.metrolist.shared.youtube.playback.PlaybackResource
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+import com.metrolist.shared.wakan.WakanSoundDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
 internal class MobilePlayerPlatform(
@@ -179,34 +180,7 @@ internal class MobilePlayerPlatform(
         var showEqualizer by remember { mutableStateOf(WakanPlayerEq.take()) }
         var showTempoPitch by remember { mutableStateOf(false) }
         if (showEqualizer) {
-            EqualizerDialog(
-                onDismiss = onDismiss,
-                isAudioProcessingAvailable = playbackState.isAudioProcessingAvailable,
-                metroEqContent = { close, searchAutoEq ->
-                    MetroEqSheet(
-                        onDismiss = close,
-                        initialAutoEqSearch = searchAutoEq,
-                        varispeed = Settings.shared.varispeed,
-                        isAudioProcessingAvailable = playbackState.isAudioProcessingAvailable,
-                    ) { onBack ->
-                        Column {
-                            if (!playbackState.isPitchProcessingAvailable) {
-                                Text(stringResource(Res.string.playback_pitch))
-                                Text(stringResource(Res.string.unavailable))
-                            }
-                            TempoPitchControls(
-                                speed = playbackState.playbackSpeed,
-                                pitch = playbackState.playbackPitch,
-                                onSpeedChange = controller::setPlaybackSpeed,
-                                onPitchChange = if (playbackState.isPitchProcessingAvailable) controller::setPlaybackPitch else null,
-                                speedEnabled = !inRoom,
-                                varispeed = Settings.shared.varispeed,
-                                onDone = onBack,
-                            )
-                        }
-                    }
-                },
-            )
+            WakanSoundDialog(onDismiss = onDismiss)
             return
         }
         PopupVisibility(visible = showTempoPitch) {

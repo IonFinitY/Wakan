@@ -6,32 +6,9 @@
 
 package com.metrolist.shared.wakan
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
 import com.metrolist.shared.equalizer.AutoEqEntry
 import com.metrolist.shared.equalizer.AutoEqModel
-import com.metrolist.shared.equalizer.EqualizerProfiles
-import com.metrolist.shared.generated.resources.Res
-import com.metrolist.shared.generated.resources.wakan_eq_line
-import com.metrolist.shared.generated.resources.wakan_eq_line_applied
-import com.metrolist.shared.generated.resources.wakan_eq_line_unknown
-import com.metrolist.shared.generated.resources.wakan_sound
 import kotlinx.coroutines.flow.MutableStateFlow
-import org.jetbrains.compose.resources.stringResource
 
 /** The Bluetooth headphones on now, as the equalizer shows them; the Android side keeps it up to date. */
 object WakanHeadphones {
@@ -97,51 +74,4 @@ object WakanHeadphones {
     private val CASE_BREAK = Regex("""(?<=[\p{Ll}\p{N}])(?=\p{Lu})""")
 
     private val VARIANT_MARKS = setOf("hs", "le")
-}
-
-/**
- * In the equalizer: the headphones on now and whether their AutoEQ profile is the one in use, then, with
- * an AutoEQ profile, the switch of the Wakan sound on top of it.
- */
-@Composable
-fun WakanEqHeadphonesLine(modifier: Modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-    val name by WakanHeadphones.name.collectAsState()
-    val noProfile by WakanHeadphones.noProfile.collectAsState()
-    val active = EqualizerProfiles.activeProfile
-    val activeId = active?.id
-    val autoEq = WakanSound.isAutoEq(active)
-    if (name.isEmpty() && !autoEq) return
-    Column(modifier) {
-        if (name.isNotEmpty()) {
-            Text(
-                when {
-                    autoEq && EqualizerProfiles.isEnabled -> stringResource(Res.string.wakan_eq_line_applied, name)
-                    noProfile -> stringResource(Res.string.wakan_eq_line_unknown, name)
-                    else -> stringResource(Res.string.wakan_eq_line, name)
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (autoEq) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier =
-                    Modifier.toggleable(
-                        value = WakanSound.isTuned(activeId),
-                        enabled = !EqualizerProfiles.hasUnsavedChanges,
-                        role = Role.Switch,
-                        onValueChange = WakanSound::set,
-                    ),
-            ) {
-                Text(stringResource(Res.string.wakan_sound), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Switch(
-                    checked = WakanSound.isTuned(activeId),
-                    onCheckedChange = null,
-                    enabled = !EqualizerProfiles.hasUnsavedChanges,
-                    modifier = Modifier.scale(0.8f),
-                )
-            }
-        }
-    }
 }
