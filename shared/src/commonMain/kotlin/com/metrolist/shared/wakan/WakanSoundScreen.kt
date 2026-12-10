@@ -75,25 +75,38 @@ import com.metrolist.shared.generated.resources.wakan_amb_night
 import com.metrolist.shared.generated.resources.wakan_amb_voice
 import com.metrolist.shared.generated.resources.wakan_corr_car
 import com.metrolist.shared.generated.resources.wakan_corr_car_bo
+import com.metrolist.shared.generated.resources.wakan_corr_car_hifi
+import com.metrolist.shared.generated.resources.wakan_corr_earbuds_open
+import com.metrolist.shared.generated.resources.wakan_corr_headphones_closed
+import com.metrolist.shared.generated.resources.wakan_corr_headphones_open
+import com.metrolist.shared.generated.resources.wakan_corr_in_ear
 import com.metrolist.shared.generated.resources.wakan_corr_megaboom
 import com.metrolist.shared.generated.resources.wakan_corr_none
 import com.metrolist.shared.generated.resources.wakan_corr_phone
+import com.metrolist.shared.generated.resources.wakan_corr_speaker_big
+import com.metrolist.shared.generated.resources.wakan_corr_speaker_pc
+import com.metrolist.shared.generated.resources.wakan_corr_speaker_small
 import com.metrolist.shared.generated.resources.wakan_imm_headphones_immersive
 import com.metrolist.shared.generated.resources.wakan_imm_headphones_natural
 import com.metrolist.shared.generated.resources.wakan_imm_immersive
+import com.metrolist.shared.generated.resources.wakan_imm_mono
 import com.metrolist.shared.generated.resources.wakan_imm_natural
 import com.metrolist.shared.generated.resources.wakan_imm_off
 import com.metrolist.shared.generated.resources.wakan_imm_off_desc
 import com.metrolist.shared.generated.resources.wakan_imm_speakers
+import com.metrolist.shared.generated.resources.wakan_imm_speakers_immersive
 import com.metrolist.shared.generated.resources.wakan_sound_advanced
 import com.metrolist.shared.generated.resources.wakan_sound_advanced_desc
 import com.metrolist.shared.generated.resources.wakan_sound_ambiance
+import com.metrolist.shared.generated.resources.wakan_sound_ambiance_desc
 import com.metrolist.shared.generated.resources.wakan_sound_auto
 import com.metrolist.shared.generated.resources.wakan_sound_auto_desc
 import com.metrolist.shared.generated.resources.wakan_sound_devices
 import com.metrolist.shared.generated.resources.wakan_sound_devices_desc
 import com.metrolist.shared.generated.resources.wakan_sound_find_devices
 import com.metrolist.shared.generated.resources.wakan_sound_forget
+import com.metrolist.shared.generated.resources.wakan_sound_group_mine
+import com.metrolist.shared.generated.resources.wakan_sound_group_types
 import com.metrolist.shared.generated.resources.wakan_sound_immersion
 import com.metrolist.shared.generated.resources.wakan_sound_in_use
 import com.metrolist.shared.generated.resources.wakan_sound_loudness
@@ -125,6 +138,7 @@ import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.equalizer.MetroEqDialog
 import com.metrolist.shared.ui.equalizer.presetName
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.settings.LocalSettingsPageBottomPadding
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
@@ -199,6 +213,12 @@ fun WakanSoundScreen(
         if (on) {
             NowCard(output, version)
             Section(stringResource(Res.string.wakan_sound_ambiance))
+            Text(
+                stringResource(Res.string.wakan_sound_ambiance_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
             AmbianceSettings(version, onChange = ::changed)
             Section(stringResource(Res.string.wakan_sound_immersion))
             ImmersionSettings(output, version, onChange = ::changed)
@@ -248,8 +268,9 @@ fun WakanSoundScreen(
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(Res.string.wakan_sound_advanced))
             }
-            Spacer(Modifier.padding(bottom = 24.dp))
         }
+        // Clear of the music bar, which covers the end of a settings page.
+        Spacer(Modifier.padding(bottom = 24.dp + LocalSettingsPageBottomPadding.current))
     }
 }
 
@@ -378,15 +399,24 @@ private fun ImmersionSettings(
         stringResource(
             when {
                 immersion == WakanImmersion.OFF -> Res.string.wakan_imm_off_desc
-                !headphones -> Res.string.wakan_imm_speakers
-                immersion == WakanImmersion.NATURAL -> Res.string.wakan_imm_headphones_natural
-                else -> Res.string.wakan_imm_headphones_immersive
+                headphones && immersion == WakanImmersion.NATURAL -> Res.string.wakan_imm_headphones_natural
+                headphones -> Res.string.wakan_imm_headphones_immersive
+                immersion == WakanImmersion.NATURAL -> Res.string.wakan_imm_speakers
+                else -> Res.string.wakan_imm_speakers_immersive
             },
         ),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 6.dp),
     )
+    if (immersion != WakanImmersion.OFF) {
+        Text(
+            stringResource(Res.string.wakan_imm_mono),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
 }
 
 @Composable
@@ -432,11 +462,20 @@ private fun DeviceList(
 ) {
     val devices = WakanAudio.devices()
     val names = (listOf("") + devices.keys.sortedBy { it.lowercase() }).distinct()
-    val options =
+    val labels =
+        (listOf(WakanDeviceProfiles.NONE to stringResource(Res.string.wakan_corr_none)) +
+            WakanDeviceProfiles.builtIn.map { it to stringResource(builtInName(it)) } +
+            EqualizerProfiles.profiles.map { it.id to shortName(it.name) }).toMap()
+    // The corrections of the devices already met first, then the types anyone may pick, then the rest.
+    val mine = (names.map { WakanAudio.correctionFor(it) } - WakanDeviceProfiles.NONE).distinct().filter { it in labels }
+    val types = WakanDeviceProfiles.types - mine.toSet()
+    val others = labels.keys.filter { it !in mine && it !in types }
+    val groups =
         listOf(
-            WakanDeviceProfiles.NONE to stringResource(Res.string.wakan_corr_none),
-        ) + WakanDeviceProfiles.builtIn.map { it to stringResource(builtInName(it)) } +
-            EqualizerProfiles.profiles.map { it.id to shortName(it.name) }
+            stringResource(Res.string.wakan_sound_group_mine) to mine,
+            stringResource(Res.string.wakan_sound_group_types) to types,
+            stringResource(Res.string.wakan_sound_other_profiles) to others,
+        ).map { (title, ids) -> title to ids.map { it to labels.getValue(it) } }
     for (name in names) {
         val correction = WakanAudio.correctionFor(name)
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -460,12 +499,17 @@ private fun DeviceList(
                         )
                     }
                 }
-                Choice(
-                    current = options.firstOrNull { it.first == correction }?.second ?: correction,
-                    options = options + listOfNotNull((FORGET to stringResource(Res.string.wakan_sound_forget)).takeIf { name.isNotEmpty() && name != output }),
-                ) {
-                    if (it == FORGET) WakanAudio.forgetDevice(name) else WakanAudio.setCorrection(name, it)
+                GroupedChoice(current = labels[correction] ?: correction, groups = groups) {
+                    WakanAudio.setCorrection(name, it)
                     onChange()
+                }
+            }
+            if (name.isNotEmpty() && name != output) {
+                IconButton(onClick = {
+                    WakanAudio.forgetDevice(name)
+                    onChange()
+                }, shapes = IconButtonDefaults.shapes()) {
+                    Icon(MetrolistIcons.Outlined.Delete, stringResource(Res.string.wakan_sound_forget))
                 }
             }
         }
@@ -473,7 +517,38 @@ private fun DeviceList(
     }
 }
 
-private const val FORGET = "\u0000forget"
+/** Like [Choice], with the options under titles. */
+@Composable
+private fun <T> GroupedChoice(
+    current: String,
+    groups: List<Pair<String, List<Pair<T, String>>>>,
+    onPick: (T) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }) {
+            Text(current, maxLines = 1, modifier = Modifier.widthIn(max = 220.dp))
+            Icon(MetrolistIcons.Outlined.KeyboardArrowDown, null, Modifier.size(18.dp))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for ((title, options) in groups) {
+                if (options.isEmpty()) continue
+                Text(
+                    title,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
+                )
+                for ((value, label) in options) {
+                    DropdownMenuItem(text = { Text(label) }, onClick = {
+                        open = false
+                        onPick(value)
+                    })
+                }
+            }
+        }
+    }
+}
 
 // "SoundPeats Air5 (ANC on, SoundPEATS Classic)" reads "SoundPeats Air5".
 private fun shortName(name: String): String = name.replace(Regex("""\s*\([^)]*\)"""), "").trim().ifEmpty { name }
@@ -551,7 +626,15 @@ private fun correctionName(id: String): String =
 private fun builtInName(id: String): StringResource =
     when (id) {
         WakanDeviceProfiles.PHONE -> Res.string.wakan_corr_phone
+        WakanDeviceProfiles.IN_EAR -> Res.string.wakan_corr_in_ear
+        WakanDeviceProfiles.EARBUDS_OPEN -> Res.string.wakan_corr_earbuds_open
+        WakanDeviceProfiles.HEADPHONES_CLOSED -> Res.string.wakan_corr_headphones_closed
+        WakanDeviceProfiles.HEADPHONES_OPEN -> Res.string.wakan_corr_headphones_open
+        WakanDeviceProfiles.SPEAKER_SMALL -> Res.string.wakan_corr_speaker_small
+        WakanDeviceProfiles.SPEAKER_BIG -> Res.string.wakan_corr_speaker_big
+        WakanDeviceProfiles.SPEAKER_PC -> Res.string.wakan_corr_speaker_pc
         WakanDeviceProfiles.CAR -> Res.string.wakan_corr_car
+        WakanDeviceProfiles.CAR_HIFI -> Res.string.wakan_corr_car_hifi
         WakanDeviceProfiles.CAR_BO -> Res.string.wakan_corr_car_bo
         WakanDeviceProfiles.MEGABOOM -> Res.string.wakan_corr_megaboom
         else -> Res.string.wakan_corr_none

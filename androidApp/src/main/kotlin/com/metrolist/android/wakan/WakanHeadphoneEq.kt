@@ -30,6 +30,7 @@ import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.wakan_eq_headphones
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.wakan.WakanAudio
+import com.metrolist.shared.wakan.WakanDeviceKind
 import com.metrolist.shared.wakan.WakanDeviceProfiles
 import com.metrolist.shared.wakan.WakanHeadphones
 import com.metrolist.shared.wakan.WakanSound
@@ -51,7 +52,8 @@ import org.jetbrains.compose.resources.getString
  * Wakan's sound follows the device it comes out of ([WakanAudio.output]) and the phone's volume
  * ([WakanAudio.volume]). Each device gets its correction once, the first time it is met (or found
  * among the phone's paired Bluetooth devices): Wakan's own for the phone, cars and the speakers it
- * knows, otherwise the AutoEQ measurement of its model, found by its name. The user can change it in
+ * knows, otherwise the AutoEQ measurement of its model, found by its name, and when AutoEQ never
+ * measured it, the type of device it is (earbuds, speaker, computer, car…). The user can change it in
  * the sound screen; nothing else changes when a device comes or goes, so whatever was in use before
  * it is back as soon as it leaves.
  */
@@ -177,7 +179,8 @@ object WakanHeadphoneEq {
         try {
             val model = withContext(Dispatchers.Default) { WakanHeadphones.model(AutoEqCatalog.models(), name) }
             if (model == null) {
-                WakanAudio.setCorrection(name, WakanDeviceProfiles.NONE)
+                // No measurement of this model: the type of device it is, so nobody has to know what to pick.
+                WakanAudio.setCorrection(name, bluetoothType(context, name))
                 WakanHeadphones.changes.value++
                 if (name == seen.value) WakanHeadphones.noProfile.value = true
                 return@withLock
@@ -195,6 +198,49 @@ object WakanHeadphoneEq {
             // Tried again next time it connects (or the app starts): AutoEQ could not be reached.
             wakanIptvLog(context, "output '$name' AutoEQ lookup failed: ${e::class.simpleName}")
         }
+    }
+
+    /** The type of a device AutoEQ does not know: what it says it is over Bluetooth, and its name. */
+    private fun bluetoothType(
+        context: Context,
+        name: String,
+    ): String {
+        val bluetoothClass = bluetoothClass(context, name)
+        // A computer the phone plays through: its speakers.
+        if (bluetoothClass?.majorDeviceClass == BluetoothClass.Device.Major.COMPUTER) return WakanDeviceProfiles.SPEAKER_PC
+        val kind =
+            when (bluetoothClass?.deviceClass) {
+                BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO -> WakanDeviceKind.CAR
+                BluetoothClass.Device.AUDIO_VIDEO_LOUDSPEAKER,
+                BluetoothClass.Device.AUDIO_VIDEO_HIFI_AUDIO,
+                BluetoothClass.Device.AUDIO_VIDEO_PORTABLE_AUDIO,
+                -> WakanDeviceKind.SPEAKER
+                BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES,
+                BluetoothClass.Device.AUDIO_VIDEO_WEARABLE_HEADSET,
+                -> WakanDeviceKind.HEADPHONES
+                else -> null
+            }
+        return WakanDeviceProfiles.typeFor(name, kind)
+    }
+
+    /** What a paired Bluetooth device says it is; null when it cannot be read. */
+    @SuppressLint("MissingPermission")
+    private fun bluetoothClass(
+        context: Context,
+        name: String,
+    ): BluetoothClass? {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return null
+        val device =
+            try {
+                context
+                    .getSystemService(BluetoothManager::class.java)
+                    ?.adapter
+                    ?.bondedDevices
+                    ?.firstOrNull { it.name?.trim() == name }
+            } catch (e: SecurityException) {
+                null
+            }
+        return device?.bluetoothClass
     }
 
     /** The AutoEQ correction of a model, kept with the equalizer's profiles; its id. */
