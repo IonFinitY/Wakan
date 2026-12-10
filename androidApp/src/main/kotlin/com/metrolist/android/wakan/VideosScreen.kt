@@ -6,22 +6,23 @@
 
 package com.metrolist.android.wakan
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import com.metrolist.android.ui.component.tabContentTopPadding
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -30,21 +31,23 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.metrolist.android.LocalMiniPlayerBottomInset
 import com.metrolist.android.playback.LocalPlayerConnection
+import com.metrolist.android.ui.component.tabContentTopPadding
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.wakan_empty
 import com.metrolist.shared.generated.resources.wakan_load_error
 import com.metrolist.shared.generated.resources.wakan_sign_in
 import com.metrolist.shared.generated.resources.wakan_sign_in_required
+import com.metrolist.shared.generated.resources.wakan_subscriptions_title
 import com.metrolist.shared.wakan.WakanVideo
 import com.metrolist.shared.wakan.WakanVideoPage
 import com.metrolist.shared.wakan.WakanVideoRepository
@@ -52,6 +55,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 import timber.log.Timber
@@ -240,8 +244,20 @@ fun VideosScreen(
                                     wakanHiddenChannelsEntry(hiddenChannelCount) { showHiddenChannels = true }
                                 }
                             } else {
-                                null
+                                {
+                                    // Named at the top: the tab's own button only has room for its icon.
+                                    item(key = "subscriptions-title") {
+                                        Text(
+                                            stringResource(Res.string.wakan_subscriptions_title),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        )
+                                    }
+                                }
                             },
+                        // Their Shorts are in the Shorts tab: here, only their videos, newest first.
+                        showShorts = isHome,
                     )
                 }
             }
@@ -259,6 +275,7 @@ fun WakanFeedList(
     onChannelClick: (String) -> Unit,
     header: (LazyListScope.() -> Unit)? = null,
     badge: String? = null,
+    showShorts: Boolean = true,
 ) {
     val listState = rememberLazyListState()
     val bottomInset = LocalMiniPlayerBottomInset.current
@@ -283,7 +300,7 @@ fun WakanFeedList(
         modifier = Modifier.fillMaxSize(),
     ) {
         header?.invoke(this)
-        wakanShortsShelf(loader.shorts, onShortClick)
+        if (showShorts) wakanShortsShelf(loader.shorts, onShortClick)
         items(loader.videos, key = { it.id }) { video ->
             WakanVideoCard(
                 video = video,

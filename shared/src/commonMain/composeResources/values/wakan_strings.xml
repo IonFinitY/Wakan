@@ -5,6 +5,7 @@
     <string name="wakan_videos">Videos</string>
     <string name="wakan_tab_home">Home</string>
     <string name="wakan_tab_subscriptions">Subscriptions</string>
+    <string name="wakan_subscriptions_title">New from your channels</string>
     <string name="wakan_tab_search">Search</string>
     <string name="wakan_shorts">Shorts</string>
     <string name="wakan_sign_in_required">Sign in with your Google account to see your YouTube recommendations and subscriptions.</string>
