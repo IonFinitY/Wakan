@@ -569,10 +569,8 @@ fun LibraryScreen(
                     },
                     searchQuery = searchQuery,
                     isSearchOpen = isSearchOpen,
-                    onSearchQueryChange = {
-                        searchQuery = it
-                        viewModel.shared.setSearchQuery(it)
-                    },
+                    // Wakan: no search of its own in the library: Music's search is in the app bar.
+                    onSearchQueryChange = null,
                     onSearchToggle = { isSearchOpen = !isSearchOpen },
                     contentMatchedSongs = contentMatchedSongs,
                     contentSearchHasMore = contentSearchHasMore,
