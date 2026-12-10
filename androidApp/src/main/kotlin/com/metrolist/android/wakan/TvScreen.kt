@@ -23,6 +23,7 @@ import com.metrolist.shared.generated.resources.wakan_iptv_setup_title
 import androidx.compose.ui.graphics.vector.ImageVector
 import android.text.format.DateFormat
 import android.text.format.DateUtils
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import com.metrolist.shared.generated.resources.wakan_iptv_next
 import java.util.Date
@@ -264,7 +265,8 @@ private fun TvUpdateBar(
             else -> stringResource(Res.string.wakan_iptv_update)
         }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        if (running == null && updated != null) {
+        // On an upright phone the themes need the room: the button alone says it can update.
+        if (running == null && updated != null && LocalConfiguration.current.screenWidthDp >= 600) {
             Text(
                 DateUtils
                     .getRelativeTimeSpanString(updated, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE)
