@@ -275,9 +275,12 @@ class IptvApi(
                     }.orEmpty()
             val start = item.long("start_timestamp") ?: return@mapNotNull null
             val end = item.long("stop_timestamp") ?: item.long("end_timestamp") ?: return@mapNotNull null
-            IptvProgram(text("title"), text("description"), start * 1000, end * 1000)
+            IptvProgram(cleanTitle(text("title")), text("description"), start * 1000, end * 1000)
         }
     }
+
+    // Some providers start a programme's title with "Live:" or "LIVE -": noise on a guide that is live already.
+    private fun cleanTitle(title: String): String = title.replace(LIVE_PREFIX, "").ifBlank { title }
 
     /** Live streams are asked as HLS first, which the player handles best; MPEG-TS is the fallback. */
     fun liveUrls(stream: IptvStream): List<String> = listOf("m3u8", "ts").map { "${account.base}/live/$codes/${stream.id}.$it" }
@@ -297,6 +300,7 @@ class IptvApi(
 
     private companion object {
         val client by lazy { createHttpClient() }
+        val LIVE_PREFIX = Regex("""^\s*live\s*[:\-–|]\s*""", RegexOption.IGNORE_CASE)
     }
 }
 

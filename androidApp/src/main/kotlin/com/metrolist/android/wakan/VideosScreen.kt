@@ -199,7 +199,7 @@ fun VideosScreen(
             0, 1, 2 -> {
                 if (!signedIn) {
                     // What was started on the phone or on TV goes on without a YouTube account.
-                    val resume = if (WakanParts.videoTab == 0) rememberWakanResume() else null
+                    val resume = if (WakanParts.videoTab == 0) rememberWakanResume(WakanResumePart.VIDEOS) else null
                     LazyColumn(Modifier.fillMaxSize()) {
                         resume?.let { wakanResumeShelf(it) }
                         item(key = "sign-in") {
@@ -220,7 +220,7 @@ fun VideosScreen(
                     val isHome = WakanParts.videoTab == 0
                     val loader = if (isHome) viewModel.home else viewModel.subscriptions
                     LaunchedEffect(loader) { loader.loadIfNeeded() }
-                    val resume = if (isHome) rememberWakanResume() else null
+                    val resume = if (isHome) rememberWakanResume(WakanResumePart.VIDEOS) else null
                     var showHiddenChannels by remember { mutableStateOf(false) }
                     // Counted again whenever the list closes, so showing a channel again updates the link.
                     val hiddenChannelCount by produceState(0, isHome, showHiddenChannels) {

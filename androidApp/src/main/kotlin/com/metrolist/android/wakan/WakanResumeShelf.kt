@@ -228,22 +228,32 @@ class WakanResumeState {
     internal var version by mutableIntStateOf(0)
 }
 
+/** Which part a "Continue" list belongs to: each part only takes up what it plays. */
+enum class WakanResumePart(
+    val kinds: Set<WakanResumeKind>,
+) {
+    VIDEOS(setOf(WakanResumeKind.VIDEO, WakanResumeKind.PHONE)),
+    TV(setOf(WakanResumeKind.TV_FILM, WakanResumeKind.TV_EPISODE)),
+    TV_FILMS(setOf(WakanResumeKind.TV_FILM)),
+    TV_SERIES(setOf(WakanResumeKind.TV_EPISODE)),
+}
+
 @Composable
-fun rememberWakanResume(): WakanResumeState {
+fun rememberWakanResume(part: WakanResumePart): WakanResumeState {
     val state = remember { WakanResumeState() }
     val context = LocalContext.current
     val playerConnection = LocalPlayerConnection.current
     val currentId = playerConnection?.currentSong?.collectAsState()?.value?.id
     val iptvVersion by IptvUpdater.version.collectAsState()
     LaunchedEffect(currentId, iptvVersion, state.version) {
-        state.items = withContext(Dispatchers.IO) { WakanResumeSource.load(context.applicationContext) }
+        state.items = withContext(Dispatchers.IO) { WakanResumeSource.load(context.applicationContext) }.filter { it.kind in part.kinds }
     }
     return state
 }
 
 /**
- * Everything started, whatever it is: a tap goes on from where it was left, the cross takes it off.
- * The same row on the Videos home and in the TV tab.
+ * What this part started: a tap goes on from where it was left, the cross takes it off. The same row
+ * on the Videos home and in the TV tab, each with its own things.
  */
 fun LazyListScope.wakanResumeShelf(state: WakanResumeState) {
     if (state.items.isEmpty()) return
