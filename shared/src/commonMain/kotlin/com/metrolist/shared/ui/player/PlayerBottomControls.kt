@@ -66,6 +66,7 @@ import com.metrolist.shared.ui.components.PlayerConnectedButtonGroup
 import com.metrolist.shared.ui.components.focusOutline
 import com.metrolist.shared.ui.components.formatSleepTimerRemaining
 import com.metrolist.shared.ui.components.playerControlBlend
+import com.metrolist.shared.ui.components.playerControlContentColor
 import com.metrolist.shared.ui.components.playerInactiveControlContainerColor
 import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
@@ -182,7 +183,7 @@ internal fun PlayerBottomControls(
                     colors =
                         IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = playerInactiveControlContainerColor(),
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            contentColor = playerControlContentColor(),
                         ),
                 ) {
                     Icon(
@@ -308,7 +309,7 @@ internal fun PlayerBottomControls(
                     colors =
                         IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = playerInactiveControlContainerColor(),
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            contentColor = playerControlContentColor(),
                         ),
                 ) {
                     Icon(

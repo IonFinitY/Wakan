@@ -11,6 +11,8 @@ import androidx.media3.exoplayer.trackselection.ExoTrackSelection
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import com.metrolist.android.wakan.WakanBuffering
 
+private const val VIDEO_BUFFER_FOR_PLAYBACK_MS = 500
+
 internal fun playbackTargetBufferBytes(hasVideo: Boolean): Int =
     if (hasVideo) {
         WakanBuffering.videoBufferBytes
@@ -18,10 +20,14 @@ internal fun playbackTargetBufferBytes(hasVideo: Boolean): Int =
         WakanBuffering.AUDIO_BUFFER_BYTES
     }
 
-internal fun createPlaybackLoadControl(bufferForPlaybackMs: Int = 2_000): DefaultLoadControl = PlaybackLoadControl(bufferForPlaybackMs)
+internal fun createPlaybackLoadControl(
+    bufferForPlaybackMs: Int = 750,
+    bufferForPlaybackAfterRebufferMs: Int = 2_000,
+): DefaultLoadControl = PlaybackLoadControl(bufferForPlaybackMs, bufferForPlaybackAfterRebufferMs)
 
 private class PlaybackLoadControl(
     bufferForPlaybackMs: Int,
+    bufferForPlaybackAfterRebufferMs: Int,
 ) : DefaultLoadControl(
         DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
         WakanBuffering.MIN_BUFFER_MS,
@@ -30,8 +36,9 @@ private class PlaybackLoadControl(
         20_000,
         bufferForPlaybackMs,
         bufferForPlaybackMs,
-        WakanBuffering.BUFFER_AFTER_REBUFFER_MS,
-        5_000,
+        // Wakan: after a stall, wait for a longer cushion than Metrolist does, or a weak network stalls again at once.
+        maxOf(bufferForPlaybackAfterRebufferMs, WakanBuffering.BUFFER_AFTER_REBUFFER_MS),
+        maxOf(bufferForPlaybackAfterRebufferMs, 5_000),
         C.LENGTH_UNSET,
         false,
         false,
@@ -41,10 +48,12 @@ private class PlaybackLoadControl(
     ) {
     private var usesAudioBursts = false
     private var loadingAudioBurst = false
+    private var usesVideoTracks = false
 
     override fun onPrepared(playerId: PlayerId) {
         usesAudioBursts = false
         loadingAudioBurst = false
+        usesVideoTracks = false
         super.onPrepared(playerId)
     }
 
@@ -62,12 +71,30 @@ private class PlaybackLoadControl(
         val isNetworkAudioUri =
             uri?.scheme in listOf("http", "https") ||
                 (uri?.scheme == "metrolist" && uri.host == "sabr")
+        val hasVideoTrack = trackSelections.any { it?.trackGroup?.type == C.TRACK_TYPE_VIDEO }
+        usesVideoTracks = hasVideoTrack
         usesAudioBursts =
             isNetworkAudioUri &&
             trackSelections.any { it?.trackGroup?.type == C.TRACK_TYPE_AUDIO } &&
-            trackSelections.none { it?.trackGroup?.type == C.TRACK_TYPE_VIDEO }
+            !hasVideoTrack
         loadingAudioBurst = false
         super.onTracksSelected(parameters, trackGroups, trackSelections)
+    }
+
+    override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
+        if (super.shouldStartPlayback(parameters)) return true
+        if (!usesVideoTracks) return false
+        val bufferedDurationUs =
+            Util.getPlayoutDurationForMediaDuration(parameters.bufferedDurationUs, parameters.playbackSpeed)
+        val minBufferDurationUs =
+            (if (parameters.rebuffering) WakanBuffering.BUFFER_AFTER_REBUFFER_MS else VIDEO_BUFFER_FOR_PLAYBACK_MS) * 1000L
+        val targetMinBufferDurationUs =
+            if (parameters.targetLiveOffsetUs != C.TIME_UNSET) {
+                minOf(parameters.targetLiveOffsetUs / 2, minBufferDurationUs)
+            } else {
+                minBufferDurationUs
+            }
+        return bufferedDurationUs >= targetMinBufferDurationUs
     }
 
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {

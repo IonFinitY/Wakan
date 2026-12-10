@@ -262,6 +262,14 @@ fun LibraryScreen(
                     LibraryFilterType.PODCASTS -> {
                         LibraryFilter.PODCASTS
                     }
+
+                    LibraryFilterType.DOWNLOADED -> {
+                        LibraryFilter.DOWNLOADED
+                    }
+
+                    LibraryFilterType.LIKED -> {
+                        LibraryFilter.LIKED
+                    }
                 },
             )
         }
@@ -480,6 +488,8 @@ fun LibraryScreen(
                 LibraryFilter.ARTISTS -> LibraryFilterType.ARTISTS
                 LibraryFilter.ALBUMS -> LibraryFilterType.ALBUMS
                 LibraryFilter.PODCASTS -> LibraryFilterType.PODCASTS
+                LibraryFilter.DOWNLOADED -> LibraryFilterType.DOWNLOADED
+                LibraryFilter.LIKED -> LibraryFilterType.LIKED
             }
     }
 
@@ -527,6 +537,7 @@ fun LibraryScreen(
                     text = libraryContentText(),
                     items = uiState.items,
                     albumItems = uiState.albums,
+                    downloadedItems = uiState.downloadedSongs,
                     autoPlaylists = autoPlaylists,
                     hiddenItemKeys = hiddenItemKeys,
                     isLoading = uiState.isLoading,

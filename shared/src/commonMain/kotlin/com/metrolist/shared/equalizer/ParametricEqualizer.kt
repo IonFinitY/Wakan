@@ -24,6 +24,7 @@ const val MAX_AUDIO_BOOST_DB = 12.0
 class ParametricEqualizer(
     private val sampleRate: Int,
     private val channelCount: Int,
+    initialBufferFrames: Int = sampleRate / 10,
 ) {
     private var profile: EqualizerProfile? = null
 
@@ -52,7 +53,7 @@ class ParametricEqualizer(
     private val releaseDecay = exp(-1.0 / (sampleRate * LIMITER_RELEASE_SECONDS))
     var gainReductionDb = 0.0
         private set
-    private var processingBuffer = DoubleArray((sampleRate / 10 * channelCount).coerceAtLeast(1))
+    private var processingBuffer = DoubleArray((initialBufferFrames * channelCount).coerceAtLeast(1))
 
     fun update(profile: EqualizerProfile?): Boolean {
         if (profile !== this.profile) {
@@ -133,6 +134,9 @@ class ParametricEqualizer(
         activeFilters.isEmpty() && preampGain == 1.0 && outputGainDb == 0.0 && spatial?.isActive != true &&
             peakEnvelope <= LIMITER_CEILING && sustainedOverloadRatio == 0.0
 
+    /** Unity float PCM can bypass DSP when the limiter is idle and every sample stays within full scale. */
+    fun canBypassUnityFloat(outputGainDb: Double = 0.0): Boolean = canBypassPcm16(outputGainDb) && peakHoldFrames == 0
+
     fun processPcm16(
         samples: ShortArray,
         count: Int = samples.size,
@@ -157,6 +161,19 @@ class ParametricEqualizer(
         count: Int = samples.size,
         outputGainDb: Double = 0.0,
     ) {
+        if (canBypassUnityFloat(outputGainDb)) {
+            var inRange = true
+            for (i in 0 until count) {
+                if (samples[i] !in -1f..1f) {
+                    inRange = false
+                    break
+                }
+            }
+            if (inRange) {
+                gainReductionDb = 0.0
+                return
+            }
+        }
         val outputGain = 10.0.pow(outputGainDb.coerceIn(MIN_AUDIO_PREAMP_DB, MAX_AUDIO_BOOST_DB) / 20.0)
         val identityConfig = activeFilters.isEmpty() && preampGain == 1.0 && outputGain == 1.0
         if (processingBuffer.size < count) processingBuffer = DoubleArray(count)
