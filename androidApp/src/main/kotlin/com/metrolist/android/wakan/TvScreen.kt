@@ -216,10 +216,9 @@ fun TvScreen(
     }
 }
 
-/** The line over the list: filters, when the lists were updated, and the subscription's settings. */
+/** The line over the list: its filters, and the lists' update while it runs. */
 @Composable
 internal fun TvFilterBar(filters: @Composable (Modifier) -> Unit) {
-    val account = remember { IptvAccounts.current() } ?: return
     DisposableEffect(Unit) {
         WakanTvSession.contentFocusAttached = true
         onDispose { WakanTvSession.contentFocusAttached = false }
@@ -229,64 +228,10 @@ internal fun TvFilterBar(filters: @Composable (Modifier) -> Unit) {
         modifier = Modifier.focusRequester(WakanTvSession.contentFocus).focusGroup(),
     ) {
         filters(Modifier.weight(1f))
-        TvUpdateBar(account)
-        // The subscription: change it, send it to a TV, or forget it.
-        val openSetup = LocalTvOpenSetup.current
-        IconButton(onClick = openSetup, modifier = Modifier.tvFocusHighlight(CircleShape)) {
-            Icon(MetrolistIcons.Outlined.Settings, contentDescription = stringResource(Res.string.wakan_iptv_setup_title))
-        }
-    }
-}
-
-/** "Updated 2 hours ago" and the update button, or what the update is doing while it runs. */
-@Composable
-private fun TvUpdateBar(
-    account: IptvAccount,
-    modifier: Modifier = Modifier,
-) {
-    val step by IptvUpdater.step.collectAsState()
-    val failed by IptvUpdater.failed.collectAsState()
-    val version by IptvUpdater.version.collectAsState()
-    val running = step
-    val updated = produceState<Long?>(null, version) { value = withContext(Dispatchers.IO) { IptvCatalogs.updatedAt() } }.value
-    // Short: "1 hr. ago" beside the button; the steps and the failure are told by its description.
-    val description =
-        when {
-            running != null ->
-                stringResource(
-                    when (running) {
-                        IptvUpdateStep.LIVE -> Res.string.wakan_iptv_updating_live
-                        IptvUpdateStep.MOVIES -> Res.string.wakan_iptv_updating_movies
-                        IptvUpdateStep.SERIES -> Res.string.wakan_iptv_updating_series
-                        IptvUpdateStep.GUIDE -> Res.string.wakan_iptv_updating_guide
-                    },
-                )
-            failed -> stringResource(Res.string.wakan_iptv_update_failed)
-            else -> stringResource(Res.string.wakan_iptv_update)
-        }
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        // On an upright phone the themes need the room: the button alone says it can update.
-        if (running == null && updated != null && LocalConfiguration.current.screenWidthDp >= 600) {
-            Text(
-                DateUtils
-                    .getRelativeTimeSpanString(updated, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE)
-                    .toString(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-        }
-        if (running != null) {
-            CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 3.dp)
-        } else {
-            IconButton(onClick = { IptvUpdater.start(account) }, modifier = Modifier.tvFocusHighlight(CircleShape)) {
-                Icon(
-                    MetrolistIcons.Filled.Refresh,
-                    contentDescription = description,
-                    tint = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
+        // The lists update on their own once a day; updating by hand and the subscription are in Wakan's
+        // settings. Only an update running shows here.
+        val running by IptvUpdater.step.collectAsState()
+        if (running != null) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 3.dp)
     }
 }
 
