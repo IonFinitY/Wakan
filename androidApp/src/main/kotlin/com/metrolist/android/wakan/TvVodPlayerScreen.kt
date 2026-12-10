@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -82,15 +83,17 @@ fun TvVodPlayerScreen(
     subtitles: String?,
     onNavigateBack: () -> Unit,
     onOpenEpisode: (id: Long, extension: String?, title: String, subtitles: String?) -> Unit,
+    // Wakan: kept playing out of sight while the user goes elsewhere in the app.
+    reduced: Boolean = false,
 ) {
     val context = LocalContext.current
-    WakanVideoFrameRate()
+    if (!reduced) WakanVideoFrameRate()
     val account = remember { IptvAccounts.current() } ?: return
     val api = remember(account) { IptvApi(account) }
     var failed by remember { mutableStateOf(false) }
     // Kept with the place it was left, for the "Continue" list to show it and open it again.
     val resumeInfo = remember(title, extension, subtitles) { IptvResume.Info(title, extension, subtitles) }
-    FullscreenLandscape()
+    if (!reduced) FullscreenLandscape()
     // French subtitles from the internet, for films the provider gives without them.
     val internetSubs by produceState(emptyList<IptvSubtitle>(), subtitles) {
         wakanIptvLog(context, "subtitles ref=$subtitles")
@@ -152,7 +155,7 @@ fun TvVodPlayerScreen(
             )
         }
     }
-    PauseLocalMusic()
+    StopLocalPlayback()
 
     val player =
         remember {
@@ -188,6 +191,17 @@ fun TvVodPlayerScreen(
     fun savePhonePlace() {
         if (!phonePlays || player.currentMediaItem == null || player.currentPosition <= 0) return
         IptvResume.save(id, episode, player.currentPosition, player.duration.coerceAtLeast(0), resumeInfo)
+    }
+
+    // What the bar shows while the user is elsewhere.
+    SideEffect {
+        WakanTvPlaying.title = title
+        WakanTvPlaying.image = null
+        WakanTvPlaying.player = player
+        WakanTvPlaying.resume = {
+            player.playWhenReady = true
+            if (player.playbackState == Player.STATE_IDLE) player.prepare()
+        }
     }
 
     // Home, another app or the screen off: the film pauses where it is, and waits for the user.
@@ -429,6 +443,7 @@ fun TvVodPlayerScreen(
                         this.player = player
                     }
                 },
+                update = { it.keepScreenOn = !reduced },
                 modifier = Modifier.fillMaxSize(),
             )
         }

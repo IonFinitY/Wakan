@@ -47,52 +47,12 @@ fun PlayerConnection.playVideos(
     startIndex: Int = 0,
 ) {
     if (videos.isEmpty()) return
-    WakanPausedMusic.keep(this)
     playQueue(
         songs = videos.map(WakanVideo::toSongItem),
         startIndex = startIndex.coerceIn(videos.indices),
         finite = true,
         startVideo = true,
     )
-}
-
-/**
- * The music a video took the player from. Videos and music share one player: a video pauses the music
- * rather than losing it, and back in Music with the video stopped, the music is there again, paused
- * where it was.
- */
-object WakanPausedMusic {
-    private class Kept(
-        val songs: List<SongItem>,
-        val index: Int,
-        val positionMs: Long,
-    )
-
-    @Volatile
-    private var kept: Kept? = null
-
-    /** A video is about to start: the music playing, if any, is kept (a video after a video keeps the first music). */
-    fun keep(connection: PlayerConnection) {
-        val song = connection.currentSong.value ?: return
-        if (WakanPlaybackStart.isVideo(song)) return
-        val queue = connection.queueSnapshot.value
-        if (queue.currentIndex !in queue.displayedItems.indices) return
-        kept = Kept(queue.displayedItems, queue.currentIndex, connection.currentPositionMs())
-    }
-
-    /** In Music, with the video stopped: the music kept comes back, paused. False when there was nothing to bring back. */
-    fun restore(connection: PlayerConnection): Boolean {
-        val music = kept ?: return false
-        // Music started since: the one kept is not wanted any more.
-        if (!WakanPlaybackStart.isVideo(connection.currentSong.value)) {
-            kept = null
-            return false
-        }
-        if (connection.wantsPlaybackState.value) return false
-        kept = null
-        connection.restorePausedQueue(music.songs, music.index, music.positionMs)
-        return true
-    }
 }
 
 /** Shorts handed from a list to the full-screen Shorts pager (navigation routes only carry the start ID). */

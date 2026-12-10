@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -115,9 +116,11 @@ import java.util.Date
 fun TvPlayerScreen(
     channelKey: String,
     onNavigateBack: () -> Unit,
+    // Wakan: kept playing out of sight while the user goes elsewhere in the app.
+    reduced: Boolean = false,
 ) {
     val context = LocalContext.current
-    WakanVideoFrameRate()
+    if (!reduced) WakanVideoFrameRate()
     val account = remember { IptvAccounts.current() } ?: return
     // Null while loading; a failure (no network, provider down) says so instead of loading forever.
     val catalog by produceState<Result<IptvLiveCatalog>?>(null) {
@@ -148,10 +151,10 @@ fun TvPlayerScreen(
     var failed by remember { mutableStateOf(false) }
     var favoriteVersion by remember { mutableIntStateOf(0) }
 
-    FullscreenLandscape()
+    if (!reduced) FullscreenLandscape()
 
     // Live TV and music never play together.
-    PauseLocalMusic()
+    StopLocalPlayback()
 
     val api = remember(account) { IptvApi(account) }
     val quality = remember { if (context.isAndroidTv()) IptvLive.TV_QUALITY else IptvLive.PHONE_QUALITY }
@@ -185,6 +188,14 @@ fun TvPlayerScreen(
         player.seekToDefaultPosition()
         player.playWhenReady = true
         player.prepare()
+    }
+
+    // What the bar shows while the user is elsewhere.
+    SideEffect {
+        WakanTvPlaying.title = current.name
+        WakanTvPlaying.image = current.logo
+        WakanTvPlaying.player = player
+        WakanTvPlaying.resume = ::resumeLive
     }
 
     // Home, another app or the screen off: the sound stops (nothing is kept of a live channel), and the
@@ -323,7 +334,7 @@ fun TvPlayerScreen(
     val zapSwipe = remember { WakanSideSwipe.Step { onStep(it) } }
     val swipes = rememberWakanSwipes()
 
-    BackHandler(enabled = listOpen) {
+    BackHandler(enabled = listOpen && !reduced) {
         listOpen = false
         preview = null
     }
@@ -334,7 +345,7 @@ fun TvPlayerScreen(
     val barFocus = remember { FocusRequester() }
     var barShown by remember { mutableStateOf(false) }
     var barFocused by remember { mutableStateOf(false) }
-    BackHandler(enabled = barFocused) { runCatching { focus.requestFocus() } }
+    BackHandler(enabled = barFocused && !reduced) { runCatching { focus.requestFocus() } }
 
     Box(
         Modifier
@@ -434,6 +445,7 @@ fun TvPlayerScreen(
                         this.player = player
                     }
                 },
+                update = { it.keepScreenOn = !reduced },
                 modifier = Modifier.fillMaxSize(),
             )
         }
