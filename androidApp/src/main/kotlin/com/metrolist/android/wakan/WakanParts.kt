@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -96,7 +97,24 @@ object WakanParts {
         LaunchedEffect(tab) {
             if (tab == Screen.Home || tab == Screen.Library) musicRoot = tab
         }
+        // The search belongs to the part that opened it.
+        val searched = WakanSearch.part
+        LaunchedEffect(tab, searched) {
+            current = partOf(tab) ?: searched.takeIf { tab == Screen.Search } ?: current
+        }
     }
+
+    /** The part shown, for its colour: the app's colours follow the part, never a song's cover. */
+    var current by mutableStateOf(WakanSearchType.MUSIC)
+        private set
+
+    /** Each part's own colour, the seed of the whole theme while it is shown. */
+    fun seedColor(part: WakanSearchType): Color =
+        when (part) {
+            WakanSearchType.VIDEOS -> Color(0xFFD93B3B)
+            WakanSearchType.TV -> Color(0xFF3B6FD9)
+            else -> Color(0xFFE0892E)
+        }
 
     /**
      * The mini player opens a video playing on the video screen, never in music's player: true when it did.
