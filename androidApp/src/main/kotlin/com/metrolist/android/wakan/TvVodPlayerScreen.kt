@@ -54,6 +54,9 @@ import com.metrolist.shared.generated.resources.wakan_send_title
 import com.metrolist.shared.generated.resources.wakan_tv
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.wakan.iptv.IptvAccounts
+import com.metrolist.shared.wakan.iptv.IptvCatalogs
+import com.metrolist.shared.wakan.iptv.IptvSection
+import com.metrolist.shared.wakan.iptv.IptvVod
 import com.metrolist.shared.wakan.iptv.IptvApi
 import com.metrolist.shared.wakan.iptv.IptvEpisode
 import com.metrolist.shared.wakan.iptv.IptvResume
@@ -61,6 +64,7 @@ import com.metrolist.shared.wakan.iptv.IptvSubtitle
 import com.metrolist.shared.wakan.iptv.IptvSubtitleShifts
 import com.metrolist.shared.wakan.iptv.IptvSubtitleTiming
 import com.metrolist.shared.wakan.iptv.IptvSubtitles
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -193,10 +197,28 @@ fun TvVodPlayerScreen(
         IptvResume.save(id, episode, player.currentPosition, player.duration.coerceAtLeast(0), resumeInfo)
     }
 
+    // The poster the bar shows, from the lists already on the device (never downloaded for this): an
+    // episode shows its series'.
+    val poster by produceState<String?>(null, id, episode, subtitles) {
+        val seriesId = subtitles?.split(':')?.takeIf { it.firstOrNull() == "s" }?.getOrNull(1)?.toLongOrNull()
+        val section = if (episode) IptvSection.SERIES else IptvSection.MOVIES
+        val wanted = if (episode) seriesId else id
+        if (wanted == null || !IptvCatalogs.has(section)) return@produceState
+        value =
+            try {
+                val catalog = if (episode) IptvVod.series(account) else IptvVod.movies(account)
+                catalog.shows.firstOrNull { it.id == wanted }?.poster
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+    }
+
     // What the bar shows while the user is elsewhere.
     SideEffect {
         WakanTvPlaying.title = title
-        WakanTvPlaying.image = null
+        WakanTvPlaying.image = poster
         WakanTvPlaying.player = player
         WakanTvPlaying.resume = {
             player.playWhenReady = true

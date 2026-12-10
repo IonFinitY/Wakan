@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -184,13 +185,22 @@ fun WakanTvBar(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxSize().clickable { WakanTvPlaying.expand(navigator) }.padding(horizontal = 12.dp),
         ) {
+            // A channel's logo is wide, a film's poster tall.
+            val poster = WakanTvPlaying.route is Screen.TvVodPlayer && WakanTvPlaying.image != null
             Box(
-                Modifier.size(width = 64.dp, height = 40.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface),
+                Modifier
+                    .size(width = if (poster) 40.dp else 64.dp, height = if (poster) 56.dp else 40.dp)
+                    .clip(RoundedCornerShape(if (poster) 6.dp else 8.dp))
+                    .background(MaterialTheme.colorScheme.surface),
                 contentAlignment = Alignment.Center,
             ) {
                 val image = WakanTvPlaying.image
                 if (image != null) {
-                    TvImage(url = image, modifier = Modifier.fillMaxSize().padding(4.dp))
+                    TvImage(
+                        url = image,
+                        contentScale = if (poster) ContentScale.Crop else ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().padding(if (poster) 0.dp else 4.dp),
+                    )
                 } else {
                     Icon(MetrolistIcons.Filled.Tv, contentDescription = null)
                 }
