@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import com.metrolist.android.ui.component.tabContentTopPadding
-import com.metrolist.shared.ui.components.ChipShelf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -44,12 +43,8 @@ import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.wakan_empty
 import com.metrolist.shared.generated.resources.wakan_load_error
-import com.metrolist.shared.generated.resources.wakan_shorts
 import com.metrolist.shared.generated.resources.wakan_sign_in
 import com.metrolist.shared.generated.resources.wakan_sign_in_required
-import com.metrolist.shared.generated.resources.wakan_tab_home
-import com.metrolist.shared.generated.resources.wakan_tab_search
-import com.metrolist.shared.generated.resources.wakan_tab_subscriptions
 import com.metrolist.shared.wakan.WakanVideo
 import com.metrolist.shared.wakan.WakanVideoPage
 import com.metrolist.shared.wakan.WakanVideoRepository
@@ -170,7 +165,6 @@ class WakanFeedLoader(
 class VideosViewModel : ViewModel() {
     val home = WakanFeedLoader(viewModelScope) { WakanVideoRepository.home(it) }
     val subscriptions = WakanFeedLoader(viewModelScope) { WakanVideoRepository.subscriptions(it) }
-    var selectedTab by mutableIntStateOf(0)
 }
 
 @Composable
@@ -180,21 +174,12 @@ fun VideosScreen(
     onOpenChannel: (String) -> Unit,
     onSignIn: () -> Unit,
     onOpenWrapped: () -> Unit,
-    onOpenSearch: () -> Unit,
     viewModel: VideosViewModel = viewModel { VideosViewModel() },
 ) {
     val playerConnection = LocalPlayerConnection.current
     val context = LocalContext.current
     remember(context) { installWakanDebugSink(context.applicationContext) }
     val signedIn = WakanVideoRepository.isSignedIn
-    val tabs =
-        listOf(
-            stringResource(Res.string.wakan_tab_home),
-            stringResource(Res.string.wakan_shorts),
-            stringResource(Res.string.wakan_tab_subscriptions),
-            stringResource(Res.string.wakan_tab_search),
-        )
-
     fun playVideo(video: WakanVideo) {
         playerConnection?.playVideos(listOf(video))
         onOpenVideo(video.id)
@@ -208,27 +193,13 @@ fun VideosScreen(
         onOpenShorts(short.id)
     }
 
-    // Wakan: laid out like the Music tab: the app bar above (title "Videos"), then a row of chips.
+    // Wakan: laid out like the Music tab: the app bar above, with the title "Videos" and its tabs.
     Column(Modifier.fillMaxSize().padding(top = tabContentTopPadding())) {
-        ChipShelf(
-            options = tabs.indices.toList(),
-            selectedOption = viewModel.selectedTab,
-            // Search is the app's one search, opened on videos.
-            onSelectionChange = { index ->
-                when (index) {
-                    null -> Unit
-                    SEARCH_TAB -> onOpenSearch()
-                    else -> viewModel.selectedTab = index
-                }
-            },
-            label = { tabs[it] },
-            selectionRequired = true,
-        )
-        when (viewModel.selectedTab) {
+        when (WakanParts.videoTab) {
             0, 1, 2 -> {
                 if (!signedIn) {
                     // What was started on the phone or on TV goes on without a YouTube account.
-                    val resume = if (viewModel.selectedTab == 0) rememberWakanResume() else null
+                    val resume = if (WakanParts.videoTab == 0) rememberWakanResume() else null
                     LazyColumn(Modifier.fillMaxSize()) {
                         resume?.let { wakanResumeShelf(it) }
                         item(key = "sign-in") {
@@ -239,14 +210,14 @@ fun VideosScreen(
                             )
                         }
                     }
-                } else if (viewModel.selectedTab == 1) {
+                } else if (WakanParts.videoTab == 1) {
                     WakanShortsTab(
                         home = viewModel.home,
                         subscriptions = viewModel.subscriptions,
                         onShortClick = ::openShort,
                     )
                 } else {
-                    val isHome = viewModel.selectedTab == 0
+                    val isHome = WakanParts.videoTab == 0
                     val loader = if (isHome) viewModel.home else viewModel.subscriptions
                     LaunchedEffect(loader) { loader.loadIfNeeded() }
                     val resume = if (isHome) rememberWakanResume() else null
@@ -405,6 +376,5 @@ private fun WakanShortsTab(
     }
 }
 
-private const val SEARCH_TAB = 3
 private const val MIN_SHORTS = 24
 private const val MAX_HOME_PAGES_FOR_SHORTS = 6

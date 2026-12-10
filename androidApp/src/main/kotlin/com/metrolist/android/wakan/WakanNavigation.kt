@@ -26,7 +26,6 @@ fun EntryProviderScope<NavKey>.wakanVideoEntries(
             onOpenChannel = { navigator.navigate(Screen.VideoChannel(it)) },
             onSignIn = { navigator.navigate(Screen.Login) },
             onOpenWrapped = { navigator.navigate(Screen.VideoWrapped) },
-            onOpenSearch = { WakanSearch.open(navigator, WakanSearchType.VIDEOS) },
         )
     }
     entry<Screen.Tv>(metadata = navTabMetadata) {
@@ -34,7 +33,6 @@ fun EntryProviderScope<NavKey>.wakanVideoEntries(
             onOpenChannel = { navigator.navigate(Screen.TvPlayer(it.key)) },
             onOpenShow = { navigator.navigate(Screen.TvShow(it.id, it.isSeries)) },
             onOpenSetup = { navigator.navigate(Screen.TvSetup) },
-            onOpenSearch = { WakanSearch.open(navigator, WakanSearchType.TV) },
         )
     }
     entry<Screen.TvActor>(metadata = navTabMetadata + detailViewModelMetadata) { route ->

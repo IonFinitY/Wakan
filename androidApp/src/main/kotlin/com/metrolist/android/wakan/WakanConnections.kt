@@ -83,7 +83,7 @@ import com.metrolist.shared.generated.resources.wakan_iptv_updating_movies
 import com.metrolist.shared.generated.resources.wakan_iptv_updating_series
 import com.metrolist.shared.generated.resources.wakan_pc_entry
 import com.metrolist.shared.generated.resources.wakan_send_stop_tv
-import com.metrolist.shared.generated.resources.wakan_send_title
+import com.metrolist.shared.generated.resources.search
 import com.metrolist.shared.generated.resources.wakan_settings_open
 import com.metrolist.shared.listentogether.ListenTogetherConnectionState
 import com.metrolist.shared.listentogether.ListenTogetherRoomRole
@@ -109,8 +109,7 @@ import java.util.Locale
 
 /**
  * One place for everything Wakan connects to: the TV, the PC screen, listening together, the IPTV
- * subscription and the headphones. Reached from the profile menu, the Music, Videos and TV tabs' bar,
- * and the "send to" choice.
+ * subscription. Reached from the Music, Videos and TV parts' bar and the "send to" choice.
  */
 object WakanConnections {
     private val requests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -152,30 +151,28 @@ private fun anythingConnected(): Boolean {
     return pc || tv != null || cast.isConnected
 }
 
-/** The Music, Videos and TV tabs' bar: the way to the connections, and on the TV tab "send to". */
+/**
+ * The end of the Music, Videos and TV parts' bar, at the same place in all three: the part's own search,
+ * and the one way to the connections (TV, PC screen, listening together).
+ */
 @Composable
 fun WakanTopBarActions(
     route: Any?,
     floating: Boolean,
 ) {
-    if (route != Screen.Home && route != Screen.Videos && route != Screen.Tv) return
+    val part = WakanParts.partOf(route) ?: return
     val navigator = LocalNavigator.current
     val connected = anythingConnected()
-    // "Send to" the PC screen or a TV, for all of IPTV, before opening anything.
-    if (route == Screen.Tv) {
-        val sendingTv by WakanSend.tv.collectAsState()
-        val sendingPc by WakanPc.connected.collectAsState()
-        TopBarIconButton(
-            floating = floating,
-            onClick = { WakanSend.open(WakanSend.Iptv(somethingOpen = false)) },
-            modifier = Modifier.tvFocusHighlight(CircleShape, scale = 1.08f, bringIntoView = false),
-        ) {
-            Icon(
-                if (sendingTv != null || sendingPc) MetrolistIcons.Filled.Cast else MetrolistIcons.Outlined.Cast,
-                contentDescription = stringResource(Res.string.wakan_send_title),
-                modifier = Modifier.size(24.dp),
-            )
-        }
+    TopBarIconButton(
+        floating = floating,
+        onClick = { WakanSearch.open(navigator, part) },
+        modifier = Modifier.tvFocusHighlight(CircleShape, scale = 1.08f, bringIntoView = false),
+    ) {
+        Icon(
+            MetrolistIcons.Outlined.Search,
+            contentDescription = stringResource(Res.string.search),
+            modifier = Modifier.size(24.dp),
+        )
     }
     TopBarIconButton(
         floating = floating,
@@ -187,33 +184,6 @@ fun WakanTopBarActions(
             contentDescription = stringResource(Res.string.wakan_connections_title),
             modifier = Modifier.size(24.dp),
         )
-    }
-}
-
-/** The profile menu's way to the connections. */
-@Composable
-fun WakanConnectionsMenuEntry(onClick: () -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp))
-                .tvFocusHighlight(RoundedCornerShape(20.dp))
-                .clickable(onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-    ) {
-        Icon(MetrolistIcons.Filled.Devices, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(Res.string.wakan_connections_title), style = MaterialTheme.typography.titleMedium)
-            Text(
-                stringResource(Res.string.wakan_connections_menu_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
     }
 }
 

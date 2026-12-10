@@ -48,6 +48,8 @@ import com.metrolist.shared.generated.resources.search
 import com.metrolist.shared.generated.resources.settings
 import com.metrolist.shared.generated.resources.statistics
 import com.metrolist.shared.settings.Settings
+import com.metrolist.android.wakan.WakanParts
+import com.metrolist.android.wakan.WakanSearch
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
@@ -145,9 +147,14 @@ fun MetrolistNavigationScaffold(
             visibleNavigationItems()
         }
     val layoutDirection = LocalLayoutDirection.current
+    // Wakan: the library is in Music, and each part's search lights its part.
     val selectedScreen =
         (navigationState.currentRoute.takeIf { it in screens } ?: navigationState.topLevelRoute)
-            .takeIf { it in screens } ?: screens.first()
+            .takeIf { it in screens }
+            ?: navigationState.topLevelRoute
+                .let { if (it == Screen.Search) WakanParts.screenOf(WakanSearch.part) else WakanParts.partOf(it)?.let(WakanParts::screenOf) }
+                ?.takeIf { it in screens }
+            ?: screens.first()
     val items =
         screens.mapNotNull { screen ->
             val label = screen.labelRes?.let { stringResource(it) } ?: return@mapNotNull null
@@ -204,11 +211,18 @@ fun MetrolistNavigationScaffold(
                 suppressSearchClick = false
             } else {
                 hapticManager.perform(HapticEvent.PRESS)
+                // Wakan: Music goes back to its tab left last, its home or its library.
+                val target =
+                    if (screen == Screen.Home && !useDesktopUi) {
+                        navigationState.topLevelRoute.takeIf { it == Screen.Home || it == Screen.Library } ?: WakanParts.musicRoot
+                    } else {
+                        screen
+                    }
                 val shouldScrollToTop =
-                    navigationState.topLevelRoute == screen &&
-                        (screen == Screen.Home || screen == Screen.Library)
-                navigator.navigate(screen)
-                if (shouldScrollToTop) onScrollToTop(screen)
+                    navigationState.topLevelRoute == target &&
+                        (target == Screen.Home || target == Screen.Library)
+                navigator.navigate(target)
+                if (shouldScrollToTop) onScrollToTop(target)
             }
         },
         modifier = modifier.background(containerColor),
@@ -259,26 +273,15 @@ fun MetrolistNavigationScaffold(
     )
 }
 
-private fun floatingNavigationItems(): List<Screen> =
-    buildList {
-        if (Settings.shared.showBottomNavHome) add(Screen.Home)
-        add(Screen.Videos)
-        // Wakan: the TV tab only exists once an IPTV subscription is set up.
-        if (Settings.shared.wakanIptvAccount.isNotBlank()) add(Screen.Tv)
-        if (Settings.shared.showBottomNavLibrary) add(Screen.Library)
-        if (Settings.shared.showBottomNavSearch) add(Screen.Search)
-        if (isEmpty()) add(Screen.EasterEgg)
-    }
+// Wakan: three parts, Music, Videos and TV; the library is in Music, and each part has its own search.
+private fun floatingNavigationItems(): List<Screen> = visibleNavigationItems()
 
 private fun visibleNavigationItems(): List<Screen> =
     buildList {
-        if (Settings.shared.showBottomNavHome) add(Screen.Home)
+        add(Screen.Home)
         add(Screen.Videos)
-        // Wakan: the TV tab only exists once an IPTV subscription is set up.
+        // The TV part only exists once an IPTV subscription is set up.
         if (Settings.shared.wakanIptvAccount.isNotBlank()) add(Screen.Tv)
-        if (Settings.shared.showBottomNavSearch) add(Screen.Search)
-        if (Settings.shared.showBottomNavLibrary) add(Screen.Library)
-        if (isEmpty()) add(Screen.EasterEgg)
     }
 
 private fun Modifier.navigationLongPress(

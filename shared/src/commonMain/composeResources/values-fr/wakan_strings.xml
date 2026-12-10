@@ -94,11 +94,12 @@
     <string name="wakan_iptv_theme_general">Généralistes</string>
     <string name="wakan_iptv_theme_news">Info</string>
     <string name="wakan_iptv_theme_sport">Sport</string>
-    <string name="wakan_iptv_theme_cinema">Films et séries</string>
-    <string name="wakan_iptv_theme_kids">Enfants</string>
+    <string name="wakan_iptv_theme_cinema">Cinéma</string>
+    <string name="wakan_iptv_theme_kids">Jeunesse</string>
     <string name="wakan_iptv_theme_docs">Documentaires</string>
     <string name="wakan_iptv_theme_music">Musique</string>
     <string name="wakan_iptv_theme_other">Autres</string>
+    <string name="wakan_iptv_favorites_empty">Appui long sur une chaîne pour l’ajouter à vos favoris.</string>
     <string name="wakan_iptv_loading_error">Impossible de charger les chaînes.</string>
     <string name="wakan_iptv_add_favorite">Ajouter aux favoris</string>
     <string name="wakan_iptv_remove_favorite">Retirer des favoris</string>
@@ -258,7 +259,9 @@
     <string name="wakan_settings_iptv_language">Langue des films et séries</string>
     <string name="wakan_settings_iptv_update">Mettre à jour les listes</string>
     <string name="wakan_conn_lt_title">Écouter ensemble</string>
-    <string name="wakan_search_hint">Chercher musique, vidéos, TV</string>
+    <string name="wakan_search_hint">Chercher de la musique</string>
+    <string name="wakan_search_hint_videos">Chercher des vidéos</string>
+    <string name="wakan_search_hint_tv">Chercher chaînes, films, séries</string>
     <string name="wakan_search_all">Tout</string>
     <string name="wakan_search_music">Musique</string>
     <string name="wakan_search_videos">Vidéos</string>

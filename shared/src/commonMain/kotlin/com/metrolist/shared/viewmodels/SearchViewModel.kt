@@ -57,8 +57,11 @@ class SearchViewModel(
     private var localSearchHistory = emptyList<String>()
     private var historySession = repository.sessionSnapshot()
 
-    // Wakan: while the app looks only through its TV lists, nothing goes to YouTube until music is shown.
+    // Wakan: in the Videos and TV searches, no music search goes to YouTube until music is shown.
     var holdOnlineSearch = false
+
+    // Wakan: and in the TV search, not even the suggestions.
+    var holdSuggestions = false
     private var onlineSearchHeld = false
 
     init {
@@ -110,8 +113,8 @@ class SearchViewModel(
         filterJob?.cancel()
         cancelLoadMore()
         // Held back (Wakan's TV search), the suggestions of an earlier query would stay frozen.
-        _uiState.update { state -> queryChangeState(state, newQuery).let { if (holdOnlineSearch) it.copy(searchSuggestions = null) else it } }
-        if (newQuery.length >= 2 && !holdOnlineSearch) {
+        _uiState.update { state -> queryChangeState(state, newQuery).let { if (holdSuggestions) it.copy(searchSuggestions = null) else it } }
+        if (newQuery.length >= 2 && !holdSuggestions) {
             suggestionsJob =
                 scope.launch {
                     delay(300L.milliseconds)
