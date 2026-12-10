@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -108,7 +110,8 @@ private fun WakanSleepTimerDialog(onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text(stringResource(Res.string.sleep_timer)) },
         text = {
-            Column {
+            // Scrolls: in landscape the six durations do not fit.
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (endsAt != null) {
                     Text(
                         stringResource(Res.string.sleep_timer_remaining, DateUtils.formatElapsedTime(((endsAt - now) / 1000).coerceAtLeast(0))),
