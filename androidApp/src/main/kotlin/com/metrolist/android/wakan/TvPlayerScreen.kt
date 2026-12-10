@@ -704,6 +704,7 @@ private fun InfoBar(
                     contentDescription = stringResource(Res.string.wakan_send_title),
                     onClick = onSend,
                 )
+                WakanSleepTimerButton()
             }
             if (channel.logo == null && programs.isNullOrEmpty()) return@Box
             Row(
