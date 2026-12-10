@@ -350,4 +350,5 @@
     <string name="wakan_sound_forget">Forget</string>
     <string name="wakan_sound_advanced">Advanced equalizer</string>
     <string name="wakan_sound_advanced_desc">Create your own profile, then pick it above</string>
+    <string name="wakan_sound_find_devices">Show all my Bluetooth devices</string>
 </resources>

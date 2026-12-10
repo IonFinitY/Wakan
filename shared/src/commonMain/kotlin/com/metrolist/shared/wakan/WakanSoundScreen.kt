@@ -59,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.metrolist.shared.equalizer.EqualizerPreset
@@ -91,6 +92,7 @@ import com.metrolist.shared.generated.resources.wakan_sound_auto
 import com.metrolist.shared.generated.resources.wakan_sound_auto_desc
 import com.metrolist.shared.generated.resources.wakan_sound_devices
 import com.metrolist.shared.generated.resources.wakan_sound_devices_desc
+import com.metrolist.shared.generated.resources.wakan_sound_find_devices
 import com.metrolist.shared.generated.resources.wakan_sound_forget
 import com.metrolist.shared.generated.resources.wakan_sound_immersion
 import com.metrolist.shared.generated.resources.wakan_sound_in_use
@@ -174,6 +176,8 @@ fun WakanSoundScreen(
         version++
     }
     val output by WakanHeadphones.name.collectAsState()
+    val found by WakanHeadphones.changes.collectAsState()
+    val pairedHidden by WakanHeadphones.pairedHidden.collectAsState()
     var advanced by remember { mutableStateOf(false) }
     if (advanced) {
         MetroEqDialog(onDismiss = {
@@ -223,21 +227,26 @@ fun WakanSoundScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            DeviceList(output, version, onChange = ::changed)
-            Section(stringResource(Res.string.wakan_sound_advanced))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(Res.string.wakan_sound_advanced_desc),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(8.dp))
-                FilledTonalButton(onClick = { advanced = true }) {
-                    Icon(MetrolistIcons.Outlined.Equalizer, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(Res.string.wakan_sound_advanced))
+            if (pairedHidden) {
+                WakanHeadphones.rememberPairedRequest?.invoke()?.let { ask ->
+                    FilledTonalButton(onClick = ask, modifier = Modifier.padding(top = 8.dp)) {
+                        Icon(MetrolistIcons.Outlined.Devices, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(Res.string.wakan_sound_find_devices))
+                    }
                 }
+            }
+            DeviceList(output, version + found, onChange = ::changed)
+            Section(stringResource(Res.string.wakan_sound_advanced))
+            Text(
+                stringResource(Res.string.wakan_sound_advanced_desc),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FilledTonalButton(onClick = { advanced = true }, modifier = Modifier.padding(top = 8.dp)) {
+                Icon(MetrolistIcons.Outlined.Equalizer, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(Res.string.wakan_sound_advanced))
             }
             Spacer(Modifier.padding(bottom = 24.dp))
         }
@@ -427,38 +436,47 @@ private fun DeviceList(
         listOf(
             WakanDeviceProfiles.NONE to stringResource(Res.string.wakan_corr_none),
         ) + WakanDeviceProfiles.builtIn.map { it to stringResource(builtInName(it)) } +
-            EqualizerProfiles.profiles.map { it.id to it.name }
+            EqualizerProfiles.profiles.map { it.id to shortName(it.name) }
     for (name in names) {
         val correction = WakanAudio.correctionFor(name)
-        Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(deviceIcon(name), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(name.ifEmpty { stringResource(Res.string.wakan_sound_phone) }, style = MaterialTheme.typography.bodyLarge)
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(deviceIcon(name), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        name.ifEmpty { stringResource(Res.string.wakan_sound_phone) },
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
                     if (name == output) {
+                        Spacer(Modifier.width(8.dp))
                         Text(
                             stringResource(Res.string.wakan_sound_in_use),
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
                 }
-                Choice(current = options.firstOrNull { it.first == correction }?.second ?: correction, options = options) {
-                    WakanAudio.setCorrection(name, it)
+                Choice(
+                    current = options.firstOrNull { it.first == correction }?.second ?: correction,
+                    options = options + listOfNotNull((FORGET to stringResource(Res.string.wakan_sound_forget)).takeIf { name.isNotEmpty() && name != output }),
+                ) {
+                    if (it == FORGET) WakanAudio.forgetDevice(name) else WakanAudio.setCorrection(name, it)
                     onChange()
-                }
-                if (name.isNotEmpty() && name != output) {
-                    TextButton(onClick = {
-                        WakanAudio.forgetDevice(name)
-                        onChange()
-                    }) { Text(stringResource(Res.string.wakan_sound_forget)) }
                 }
             }
         }
         HorizontalDivider()
     }
 }
+
+private const val FORGET = "\u0000forget"
+
+// "SoundPeats Air5 (ANC on, SoundPEATS Classic)" reads "SoundPeats Air5".
+private fun shortName(name: String): String = name.replace(Regex("""\s*\([^)]*\)"""), "").trim().ifEmpty { name }
 
 /** A value that opens the list of the others when tapped. */
 @Composable
@@ -527,7 +545,7 @@ private fun correctionName(id: String): String =
     when {
         id == WakanDeviceProfiles.NONE -> stringResource(Res.string.wakan_corr_none)
         id in WakanDeviceProfiles.builtIn -> stringResource(builtInName(id))
-        else -> EqualizerProfiles.profiles.firstOrNull { it.id == id }?.name ?: stringResource(Res.string.wakan_corr_none)
+        else -> EqualizerProfiles.profiles.firstOrNull { it.id == id }?.name?.let(::shortName) ?: stringResource(Res.string.wakan_corr_none)
     }
 
 private fun builtInName(id: String): StringResource =

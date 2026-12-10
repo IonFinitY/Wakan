@@ -349,4 +349,5 @@
     <string name="wakan_sound_forget">Oublier</string>
     <string name="wakan_sound_advanced">Égaliseur avancé</string>
     <string name="wakan_sound_advanced_desc">Crée ton propre profil, puis choisis-le plus haut</string>
+    <string name="wakan_sound_find_devices">Voir tous mes appareils Bluetooth</string>
 </resources>

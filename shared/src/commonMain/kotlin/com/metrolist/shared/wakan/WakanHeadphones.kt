@@ -8,6 +8,7 @@ package com.metrolist.shared.wakan
 
 import com.metrolist.shared.equalizer.AutoEqEntry
 import com.metrolist.shared.equalizer.AutoEqModel
+import androidx.compose.runtime.Composable
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** The Bluetooth headphones on now, as the equalizer shows them; the Android side keeps it up to date. */
@@ -17,6 +18,15 @@ object WakanHeadphones {
 
     /** No AutoEQ profile was found for their name. */
     val noProfile = MutableStateFlow(false)
+
+    /** Bumped when a device got its correction by itself: the sound screen reads its list again. */
+    val changes = MutableStateFlow(0)
+
+    /** The phone's paired devices cannot be read yet: the app was not allowed to see them. */
+    val pairedHidden = MutableStateFlow(false)
+
+    /** Android: asks to see the paired devices; remembered in the sound screen. */
+    var rememberPairedRequest: (@Composable () -> () -> Unit)? = null
 
     /** The AutoEQ model for a Bluetooth name such as "SOUNDPEATS Air5"; null when none is clearly theirs. */
     fun model(
