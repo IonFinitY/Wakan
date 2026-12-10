@@ -324,8 +324,9 @@ fun TvPlayerScreen(
     }
 
     val onStep by rememberUpdatedState<(Int) -> Unit> { step(it) }
-    // The bar zaps too, and says what is on now and how far along it is.
-    SideEffect { WakanTvPlaying.step = { onStep(it) } }
+    // The bar zaps too (not through a list of one channel, where the buttons would do nothing), and says
+    // what is on now and how far along it is.
+    SideEffect { WakanTvPlaying.step = if (zapList.size > 1) ({ onStep(it) }) else null }
     LaunchedEffect(current.key) {
         WakanTvPlaying.subtitle = null
         WakanTvPlaying.progress = { null }
