@@ -12,6 +12,7 @@ import com.metrolist.android.wakan.WakanConnections
 import com.metrolist.android.wakan.WakanTopBarActions
 import com.metrolist.android.wakan.WakanParts
 import com.metrolist.android.wakan.WakanSleepTimer
+import com.metrolist.android.wakan.WakanSleepTimerHost
 import com.metrolist.android.wakan.WakanTvBar
 import com.metrolist.android.wakan.WakanTvOverlay
 import com.metrolist.android.wakan.WakanTvPlaying
@@ -793,6 +794,7 @@ fun MetrolistApp(
         val currentSong by playerConnection.currentSong.collectAsState(initial = null)
         // Wakan: the sleep timer pauses music's player too.
         SideEffect { WakanSleepTimer.pauseMusic = { if (playerConnection.isPlaying.value) playerConnection.togglePlayPause() } }
+        WakanSleepTimerHost()
         // Wakan: one thing plays at a time. Music or a video started stops the TV playing elsewhere.
         LaunchedEffect(playerConnection) {
             var wasPlaying = playerConnection.isPlaying.value
