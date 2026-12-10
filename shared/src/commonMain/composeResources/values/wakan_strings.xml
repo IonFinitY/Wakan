@@ -95,11 +95,12 @@
     <string name="wakan_iptv_theme_general">General</string>
     <string name="wakan_iptv_theme_news">News</string>
     <string name="wakan_iptv_theme_sport">Sport</string>
-    <string name="wakan_iptv_theme_cinema">Films and series</string>
+    <string name="wakan_iptv_theme_cinema">Cinema</string>
     <string name="wakan_iptv_theme_kids">Kids</string>
     <string name="wakan_iptv_theme_docs">Documentaries</string>
     <string name="wakan_iptv_theme_music">Music</string>
     <string name="wakan_iptv_theme_other">Other</string>
+    <string name="wakan_iptv_favorites_empty">Long-press a channel to add it to your favourites.</string>
     <string name="wakan_iptv_loading_error">Couldn’t load the channels.</string>
     <string name="wakan_iptv_add_favorite">Add to favorites</string>
     <string name="wakan_iptv_remove_favorite">Remove from favorites</string>
@@ -259,7 +260,9 @@
     <string name="wakan_settings_iptv_language">Language of films and series</string>
     <string name="wakan_settings_iptv_update">Update the lists</string>
     <string name="wakan_conn_lt_title">Listen together</string>
-    <string name="wakan_search_hint">Search music, videos, TV</string>
+    <string name="wakan_search_hint">Search music</string>
+    <string name="wakan_search_hint_videos">Search videos</string>
+    <string name="wakan_search_hint_tv">Search channels, films, series</string>
     <string name="wakan_search_all">All</string>
     <string name="wakan_search_music">Music</string>
     <string name="wakan_search_videos">Videos</string>

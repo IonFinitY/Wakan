@@ -10,6 +10,9 @@ import com.metrolist.android.wakan.WakanPcEffect
 import com.metrolist.android.wakan.WakanPlaybackStart
 import com.metrolist.android.wakan.WakanConnections
 import com.metrolist.android.wakan.WakanTopBarActions
+import com.metrolist.android.wakan.WakanParts
+import com.metrolist.android.wakan.WakanPausedMusic
+import com.metrolist.android.wakan.WakanPartTitle
 import com.metrolist.android.wakan.WakanTvTogether
 import com.metrolist.android.wakan.WakanTvTogetherRoutes
 import com.metrolist.android.wakan.WakanVideoProgressEffect
@@ -527,6 +530,7 @@ fun MetrolistApp(
         val navigator = remember(navigationState) { Navigator(navigationState) }
         WakanTvTogetherRoutes(navigator, currentRoute)
         WakanSearch.OriginEffect(navigator) // Wakan: Back from the search returns to the tab that opened it
+        WakanParts.FollowEffect(navigator) // Wakan: the Music button returns to its tab left last
         val homeScrollToTopEvents =
             remember {
                 MutableSharedFlow<Long>(
@@ -797,6 +801,10 @@ fun MetrolistApp(
         val downloadRequests by downloadManager.requests.collectAsState()
 
         val currentSong by playerConnection.currentSong.collectAsState(initial = null)
+        // Wakan: back in Music, the music a video paused is there again, paused where it was.
+        LaunchedEffect(navigationState.topLevelRoute) {
+            if (WakanParts.partOf(navigationState.topLevelRoute) == WakanSearchType.MUSIC) WakanPausedMusic.restore(playerConnection)
+        }
         val isPlaying by playerConnection.isPlaying.collectAsState()
         val hasMedia = currentSong != null
         LaunchedEffect(Unit) {
@@ -1070,7 +1078,6 @@ fun MetrolistApp(
                             onNavigateToStatistics = { navigator.navigate(Screen.Statistics) },
                             onNavigateToIntegrations = { navigator.navigate(Screen.Integrations) },
                             onNavigateToSettings = { navigator.navigate(Screen.Settings) },
-                            onNavigateToConnections = { navigator.navigate(Screen.WakanConnections) },
                             onLogout = {
                                 coroutineScope.launch {
                                     authManager.clearAllCredentials()
@@ -1587,41 +1594,42 @@ fun MetrolistApp(
                                                 exit = if (navigationMotion.enabled) fadeOut(topBarEffectsSpec) else ExitTransition.None,
                                             ) {
                                                 val topBarTitle: @Composable () -> Unit = {
-                                                    if (displayedTopBarRoute == Screen.Tv) {
-                                                        WakanTvTitle(stringResource(Res.string.wakan_tv))
-                                                    } else AppTitleWithUpdateWarning(
-                                                        title =
-                                                            when (displayedTopBarRoute) {
-                                                                Screen.Home -> {
-                                                                    stringResource(Res.string.wakan_tab_music)
-                                                                }
+                                                    // Wakan: each part's title with its own tabs beside it.
+                                                    when (displayedTopBarRoute) {
+                                                        Screen.Tv -> {
+                                                            WakanTvTitle(stringResource(Res.string.wakan_tv))
+                                                        }
 
-                                                                Screen.Videos -> {
-                                                                    stringResource(Res.string.wakan_videos)
-                                                                }
+                                                        Screen.Videos -> {
+                                                            WakanPartTitle(
+                                                                title = stringResource(Res.string.wakan_videos),
+                                                                tabs = WakanParts.videoTabs,
+                                                                selected = WakanParts.videoTab,
+                                                                onSelect = { WakanParts.videoTab = it },
+                                                            )
+                                                        }
 
-                                                                Screen.Tv -> {
-                                                                    stringResource(Res.string.wakan_tv)
-                                                                }
+                                                        Screen.Home, Screen.Library -> {
+                                                            WakanPartTitle(
+                                                                title = stringResource(Res.string.wakan_tab_music),
+                                                                tabs = WakanParts.musicTabs,
+                                                                selected = if (displayedTopBarRoute == Screen.Library) 1 else 0,
+                                                                onSelect = { WakanParts.openMusicTab(navigator, it) },
+                                                            )
+                                                        }
 
-                                                                Screen.Library -> {
-                                                                    stringResource(Res.string.filter_library)
-                                                                }
-
-                                                                Screen.EasterEgg -> {
-                                                                    stringResource(Res.string.mysterious_fourth_tab)
-                                                                }
-
-                                                                else -> {
-                                                                    ""
-                                                                }
-                                                            },
-                                                        // Offline the update cannot be fetched anyway, and the account badge still shows it.
-                                                        showWarning =
-                                                            hasPendingUpdate &&
-                                                                displayedTopBarRoute == Screen.Home &&
-                                                                playbackNetworkState.connected,
-                                                    )
+                                                        else -> {
+                                                            AppTitleWithUpdateWarning(
+                                                                title =
+                                                                    if (displayedTopBarRoute == Screen.EasterEgg) {
+                                                                        stringResource(Res.string.mysterious_fourth_tab)
+                                                                    } else {
+                                                                        ""
+                                                                    },
+                                                                showWarning = false,
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                                 val topBarSubtitle: @Composable () -> Unit = {
                                                     if (displayedTopBarRoute == Screen.Home &&
@@ -1644,7 +1652,6 @@ fun MetrolistApp(
                                                         emptyList()
                                                     }
                                                 val topBarActions: @Composable RowScope.() -> Unit = {
-                                                    WakanTopBarActions(displayedTopBarRoute, useFloatingTopBar) // Wakan
                                                     if (displayedTopBarRoute in setOf(Screen.Home, Screen.Library) &&
                                                         Screen.History !in railScreens
                                                     ) {
@@ -1696,24 +1703,9 @@ fun MetrolistApp(
                                                             )
                                                         }
                                                     }
-                                                    if (Settings.shared.listenTogetherEnabled && Screen.ListenTogether !in railScreens) {
-                                                        TopBarIconButton(
-                                                            floating = useFloatingTopBar,
-                                                            onClick = { navigator.navigate(Screen.ListenTogether) },
-                                                            modifier =
-                                                                Modifier.tvFocusHighlight(
-                                                                    CircleShape,
-                                                                    scale = 1.08f,
-                                                                    bringIntoView = false,
-                                                                ),
-                                                        ) {
-                                                            Icon(
-                                                                MetrolistIcons.Outlined.Group,
-                                                                contentDescription = stringResource(Res.string.listen_together),
-                                                                modifier = Modifier.size(24.dp),
-                                                            )
-                                                        }
-                                                    }
+                                                    // Wakan: listening together is in the connections; then each part's search and
+                                                    // connections, at the same place in all three.
+                                                    WakanTopBarActions(displayedTopBarRoute, useFloatingTopBar)
                                                     if (!hasDesktopCaption) {
                                                         appAccountButton(if (useFloatingTopBar) Modifier.floatingBarCircle() else Modifier)
                                                     }
@@ -2008,13 +2000,14 @@ fun MetrolistApp(
                                             focusManager.clearFocus(force = true)
                                             keyboardController?.hide()
                                             focusPlayPauseOnPlayerExpand = false
-                                            playerBottomSheetState.expandSoft()
+                                            // Wakan: a video comes back on the video screen, not in music's player.
+                                            if (!WakanParts.openVideoScreen(navigator, currentSong)) playerBottomSheetState.expandSoft()
                                         },
                                         onDpadExpand = {
                                             focusManager.clearFocus(force = true)
                                             keyboardController?.hide()
                                             focusPlayPauseOnPlayerExpand = true
-                                            playerBottomSheetState.expandSoft()
+                                            if (!WakanParts.openVideoScreen(navigator, currentSong)) playerBottomSheetState.expandSoft()
                                         },
                                         bottomSheetState = playerBottomSheetState,
                                         cardFocusRequester = miniPlayerFocusRequester,
@@ -2625,7 +2618,7 @@ fun resolveAndPersistStartupScreen(): Screen {
 
             else -> {
                 when (defaultOpenTabRoot(Settings.shared.defaultOpenTab)) {
-                    "SEARCH" -> Screen.Search
+                    // Wakan: each part has its own search, opened from it; there is no search to start on.
                     "LIBRARY" -> Screen.Library
                     else -> Screen.Home
                 }

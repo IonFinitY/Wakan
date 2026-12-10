@@ -1129,6 +1129,23 @@ class PlayerConnection(
         )
     }
 
+    /** Wakan: puts back the music a video took the player from, paused where it was. */
+    fun restorePausedQueue(
+        songs: List<SongItem>,
+        startIndex: Int,
+        positionMs: Long,
+    ) {
+        if (deferUntilConnected { restorePausedQueue(songs, startIndex, positionMs) }) return
+        musicService?.playQueue(
+            songs,
+            startIndex,
+            finite = false,
+            shuffleModeEnabled = false,
+            startPositionMs = positionMs,
+            startPlaying = false,
+        )
+    }
+
     private val widgetPlaybackMutex = Mutex()
 
     suspend fun togglePlayPauseFromWidget() {
