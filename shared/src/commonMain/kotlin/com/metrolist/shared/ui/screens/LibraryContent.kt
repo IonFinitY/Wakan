@@ -516,7 +516,7 @@ fun LibraryContent(
                                 isGridView = isGridView,
                                 sortType = effectiveSortType,
                                 isSearchOpen = isSearchOpen,
-                                onSearchToggle = toggleSearch,
+                                onSearchToggle = toggleSearch.takeIf { onSearchQueryChange != null },
                                 onFilterChange = onFilterChange,
                                 onGridViewChange = onGridViewChange,
                             )
@@ -712,7 +712,8 @@ private fun LibraryHeader(
     isGridView: Boolean,
     sortType: LibrarySortType,
     isSearchOpen: Boolean,
-    onSearchToggle: () -> Unit,
+    // Wakan: null where the library has no search of its own (the app bar's search is the part's one).
+    onSearchToggle: (() -> Unit)?,
     onFilterChange: (LibraryFilter?) -> Unit,
     onGridViewChange: (Boolean) -> Unit,
 ) {
@@ -874,30 +875,32 @@ private fun LibraryHeader(
                         },
                     )
                 }
-                FilledTonalIconButton(
-                    onClick = onSearchToggle,
-                    modifier = Modifier.size(40.dp).tvFocusHighlight(CircleShape),
-                    colors =
-                        IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor =
-                                if (isSearchOpen) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                },
-                            contentColor =
-                                if (isSearchOpen) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                },
-                        ),
-                    shapes = IconButtonDefaults.shapes(),
-                ) {
-                    Icon(
-                        if (isSearchOpen) MetrolistIcons.Default.Close else MetrolistIcons.Default.Search,
-                        contentDescription = text.search,
-                    )
+                if (onSearchToggle != null) {
+                    FilledTonalIconButton(
+                        onClick = onSearchToggle,
+                        modifier = Modifier.size(40.dp).tvFocusHighlight(CircleShape),
+                        colors =
+                            IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor =
+                                    if (isSearchOpen) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    },
+                                contentColor =
+                                    if (isSearchOpen) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    },
+                            ),
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
+                        Icon(
+                            if (isSearchOpen) MetrolistIcons.Default.Close else MetrolistIcons.Default.Search,
+                            contentDescription = text.search,
+                        )
+                    }
                 }
             }
             if (isDesktop && isGridView) {
