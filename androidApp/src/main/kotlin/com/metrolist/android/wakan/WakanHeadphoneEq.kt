@@ -20,6 +20,8 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings.System
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.metrolist.shared.equalizer.AutoEqCatalog
 import com.metrolist.shared.equalizer.AutoEqModel
@@ -101,7 +103,21 @@ object WakanHeadphoneEq {
             Handler(Looper.getMainLooper()),
         )
         followVolume(app, audio)
-        scope.launch { meetPaired(app) }
+        WakanHeadphones.rememberPairedRequest = {
+            val launcher =
+                rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                    if (granted) findPaired(app)
+                }
+            ({ launcher.launch(Manifest.permission.BLUETOOTH_CONNECT) })
+        }
+        findPaired(app)
+    }
+
+    /** Gives each paired device its correction, once the app may see them. */
+    fun findPaired(context: Context) {
+        val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        WakanHeadphones.pairedHidden.value = !allowed
+        if (allowed) scope.launch { meetPaired(context) }
     }
 
     private fun check(audio: AudioManager) {
@@ -131,7 +147,6 @@ object WakanHeadphoneEq {
     /** The paired Bluetooth speakers, headphones and cars, so each has its correction before it connects. */
     @SuppressLint("MissingPermission")
     private suspend fun meetPaired(context: Context) {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return
         val names =
             try {
                 context
@@ -156,17 +171,20 @@ object WakanHeadphoneEq {
         if (name in WakanAudio.devices()) return@withLock
         WakanDeviceProfiles.guess(name)?.let {
             WakanAudio.setCorrection(name, it)
+            WakanHeadphones.changes.value++
             return@withLock
         }
         try {
             val model = withContext(Dispatchers.Default) { WakanHeadphones.model(AutoEqCatalog.models(), name) }
             if (model == null) {
                 WakanAudio.setCorrection(name, WakanDeviceProfiles.NONE)
+                WakanHeadphones.changes.value++
                 if (name == seen.value) WakanHeadphones.noProfile.value = true
                 return@withLock
             }
             val id = store(model)
             WakanAudio.setCorrection(name, id)
+            WakanHeadphones.changes.value++
             if (announce) {
                 val profileName = EqualizerProfiles.profiles.firstOrNull { it.id == id }?.name ?: model.name
                 Toast.makeText(context, getString(Res.string.wakan_eq_headphones, profileName), Toast.LENGTH_LONG).show()
@@ -202,7 +220,11 @@ object WakanHeadphoneEq {
             val name = parts[0]
             if (name.isEmpty() || name in devices) continue
             val id = parts[1]
-            if (!id.startsWith("autoeq:")) continue
+            if (!id.startsWith("autoeq:")) {
+                // A car or a speaker met before: listed, with the correction its name calls for.
+                WakanDeviceProfiles.guess(name)?.let { WakanAudio.setCorrection(name, it) }
+                continue
+            }
             val plain = id.removeSuffix("#wakan")
             val profiles = EqualizerProfiles.profiles
             if (profiles.none { it.id == plain }) {
