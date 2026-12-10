@@ -1,5 +1,6 @@
 package com.metrolist.android.wakan
 
+import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
@@ -8,6 +9,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import com.metrolist.shared.generated.resources.wakan_iptv_next_channel
 import com.metrolist.shared.generated.resources.wakan_iptv_previous_channel
@@ -209,6 +211,8 @@ fun WakanTvBar(
     val swipe = with(LocalDensity.current) { 48.dp.toPx() }
     var dragged by remember { mutableFloatStateOf(0f) }
     val step = WakanTvPlaying.step
+    // In landscape the screen is short: the bar slims down so as to hide less of the page.
+    val slim = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.secondaryContainer,
@@ -217,7 +221,7 @@ fun WakanTvBar(
         modifier =
             modifier
                 .fillMaxWidth()
-                .height(height)
+                .height(if (slim) SLIM_HEIGHT else height)
                 .padding(horizontal = 12.dp)
                 .graphicsLayer { translationY = dragged.coerceAtLeast(0f) }
                 .pointerInput(Unit) {
@@ -242,7 +246,10 @@ fun WakanTvBar(
                 val poster = WakanTvPlaying.route is Screen.TvVodPlayer && WakanTvPlaying.image != null
                 Box(
                     Modifier
-                        .size(width = if (poster) 40.dp else 56.dp, height = if (poster) 56.dp else 40.dp)
+                        .size(
+                            width = (if (poster) 40.dp else 56.dp) * (if (slim) 0.7f else 1f),
+                            height = (if (poster) 56.dp else 40.dp) * (if (slim) 0.7f else 1f),
+                        )
                         .clip(RoundedCornerShape(if (poster) 6.dp else 8.dp))
                         .background(MaterialTheme.colorScheme.surface),
                     contentAlignment = Alignment.Center,
@@ -262,13 +269,13 @@ fun WakanTvBar(
                 Column(Modifier.weight(1f)) {
                     Text(
                         WakanTvPlaying.title.orEmpty(),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = if (slim) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         WakanTvPlaying.subtitle ?: stringResource(Res.string.wakan_tv),
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = if (slim) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -306,3 +313,5 @@ fun WakanTvBar(
         }
     }
 }
+
+private val SLIM_HEIGHT = 52.dp
