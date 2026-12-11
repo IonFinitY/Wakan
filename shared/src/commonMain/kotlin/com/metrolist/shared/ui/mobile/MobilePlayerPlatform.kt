@@ -64,10 +64,10 @@ import com.metrolist.shared.ui.theme.ComponentShapes
 import com.metrolist.shared.viewmodels.LyricsUiState
 import com.metrolist.shared.viewmodels.PlayerViewModel
 import com.metrolist.shared.wakan.WakanPlayerEq
+import com.metrolist.shared.wakan.eq.DeviceSoundDialog
 import com.metrolist.shared.youtube.playback.PlaybackResource
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
-import com.metrolist.shared.wakan.WakanSoundDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
 internal class MobilePlayerPlatform(
@@ -181,7 +181,7 @@ internal class MobilePlayerPlatform(
         var showEqualizer by remember { mutableStateOf(WakanPlayerEq.take()) }
         var showTempoPitch by remember { mutableStateOf(false) }
         if (showEqualizer) {
-            WakanSoundDialog(onDismiss = onDismiss)
+            DeviceSoundDialog(onDismiss = onDismiss)
             return
         }
         PopupVisibility(visible = showTempoPitch) {

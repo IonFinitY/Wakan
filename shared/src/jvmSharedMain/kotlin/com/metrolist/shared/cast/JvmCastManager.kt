@@ -114,6 +114,7 @@ class JvmCastManager(
                         { addDevice(it, generation) },
                         { removeDevice(it, generation) },
                     ) { error ->
+                        WakanCastLog.line("Discovery: mDNS failed: ${error.name}")
                         PlaybackEventLog.error(
                             PlaybackEventKind.NETWORK,
                             "CastDiscovery",
@@ -131,6 +132,7 @@ class JvmCastManager(
                             val error = result.exceptionOrNull()
                             if (error != null && error !is CancellationException && !dlnaFailureLogged) {
                                 dlnaFailureLogged = true
+                                WakanCastLog.line("Discovery: DLNA search failed: ${error::class.simpleName} ${error.message}")
                                 PlaybackEventLog.error(
                                     PlaybackEventKind.NETWORK,
                                     "CastDiscovery",
@@ -256,7 +258,9 @@ class JvmCastManager(
                     disconnectLocked(stopRemote = false)
                     throw e
                 } catch (error: Exception) {
-                    WakanCastLog.line("Send to ${device.name} (${device.protocol}) failed at $stage: ${error::class.simpleName} ${error.message}")
+                    WakanCastLog.line(
+                        "Send to ${device.name} (${device.protocol}) failed at $stage: ${error::class.simpleName} ${error.message}",
+                    )
                     PlaybackEventLog.error(
                         PlaybackEventKind.NETWORK,
                         "Cast",
@@ -702,6 +706,7 @@ class JvmCastManager(
         candidates.firstOrNull { isLocalNetworkAddress(it) && !it.isLoopbackAddress }?.let { return it }
 
         val failure = IllegalStateException("No route to Cast receiver ($receiverAddress)", routeProbeFailure)
+        WakanCastLog.line("Discovery: no local route to the receiver $receiverAddress")
         PlaybackEventLog.error(
             PlaybackEventKind.NETWORK,
             "CastDiscovery",
@@ -772,6 +777,11 @@ class JvmCastManager(
                             }.onFailure { error ->
                                 if (error is CancellationException) throw error
                                 if (failedDlnaLocations.add(location)) {
+                                    WakanCastLog.line(
+                                        "Discovery: DLNA device ${WakanCastLog.safe(
+                                            location,
+                                        )} unreadable: ${error::class.simpleName} ${error.message}",
+                                    )
                                     PlaybackEventLog.error(
                                         PlaybackEventKind.NETWORK,
                                         "CastDiscovery",

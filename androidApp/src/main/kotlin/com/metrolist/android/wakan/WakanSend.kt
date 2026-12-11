@@ -6,20 +6,12 @@
 
 package com.metrolist.android.wakan
 
-import android.content.Context
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.core.content.ContextCompat
-import com.metrolist.shared.settings.Settings
-import com.metrolist.shared.generated.resources.device_connect_enable
-import com.metrolist.shared.generated.resources.wakan_send_search_off
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -43,9 +35,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -53,18 +49,24 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.shared.cast.CastDevice
 import com.metrolist.shared.cast.CastProtocol
+import com.metrolist.shared.cast.WakanCastLog
 import com.metrolist.shared.cast.WakanIptvCast
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.close
+import com.metrolist.shared.generated.resources.device_connect_enable
+import com.metrolist.shared.generated.resources.dlna
+import com.metrolist.shared.generated.resources.fcast
+import com.metrolist.shared.generated.resources.sonos
+import com.metrolist.shared.generated.resources.wakan_connections_all
 import com.metrolist.shared.generated.resources.wakan_pc_connected_short
 import com.metrolist.shared.generated.resources.wakan_pc_entry
 import com.metrolist.shared.generated.resources.wakan_pc_off_desc
 import com.metrolist.shared.generated.resources.wakan_pc_stop
 import com.metrolist.shared.generated.resources.wakan_pc_type_address
-import com.metrolist.shared.generated.resources.wakan_connections_all
 import com.metrolist.shared.generated.resources.wakan_retry
 import com.metrolist.shared.generated.resources.wakan_send_failed
 import com.metrolist.shared.generated.resources.wakan_send_for_iptv
@@ -73,12 +75,14 @@ import com.metrolist.shared.generated.resources.wakan_send_google_cast
 import com.metrolist.shared.generated.resources.wakan_send_open_first
 import com.metrolist.shared.generated.resources.wakan_send_playing_on
 import com.metrolist.shared.generated.resources.wakan_send_remote_title
+import com.metrolist.shared.generated.resources.wakan_send_search_off
 import com.metrolist.shared.generated.resources.wakan_send_searching
 import com.metrolist.shared.generated.resources.wakan_send_stop_tv
 import com.metrolist.shared.generated.resources.wakan_send_title
 import com.metrolist.shared.generated.resources.wakan_send_tv_music
 import com.metrolist.shared.generated.resources.wakan_send_tv_music_desc
 import com.metrolist.shared.generated.resources.wakan_send_tvs
+import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.utils.formatDuration
@@ -107,7 +111,7 @@ object WakanSend {
     sealed interface Target
 
     data class Music(
-        /** Wakan's usual device list; null when casting is turned off in the settings. */
+        /** Wakan's usual device list; null when there is no player to send from yet. */
         val openDevices: (() -> Unit)?,
         /** Asked from the connections screen: the TV for IPTV is chosen here too, when there is a subscription. */
         val fromConnections: Boolean = false,
@@ -143,26 +147,40 @@ object WakanSend {
         request.value = target
     }
 
-    /** Plays [item] on [device], in the format that TV reads. */
+    /**
+     * Plays [item] on [device], in the format that TV reads; a TV that refuses one address (a Freebox
+     * refusing HLS) is given the next, MPEG-TS or another version.
+     */
     suspend fun sendIptv(
         device: CastDevice,
         item: IptvSendItem,
     ): Boolean {
         val hls = WakanIptvCast.prefersHls(device.protocol)
-        val ordered = item.urls.sortedBy { url -> if (url.substringBefore('?').endsWith(".m3u8") == hls) 0 else 1 }
-        val url = WakanPc.firstAnswering(ordered) ?: ordered.firstOrNull() ?: return false
-        return WakanIptvCast.start(
-            device = device,
-            key = item.key,
-            url = url,
-            mimeType = mimeOf(url),
-            title = item.title,
-            live = item.live,
-            positionMs = item.positionMs(),
-            durationMs = item.durationMs,
-            // Leaving the screen while the TV loads leaves it playing; "back to the phone" or another TV stops it.
-            stillWanted = { tv.value?.id == device.id },
-        )
+        val ordered = item.urls.distinct().sortedBy { url -> if (url.substringBefore('?').endsWith(".m3u8") == hls) 0 else 1 }
+        val answering = WakanPc.firstAnswering(ordered)
+        val candidates = listOfNotNull(answering) + ordered.filter { it != answering }
+        candidates.forEachIndexed { index, url ->
+            if (index > 0) {
+                // "Back to the phone" or another TV meanwhile: nothing more is sent to this one.
+                if (tv.value?.id != device.id) return false
+                WakanCastLog.line("IPTV: ${device.name} refused it, next address (${index + 1}/${candidates.size})")
+            }
+            val started =
+                WakanIptvCast.start(
+                    device = device,
+                    key = item.key,
+                    url = url,
+                    mimeType = mimeOf(url),
+                    title = item.title,
+                    live = item.live,
+                    positionMs = item.positionMs(),
+                    durationMs = item.durationMs,
+                    // Leaving the screen while the TV loads leaves it playing; "back to the phone" or another TV stops it.
+                    stillWanted = { tv.value?.id == device.id },
+                )
+            if (started) return true
+        }
+        return false
     }
 
     private fun mimeOf(url: String): String =
@@ -194,15 +212,29 @@ fun WakanSendSheet() {
                         val withIptv = shown.fromConnections && IptvAccounts.current() != null
                         shown.openDevices?.let { openDevices ->
                             if (withIptv) SectionTitle(stringResource(Res.string.wakan_send_for_music))
-                            Choice(
-                                icon = MetrolistIcons.Outlined.Cast,
-                                title = stringResource(Res.string.wakan_send_tv_music),
-                                subtitle = stringResource(Res.string.wakan_send_tv_music_desc),
-                                onClick = {
-                                    dismiss()
-                                    openDevices()
-                                },
-                            )
+                            if (Settings.shared.castEnabled) {
+                                Choice(
+                                    icon = MetrolistIcons.Outlined.Cast,
+                                    title = stringResource(Res.string.wakan_send_tv_music),
+                                    subtitle = stringResource(Res.string.wakan_send_tv_music_desc),
+                                    onClick = {
+                                        dismiss()
+                                        openDevices()
+                                    },
+                                )
+                            } else {
+                                // Casting turned off in the settings: offered here, as the IPTV choice does.
+                                Choice(
+                                    icon = MetrolistIcons.Outlined.Cast,
+                                    title = stringResource(Res.string.device_connect_enable),
+                                    subtitle = stringResource(Res.string.wakan_send_search_off),
+                                    onClick = {
+                                        Settings.shared.castEnabled = true
+                                        dismiss()
+                                        openDevices()
+                                    },
+                                )
+                            }
                         }
                         if (withIptv) IptvTvChoices(somethingOpen = false, onChosen = dismiss, title = Res.string.wakan_send_for_iptv)
                     }
@@ -318,9 +350,9 @@ private fun IptvTvChoices(
             subtitle =
                 when (device.protocol) {
                     CastProtocol.GOOGLE_CAST -> stringResource(Res.string.wakan_send_google_cast)
-                    CastProtocol.DLNA -> "DLNA"
-                    CastProtocol.SONOS -> "Sonos"
-                    CastProtocol.FCAST -> "FCast"
+                    CastProtocol.DLNA -> stringResource(Res.string.dlna)
+                    CastProtocol.SONOS -> stringResource(Res.string.sonos)
+                    CastProtocol.FCAST -> stringResource(Res.string.fcast)
                 },
             selected = chosen?.id == device.id,
             onClick = {
@@ -351,7 +383,10 @@ private fun IptvTvChoices(
         }
     }
     if (chosen != null) {
-        TextButton(onClick = { scope.launch { WakanSend.backToPhone() } }, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp))) {
+        TextButton(
+            onClick = { scope.launch { WakanSend.backToPhone() } },
+            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
+        ) {
             Text(stringResource(Res.string.wakan_send_stop_tv))
         }
     }
@@ -410,7 +445,10 @@ internal fun TvRemoteOverlay(
         Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         val state = now
         when {
-            state == null || (state.buffering && !state.failed) -> CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 3.dp)
+            state == null || (state.buffering && !state.failed) -> {
+                CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 3.dp)
+            }
+
             state.failed -> {
                 Text(stringResource(Res.string.wakan_send_failed, name), color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = { WakanSend.retry() }, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp))) {
@@ -421,7 +459,9 @@ internal fun TvRemoteOverlay(
         if (seekable && state != null && !state.failed) {
             Text("${formatDuration(state.positionMs)} / ${formatDuration(state.durationMs)}", color = Color.White.copy(alpha = 0.8f))
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilledIconButton(onClick = { scope.launch { WakanIptvCast.seekTo(state.positionMs - 10_000) } }, modifier = Modifier.tvFocusHighlight(CircleShape)) {
+                FilledIconButton(onClick = {
+                    scope.launch { WakanIptvCast.seekTo(state.positionMs - 10_000) }
+                }, modifier = Modifier.tvFocusHighlight(CircleShape)) {
                     Icon(MetrolistIcons.Outlined.Replay, contentDescription = null)
                 }
                 FilledIconButton(
@@ -430,7 +470,9 @@ internal fun TvRemoteOverlay(
                 ) {
                     Icon(if (state.playing) MetrolistIcons.Filled.Pause else MetrolistIcons.Rounded.PlayArrow, contentDescription = null)
                 }
-                FilledIconButton(onClick = { scope.launch { WakanIptvCast.seekTo(state.positionMs + 30_000) } }, modifier = Modifier.tvFocusHighlight(CircleShape)) {
+                FilledIconButton(onClick = {
+                    scope.launch { WakanIptvCast.seekTo(state.positionMs + 30_000) }
+                }, modifier = Modifier.tvFocusHighlight(CircleShape)) {
                     Icon(MetrolistIcons.Outlined.FastForward, contentDescription = null)
                 }
             }

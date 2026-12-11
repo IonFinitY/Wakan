@@ -81,6 +81,7 @@ import com.metrolist.shared.generated.resources.wakan_local_videos_remove
 import com.metrolist.shared.generated.resources.wakan_local_videos_remove_confirm
 import com.metrolist.shared.generated.resources.wakan_local_videos_title
 import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.playback.MusicQueueSnapshot
 import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.screens.LibraryAutoPlaylist
@@ -88,20 +89,15 @@ import com.metrolist.shared.utils.formatDuration
 import com.metrolist.shared.wakan.WakanVideo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.stringResource
-
-/** The local videos queued from a folder, kept for the watch screen's "up next" list. */
-object WakanLocalSession {
-    var queue: List<SongItem> = emptyList()
-}
 
 /**
  * The phone's videos in the library. With no [folder]: the folders the user chose, and a button to
@@ -365,7 +361,6 @@ fun PlayerConnection.playLocalVideos(
     startIndex: Int,
 ) {
     if (queue.isEmpty()) return
-    WakanLocalSession.queue = queue
     playQueue(songs = queue, startIndex = startIndex.coerceIn(queue.indices), finite = true, startVideo = true)
 }
 
@@ -375,10 +370,15 @@ fun LocalVideoWatchScreen(onNavigateBack: () -> Unit) {
     val playerConnection = LocalPlayerConnection.current
     val isConnected by (playerConnection?.isConnected ?: remember { MutableStateFlow(false) }).collectAsState()
     val currentSong by (playerConnection?.currentSong ?: remember { MutableStateFlow<SongItem?>(null) }).collectAsState()
-    val queue = WakanLocalSession.queue
+    // The player's own queue: it survives the app being closed and is what really plays next.
+    val queueSnapshot by (playerConnection?.queueSnapshot ?: remember { MutableStateFlow(MusicQueueSnapshot()) }).collectAsState()
+    val queue =
+        remember(queueSnapshot) {
+            queueSnapshot.displayedItems.filter { WakanLocalVideos.isLocalVideoId(it.id) }.distinctBy { it.id }
+        }
 
     WakanImmersiveScreen()
-    WakanVideoSpeedScope(playerConnection)
+    WakanVideoScreenScope()
     val fullscreen = rememberWakanFullscreenState()
     BackHandler(enabled = fullscreen.isFullscreen) { fullscreen.exit() }
     // Kept across full screen and back: the brightness set by a swipe stays until the page closes.

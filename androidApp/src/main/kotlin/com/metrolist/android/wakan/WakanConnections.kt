@@ -47,10 +47,10 @@ import androidx.compose.ui.unit.dp
 import com.metrolist.android.listentogether.AndroidListenTogetherManager
 import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.ui.component.TopBarIconButton
-import com.metrolist.android.ui.component.rememberMetroEqProfilePicker
 import com.metrolist.android.ui.screens.settings.SettingsSubScreen
 import com.metrolist.shared.cast.CastState
 import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.search
 import com.metrolist.shared.generated.resources.wakan_conn_iptv_add
 import com.metrolist.shared.generated.resources.wakan_conn_iptv_manage
 import com.metrolist.shared.generated.resources.wakan_conn_iptv_none
@@ -83,7 +83,6 @@ import com.metrolist.shared.generated.resources.wakan_iptv_updating_movies
 import com.metrolist.shared.generated.resources.wakan_iptv_updating_series
 import com.metrolist.shared.generated.resources.wakan_pc_entry
 import com.metrolist.shared.generated.resources.wakan_send_stop_tv
-import com.metrolist.shared.generated.resources.search
 import com.metrolist.shared.generated.resources.wakan_settings_open
 import com.metrolist.shared.listentogether.ListenTogetherConnectionState
 import com.metrolist.shared.listentogether.ListenTogetherRoomRole
@@ -394,8 +393,6 @@ private fun IptvCard(onNavigate: (Screen) -> Unit) {
         }
     }
 }
-
-
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

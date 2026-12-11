@@ -763,19 +763,14 @@ class Settings(
 
     // Wakan party mode: the user's own crossfade ("enabled,seconds") while a party overrides it.
     var wakanPartySavedCrossfade by preference("")
-    var wakanHeadphoneEq by preference("")
-    var wakanHeadphoneEqOutput by preference("")
-    var wakanSound by preference(true)
 
-    // Wakan's one sound (WakanAudio): device corrections, ambiance per part, sliders, immersion.
-    var wakanSoundOn by preference(true)
-    var wakanSoundAuto by preference(true)
+    // Wakan: the former sound screen's device list, read once by the equalizer per device.
     var wakanSoundDevices by preference("")
-    var wakanSoundParts by preference("")
-    var wakanSoundManual by preference("music")
-    var wakanSoundTweaks by preference("")
-    var wakanSoundLoudness by preference(true)
-    var wakanSoundImmersion by preference("NATURAL")
+
+    // Wakan's equalizer per device (wakan.eq): the general switch, and the former device list taken over once.
+    var wakanEqOn by preference(false)
+    var wakanEqImported by preference(false)
+    var wakanEqSetupRules by preference(0)
 
     // Wakan: how the queue playing was started: "video" (Videos tab, Shorts), "music", or "" before any.
     var wakanQueueStart by preference("")

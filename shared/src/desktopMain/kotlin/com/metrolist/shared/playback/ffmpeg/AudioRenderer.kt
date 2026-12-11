@@ -3,13 +3,12 @@ package com.metrolist.shared.playback.ffmpeg
 import com.metrolist.shared.equalizer.AudioSpectrumMeter
 import com.metrolist.shared.equalizer.EqualizerConfiguration
 import com.metrolist.shared.equalizer.EqualizerProfile
+import com.metrolist.shared.equalizer.EqualizerProfiles
 import com.metrolist.shared.equalizer.MAX_AUDIO_BOOST_DB
 import com.metrolist.shared.equalizer.MIN_AUDIO_PREAMP_DB
 import com.metrolist.shared.equalizer.ParametricEqualizer
 import com.metrolist.shared.playback.normalizationBoostPcm16
 import com.metrolist.shared.settings.Settings
-import com.metrolist.shared.wakan.WakanAudio
-import com.metrolist.shared.wakan.WakanPart
 import com.metrolist.shared.youtube.playback.PlaybackEventKind
 import com.metrolist.shared.youtube.playback.PlaybackEventLog
 import java.util.ArrayDeque
@@ -33,8 +32,7 @@ class AudioRenderer internal constructor(
     initialDevice: Any? = null,
 ) {
     constructor(sampleRate: Int, channelCount: Int, preferredDevice: Any? = null) :
-        // Wakan: the desktop plays music, with Wakan's one sound like the phone.
-        this(sampleRate, channelCount, null, { WakanAudio.configuration(WakanPart.MUSIC) }, {
+        this(sampleRate, channelCount, null, { EqualizerProfiles.configuration }, {
             Settings.shared.skipSilence to
                 Settings.shared.skipSilenceInstant
         }, preferredDevice)
@@ -136,7 +134,6 @@ class AudioRenderer internal constructor(
                 reopenOutputLineIfClosed()
                 val current = configuration()
                 equalizer.update(current.profile)
-                equalizer.spatial?.update(WakanAudio.spatial(WakanPart.MUSIC))
                 val boostDb = current.preampDb.coerceIn(MIN_AUDIO_PREAMP_DB, MAX_AUDIO_BOOST_DB)
                 val equalized = equalize(data, boostDb)
                 val (enabled, instant) = silenceSettings()

@@ -32,11 +32,16 @@ object IptvAccounts {
     // The account changes in the settings first: an update of the old one still writing then sees it
     // and leaves the device alone once it was cleared (see IptvCatalogs.download).
     fun save(account: IptvAccount) {
-        val changed = current() != account
+        val previous = current()
+        val changed = previous != account
         Settings.shared.wakanIptvAccount = json.encodeToString(IptvAccount.serializer(), account)
         if (changed) {
             IptvUpdater.cancel()
             IptvCatalogs.forget()
+            // A backup server of the same subscription shares its film ids: only other codes lose them.
+            if (previous != null && (previous.username != account.username || previous.password != account.password)) {
+                forgetStreamIdData()
+            }
         }
     }
 
@@ -44,6 +49,15 @@ object IptvAccounts {
         Settings.shared.wakanIptvAccount = ""
         IptvUpdater.cancel()
         IptvCatalogs.forget()
+        forgetStreamIdData()
+    }
+
+    // Kept by the provider's stream ids, which mean other films with another subscription. Live
+    // favourites are kept: they go by channel name.
+    private fun forgetStreamIdData() {
+        Settings.shared.wakanIptvResume = ""
+        Settings.shared.wakanIptvVodFavorites = ""
+        Settings.shared.wakanIptvSubtitleShifts = ""
     }
 
     /**
@@ -58,17 +72,21 @@ object IptvAccounts {
         val user = labelled(trimmed, userLabels)
         val pass = labelled(trimmed, passwordLabels)
         val accounts =
-            urls.mapNotNull { url ->
-                val params =
-                    url.substringAfter('?', "").split('&').mapNotNull { pair ->
-                        val key = pair.substringBefore('=', "").lowercase()
-                        val value = pair.substringAfter('=', "")
-                        if (key.isBlank() || value.isBlank()) null else key to decode(value)
-                    }.toMap()
-                val linkUser = params["username"] ?: user
-                val linkPass = params["password"] ?: pass
-                if (linkUser != null && linkPass != null) IptvAccount(origin(url), linkUser, linkPass) else null
-            }.toMutableList()
+            urls
+                .mapNotNull { url ->
+                    val params =
+                        url
+                            .substringAfter('?', "")
+                            .split('&')
+                            .mapNotNull { pair ->
+                                val key = pair.substringBefore('=', "").lowercase()
+                                val value = pair.substringAfter('=', "")
+                                if (key.isBlank() || value.isBlank()) null else key to decode(value)
+                            }.toMap()
+                    val linkUser = params["username"] ?: user
+                    val linkPass = params["password"] ?: pass
+                    if (linkUser != null && linkPass != null) IptvAccount(origin(url), linkUser, linkPass) else null
+                }.toMutableList()
         if (accounts.isEmpty() && user != null && pass != null) {
             labelled(trimmed, serverLabels)?.let { server ->
                 accounts += IptvAccount(if ("://" in server) origin(server) else "http://$server", user, pass)
@@ -109,7 +127,13 @@ object IptvAccounts {
                         continue
                     }
                     val end = value.indexOf('%', i + 1).takeIf { it >= 0 } ?: value.length
-                    addAll(value.substring(i, end).replace('+', ' ').encodeToByteArray().asList())
+                    addAll(
+                        value
+                            .substring(i, end)
+                            .replace('+', ' ')
+                            .encodeToByteArray()
+                            .asList(),
+                    )
                     i = end
                 }
             }

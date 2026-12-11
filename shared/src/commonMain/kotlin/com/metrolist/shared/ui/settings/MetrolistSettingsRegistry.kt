@@ -182,7 +182,7 @@ fun rememberMetrolistSettingsRegistry(
 
     customPage(
         SettingsPageId.EQUALIZER,
-        stringResource(Res.string.metroeq),
+        stringResource(Res.string.wakan_sound_title), // Wakan: the page is Wakan's sound screen, MetroEQ inside it
         stringResource(Res.string.settings_equalizer_overview),
         MetrolistIcons.Outlined.BarChart,
         SettingsTone.PURPLE,

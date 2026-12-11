@@ -170,7 +170,7 @@ jobs:
           LYPRIO_HMAC_KEY: ${{ secrets.LYPRIO_HMAC_KEY }}
         run: |
           set -euo pipefail
-          rm -f "$PACKAGE_ZIP" dist/Metrolist-Desktop-Windows.zip
+          rm -f "$PACKAGE_ZIP" dist/Wakan-Desktop-Windows.zip
           verification=()
           if [[ '${{ inputs.run-verification }}' == 'true' ]]; then
             verification+=(:desktopApp:jvmTest)
@@ -182,8 +182,8 @@ jobs:
             -Pmetrolist.desktop.arch=${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }} \
             --no-daemon \
             --no-configuration-cache
-          if [[ "dist/Metrolist-Desktop-Windows.zip" != "$PACKAGE_ZIP" ]]; then
-            mv dist/Metrolist-Desktop-Windows.zip "$PACKAGE_ZIP"
+          if [[ "dist/Wakan-Desktop-Windows.zip" != "$PACKAGE_ZIP" ]]; then
+            mv dist/Wakan-Desktop-Windows.zip "$PACKAGE_ZIP"
           fi
 
       # The artifact quota can be full, so failed test details go to the log.

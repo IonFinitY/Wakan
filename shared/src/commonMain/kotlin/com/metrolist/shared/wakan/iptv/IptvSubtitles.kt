@@ -12,13 +12,14 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
 
 /** A French subtitle file found on the internet for a film or an episode. */
@@ -57,6 +58,9 @@ object IptvSubtitles {
     private val languages = setOf("fre", "fra", "fr")
     private val formats = setOf("srt", "vtt")
 
+    // A lookup given up (the film closed) must stop here, not go on as a failed lookup.
+    private fun <T> Result<T>.keepCancellation(): Result<T> = onFailure { if (it is CancellationException) throw it }
+
     /** Up to five French subtitles for [ref], the most fitting first; [title] is the name shown to the user. */
     suspend fun french(
         api: IptvApi,
@@ -71,12 +75,13 @@ object IptvSubtitles {
         val season = if (series) parts.getOrNull(2)?.toIntOrNull() ?: return emptyList() else null
         val episode = if (series) parts.getOrNull(3)?.toIntOrNull() ?: return emptyList() else null
         val year = parts.lastOrNull()?.toIntOrNull()
-        val (providerImdb, tmdb) = runCatching { if (series) api.seriesIds(id) else api.movieIds(id) }.getOrDefault(null to null)
+        val (providerImdb, tmdb) =
+            runCatching { if (series) api.seriesIds(id) else api.movieIds(id) }.keepCancellation().getOrDefault(null to null)
         log("subtitles provider imdb=$providerImdb tmdb=$tmdb")
         val imdb =
             providerImdb?.takeIf { it.startsWith("tt") }
-                ?: tmdb?.takeIf { it.all(Char::isDigit) }?.let { runCatching { imdbFromTmdb(it, series) }.getOrNull() }
-                ?: runCatching { imdbFromTitle(title.substringBefore(" · "), year) }.getOrNull()
+                ?: tmdb?.takeIf { it.all(Char::isDigit) }?.let { runCatching { imdbFromTmdb(it, series) }.keepCancellation().getOrNull() }
+                ?: runCatching { imdbFromTitle(title.substringBefore(" · "), year) }.keepCancellation().getOrNull()
                 ?: return emptyList<IptvSubtitle>().also { log("subtitles: film not identified") }
         log("subtitles imdb=$imdb")
         val path = if (series) "series/$imdb:$season:$episode" else "movie/$imdb"
@@ -110,11 +115,11 @@ object IptvSubtitles {
             found.mapNotNull { (url, fps, fileName) ->
                 val cues =
                     runCatching { IptvSubtitleTiming.parse(client.get(url).bodyAsText()) }
+                        .keepCancellation()
                         .onFailure {
                             downloadFailed = true
                             log("subtitles download failed: ${it::class.simpleName}")
-                        }
-                        .getOrNull()
+                        }.getOrNull()
                         ?.takeIf { it.size >= MIN_CUES }
                         ?: return@mapNotNull null
                 Triple(cues, fps, fileName)
@@ -133,8 +138,15 @@ object IptvSubtitles {
         // Files of known speed first (they can be put right), the cinema's speed before the others.
         val result =
             timed
-                .sortedBy { (_, fps) -> if (fps == IptvSubtitleTiming.FILM_FPS) 0 else if (fps != null) 1 else 2 }
-                .take(5)
+                .sortedBy { (_, fps) ->
+                    if (fps == IptvSubtitleTiming.FILM_FPS) {
+                        0
+                    } else if (fps != null) {
+                        1
+                    } else {
+                        2
+                    }
+                }.take(5)
                 .mapIndexed { index, (cues, fps) -> IptvSubtitle(cues, fps, index + 1) }
         // A network failure is not remembered: the next opening of the film tries again.
         if (!downloadFailed && result.isNotEmpty()) cacheLock.withLock { cache[ref] = result }

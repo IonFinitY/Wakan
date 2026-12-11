@@ -67,12 +67,16 @@ object WakanPlaybackStart {
     fun startsAsVideo(song: SongItem): Boolean {
         val wakanVideo = WakanLocalVideos.isLocalVideoId(song.id) || WakanVideoHistory.isPrepared(song.id)
         Settings.shared.wakanQueueStart = if (wakanVideo) VIDEO_QUEUE else MUSIC_QUEUE
+        WakanVideoHistory.queueStarted(asVideos = wakanVideo)
+        if (!wakanVideo) WakanVideoAutoplay.playlist = null
         return wakanVideo || takeClipAsked(song.id)
     }
 
     /** A queue starts as music. */
     fun startsAsMusic() {
         Settings.shared.wakanQueueStart = MUSIC_QUEUE
+        WakanVideoHistory.queueStarted(asVideos = false)
+        WakanVideoAutoplay.playlist = null
     }
 
     private fun takeClipAsked(id: String): Boolean {
@@ -134,7 +138,11 @@ object WakanPlaybackStart {
         controller: String?,
     ): Boolean {
         val video = isVideo(song)
-        val inFront = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        val inFront =
+            ProcessLifecycleOwner
+                .get()
+                .lifecycle.currentState
+                .isAtLeast(Lifecycle.State.STARTED)
         val shown = inFront && (VideoSpeedHolders.videoScreenShown || pictureShown)
         val sincePause =
             when {

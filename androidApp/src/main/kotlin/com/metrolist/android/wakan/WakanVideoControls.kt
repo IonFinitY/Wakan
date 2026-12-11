@@ -64,7 +64,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.metrolist.android.ui.component.rememberMetroEqProfilePicker
 import com.metrolist.android.ui.menu.displayName
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.back
@@ -81,10 +80,10 @@ import com.metrolist.shared.generated.resources.settings
 import com.metrolist.shared.generated.resources.wakan_seek_seconds
 import com.metrolist.shared.settings.MusicVideoQuality
 import com.metrolist.shared.settings.Settings
-import com.metrolist.shared.wakan.WakanSoundDialog
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.utils.formatDuration
+import com.metrolist.shared.wakan.eq.DeviceSoundDialog
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -543,10 +542,7 @@ private fun VideoSettingsButton(
     var open by remember { mutableStateOf(false) }
     var equalizer by remember { mutableStateOf(false) }
     if (equalizer) {
-        WakanSoundDialog(
-            onDismiss = { equalizer = false },
-            rememberProfilePicker = { onPicked -> rememberMetroEqProfilePicker(onPicked) },
-        )
+        DeviceSoundDialog(onDismiss = { equalizer = false })
     }
     val speed by target.speed.collectAsState()
     // 0,75× in French, 0.75× in English.

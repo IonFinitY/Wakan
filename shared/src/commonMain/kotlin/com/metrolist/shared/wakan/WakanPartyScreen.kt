@@ -143,6 +143,7 @@ import com.metrolist.shared.playback.MusicQueueEntry
 import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.icons.materialSymbol
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import sh.calvin.reorderable.ReorderableColumn
@@ -239,7 +240,18 @@ private fun TopBar(locking: Boolean) {
 @Composable
 private fun SetupView(wide: Boolean) {
     val session = WakanParty.deck?.session
-    val playing = session?.currentSong?.collectAsState()?.value
+    // A song from the phone has no radio on YouTube, and a video from the Videos part is no song:
+    // neither can set the evening's style.
+    val playing =
+        session
+            ?.currentSong
+            ?.collectAsState()
+            ?.value
+            ?.takeUnless {
+                WakanLocalIds.isLocal(it.id) ||
+                    WakanMusicSeparation.isPlayedAsVideo(it.id) ||
+                    WakanMusicSeparation.isVideoOnly(it.id)
+            }
     val busy by WakanParty.busy.collectAsState()
     val running by WakanParty.running.collectAsState()
     var playlist by remember { mutableStateOf(WakanParty.playlist.value) }
@@ -541,7 +553,7 @@ private fun PlaylistChoice(
     onMix: (WakanPartyMix) -> Unit,
 ) {
     var picking by remember { mutableStateOf(false) }
-    val failed by WakanParty.playlistFailed.collectAsState()
+    val failed by WakanParty.failedPlaylist.collectAsState()
     Column {
         SectionTitle(stringResource(Res.string.wakan_party_playlist), stringResource(Res.string.wakan_party_playlist_desc))
         ChoiceCard(
@@ -557,7 +569,7 @@ private fun PlaylistChoice(
             selected = chosen != null,
             onClick = { picking = !picking },
         )
-        if (failed && chosen != null) PartyNote(stringResource(Res.string.wakan_party_playlist_failed))
+        if (chosen != null && failed == chosen.id) PartyNote(stringResource(Res.string.wakan_party_playlist_failed))
         if (picking) {
             val playlists by produceState<List<WakanPlaylist>?>(null) { value = WakanParty.playlists() }
             val all = playlists
@@ -996,6 +1008,7 @@ private fun SearchBlock(
     var results by remember { mutableStateOf(if (autoFocus) WakanParty.lastResults else null) }
     val focusRequester = remember { FocusRequester() }
     var searching by remember { mutableStateOf(false) }
+    var searchJob by remember { mutableStateOf<Job?>(null) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
 
@@ -1005,15 +1018,17 @@ private fun SearchBlock(
         keyboard?.hide()
         focus.clearFocus()
         searching = true
-        scope.launch {
-            val found = WakanParty.search(query.trim()).take(12)
-            results = found
-            if (autoFocus) {
-                WakanParty.lastQuery = query
-                WakanParty.lastResults = found
+        searchJob?.cancel()
+        searchJob =
+            scope.launch {
+                val found = WakanParty.search(query.trim()).take(12)
+                results = found
+                if (autoFocus) {
+                    WakanParty.lastQuery = query
+                    WakanParty.lastResults = found
+                }
+                searching = false
             }
-            searching = false
-        }
     }
     Column {
         if (presets) {

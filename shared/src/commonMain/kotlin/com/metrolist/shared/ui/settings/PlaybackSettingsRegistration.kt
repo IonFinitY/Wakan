@@ -250,7 +250,7 @@ internal fun SettingsUiRegistryBuilder.registerPlaybackSettings(host: SharedSett
             if (SettingsPageId.EQUALIZER in host.availablePages) {
                 navigation(
                     "equalizer",
-                    stringResource(Res.string.metroeq),
+                    stringResource(Res.string.wakan_sound_title), // Wakan: its sound screen, MetroEQ inside it
                     SettingsPageId.EQUALIZER,
                     description = stringResource(Res.string.settings_equalizer_overview),
                 )

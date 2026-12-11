@@ -214,8 +214,18 @@ object WakanResumeSource {
     /** Takes [item] off the list: it starts from the beginning next time. Blocking. */
     fun forget(item: WakanResumeItem) {
         when (item.kind) {
-            WakanResumeKind.VIDEO, WakanResumeKind.PHONE -> WakanVideoHistory.forgetProgress(item.id)
-            WakanResumeKind.TV_FILM, WakanResumeKind.TV_EPISODE -> item.id.toLongOrNull()?.let { IptvResume.forget(it, item.kind == WakanResumeKind.TV_EPISODE) }
+            WakanResumeKind.VIDEO, WakanResumeKind.PHONE -> {
+                WakanVideoHistory.forgetProgress(item.id)
+            }
+
+            WakanResumeKind.TV_FILM, WakanResumeKind.TV_EPISODE -> {
+                item.id.toLongOrNull()?.let {
+                    IptvResume.forget(
+                        it,
+                        item.kind == WakanResumeKind.TV_EPISODE,
+                    )
+                }
+            }
         }
     }
 }
@@ -243,7 +253,12 @@ fun rememberWakanResume(part: WakanResumePart): WakanResumeState {
     val state = remember { WakanResumeState() }
     val context = LocalContext.current
     val playerConnection = LocalPlayerConnection.current
-    val currentId = playerConnection?.currentSong?.collectAsState()?.value?.id
+    val currentId =
+        playerConnection
+            ?.currentSong
+            ?.collectAsState()
+            ?.value
+            ?.id
     val iptvVersion by IptvUpdater.version.collectAsState()
     LaunchedEffect(currentId, iptvVersion, state.version) {
         state.items = withContext(Dispatchers.IO) { WakanResumeSource.load(context.applicationContext) }.filter { it.kind in part.kinds }
@@ -269,10 +284,9 @@ private fun WakanResumeRow(state: WakanResumeState) {
 
     fun open(item: WakanResumeItem) {
         // Still the player's current item (only paused): queuing it again would start it over.
-        val current = playerConnection?.currentSong?.value?.id == item.id
-        if (current && playerConnection?.isPlaying?.value == false) playerConnection.togglePlayPause()
+        val current = playerConnection?.resumeIfCurrent(item.id) == true
         when (item.kind) {
-            // The player picks each video up where it was left (see WakanVideoProgressEffect).
+            // The player picks each video up where it was left (see followVideoProgress).
             WakanResumeKind.VIDEO -> {
                 val video = item.video ?: return
                 if (!current) playerConnection?.playVideos(listOf(video))
@@ -282,14 +296,19 @@ private fun WakanResumeRow(state: WakanResumeState) {
             WakanResumeKind.PHONE -> {
                 if (!current) {
                     val file = WakanLocalVideo(item.id, item.id.removePrefix(WakanLocalKind.VIDEO.idPrefix), item.title, phoneLabel, 0, 0)
-                    playerConnection?.playLocalVideos(listOf(WakanLocalVideos.toSongItem(file, WakanLocalDetails(item.image, item.durationMs))), 0)
+                    playerConnection?.playLocalVideos(
+                        listOf(WakanLocalVideos.toSongItem(file, WakanLocalDetails(item.image, item.durationMs))),
+                        0,
+                    )
                 }
                 navigator.navigate(Screen.LocalVideoWatch)
             }
 
             WakanResumeKind.TV_FILM, WakanResumeKind.TV_EPISODE -> {
                 val id = item.id.toLongOrNull() ?: return
-                navigator.navigate(Screen.TvVodPlayer(id, item.kind == WakanResumeKind.TV_EPISODE, item.extension, item.title, item.subtitles))
+                navigator.navigate(
+                    Screen.TvVodPlayer(id, item.kind == WakanResumeKind.TV_EPISODE, item.extension, item.title, item.subtitles),
+                )
             }
         }
     }

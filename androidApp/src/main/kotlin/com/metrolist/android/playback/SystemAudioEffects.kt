@@ -13,6 +13,20 @@ internal class SystemAudioEffects(
 ) {
     private val sessions = mutableMapOf<ExoPlayer, Session>()
 
+    /** Wakan: closed while the equalizer per device plays, so no system equalizer adds its own. */
+    var suspended = false
+        set(value) {
+            if (field == value) return
+            field = value
+            val action =
+                if (value) AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION else AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION
+            sessions.values
+                .map { it.id }
+                .filter { it > 0 }
+                .distinct()
+                .forEach { broadcast(action, it) }
+        }
+
     fun attach(player: ExoPlayer) {
         if (player in sessions) return
         val session = Session()
@@ -36,6 +50,7 @@ internal class SystemAudioEffects(
             if (id == next) return
             val previous = id
             id = next
+            if (suspended) return
             if (previous > 0 && sessions.values.none { it.id == previous }) {
                 broadcast(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION, previous)
             }

@@ -2,6 +2,7 @@ package com.metrolist.shared.cast
 
 import com.metrolist.shared.youtube.playback.PlaybackEventKind
 import com.metrolist.shared.youtube.playback.PlaybackEventLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,6 +23,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -179,9 +181,9 @@ internal fun googleCastMediaInformation(
 ): JsonObject =
     buildJsonObject {
         put("contentId", mediaUrl)
-        put("streamType", "BUFFERED")
+        put("streamType", if (media.live) "LIVE" else "BUFFERED")
         put("contentType", requireNotNull(media.resource.mimeType).substringBefore(';').trim())
-        put("duration", media.durationMs / 1000.0)
+        if (!media.live) put("duration", media.durationMs / 1000.0)
         put(
             "metadata",
             buildJsonObject {
@@ -298,9 +300,21 @@ internal class GoogleCastSession(
                     put("autoplay", autoplay)
                     put("currentTime", positionMs / 1000.0)
                 }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                WakanCastLog.line("Google Cast LOAD ${WakanCastLog.safe(mediaUrl)} failed: ${error::class.simpleName} ${error.message}")
+                throw error
             } finally {
                 loading = false
             }
+        if (response.type() != "MEDIA_STATUS") {
+            val reason =
+                listOf("reason", "detailedErrorCode").mapNotNull { key ->
+                    (response[key] as? JsonPrimitive)?.contentOrNull?.let { "$key=$it" }
+                }
+            WakanCastLog.line("Google Cast LOAD ${WakanCastLog.safe(mediaUrl)} refused: ${response.type()} ${reason.joinToString(" ")}")
+        }
         check(response.type() == "MEDIA_STATUS") { "Cast load rejected: ${response.type()}" }
         updateMediaStatus(response, loadedMediaGeneration = mediaGeneration)
         if (pollingJob == null) {

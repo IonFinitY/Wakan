@@ -23,13 +23,13 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: wakan-update
-  cancel-in-progress: false
-
+# One group per job: the nightly check must never take the place of a publish waiting its turn.
 jobs:
   check:
     if: github.event_name == 'schedule'
+    concurrency:
+      group: wakan-check
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -62,6 +62,9 @@ jobs:
 
   update:
     if: github.event_name != 'schedule'
+    concurrency:
+      group: wakan-update
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -97,6 +100,15 @@ jobs:
             echo "push=false" >> "$GITHUB_OUTPUT"
           fi
           read -r name code < <(scripts/wakan_build.sh --print)
+          # An amended or force-pushed commit keeps the commit count of a version already released for
+          # another commit: it takes the next free number, newer for the updater and for Android.
+          git fetch --quiet --tags --force origin
+          head=$(git rev-parse HEAD)
+          while tagged=$(git rev-parse -q --verify "refs/tags/v$name^{commit}"); do
+            [[ "$tagged" == "$head" ]] && break
+            code=$((code + 1))
+            name="${name%.*}.$code"
+          done
           echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "code=$code" >> "$GITHUB_OUTPUT"
           draft=$(gh release view -R "$GITHUB_REPOSITORY" "v$name" --json isDraft -q .isDraft 2>/dev/null || echo none)
@@ -144,6 +156,8 @@ jobs:
       - name: Build Wakan
         if: steps.merge.outputs.build == 'true'
         shell: bash
+        env:
+          WAKAN_VERSION_CODE: ${{ steps.merge.outputs.code }}
         run: |
           set -euo pipefail
           scripts/wakan_build.sh --no-daemon --no-configuration-cache -x :androidApp:lintVitalIzzy \

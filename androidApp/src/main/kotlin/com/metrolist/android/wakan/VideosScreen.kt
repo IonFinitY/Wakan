@@ -45,7 +45,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -111,7 +110,8 @@ class WakanFeedLoader(
         private set
     var hasLoaded by mutableStateOf(false)
         private set
-    private var continuation: String? = null
+    var continuation: String? = null
+        private set
     private var job: Job? = null
 
     // Only the latest fetch may clear the loading state: a cancelled one ends while its successor runs.
@@ -213,8 +213,6 @@ fun VideosScreen(
     viewModel: VideosViewModel = viewModel { VideosViewModel() },
 ) {
     val playerConnection = LocalPlayerConnection.current
-    val context = LocalContext.current
-    remember(context) { installWakanDebugSink(context.applicationContext) }
     val signedIn = WakanVideoRepository.isSignedIn
 
     fun playVideo(video: WakanVideo) {
@@ -270,9 +268,9 @@ fun VideosScreen(
                     LaunchedEffect(loader) { loader.loadIfNeeded() }
                     val resume = if (isHome) rememberWakanResume(WakanResumePart.VIDEOS) else null
                     var showHiddenChannels by remember { mutableStateOf(false) }
-                    // Counted again whenever the list closes, so showing a channel again updates the link.
-                    val hiddenChannelCount by produceState(0, isHome, showHiddenChannels) {
-                        if (isHome) value = withContext(Dispatchers.IO) { WakanVideoHistory.hiddenChannelList().size }
+                    // Counted again whenever a channel is hidden or shown again, so the link follows.
+                    val hiddenChannelCount by produceState(0, isHome, WakanVideoHistory.hiddenChannelsChanges) {
+                        if (isHome) value = WakanVideoHistory.hiddenChannelCount()
                     }
                     if (showHiddenChannels) WakanHiddenChannelsDialog(onDismiss = { showHiddenChannels = false })
                     WakanFeedList(

@@ -36,7 +36,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.metrolist.shared.generated.resources.Res
-import com.metrolist.shared.generated.resources.filter_library
 import com.metrolist.shared.generated.resources.wakan_shorts
 import com.metrolist.shared.generated.resources.wakan_tab_home
 import com.metrolist.shared.generated.resources.wakan_tab_subscriptions
@@ -50,17 +49,10 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * Wakan's three parts, Music, Videos and TV: one button each at the bottom, and in each, its own tabs
- * beside its title, then the same search and connections buttons at the same place.
+ * Wakan's three parts, Music, Videos and TV: one button each at the bottom beside music's library, and in
+ * each, its own tabs beside its title, then the same search and connections buttons at the same place.
  */
 object WakanParts {
-    /** Music's own tabs: its home, and the library, which lives in Music. */
-    val musicTabs =
-        listOf(
-            WakanPartTab(Res.string.wakan_tab_home, MetrolistIcons.Filled.Home),
-            WakanPartTab(Res.string.filter_library, MetrolistIcons.Filled.LibraryMusic),
-        )
-
     val videoTabs =
         listOf(
             WakanPartTab(Res.string.wakan_tab_home, MetrolistIcons.Filled.Home),
@@ -71,9 +63,6 @@ object WakanParts {
 
     /** The Videos part's tab: its home, the shorts, the subscriptions or the library. */
     var videoTab by mutableIntStateOf(0)
-
-    /** The Music tab left last: the Music button brings it back. */
-    var musicRoot by mutableStateOf<Screen>(Screen.Home)
 
     /** The part a top-level screen belongs to; null for the others. */
     fun partOf(route: Any?): WakanSearchType? =
@@ -92,14 +81,10 @@ object WakanParts {
             else -> Screen.Home
         }
 
-    /** Remembers Music's tab whichever way it was opened (a home shelf leads to the library too). */
+    /** Follows the part shown; the search belongs to the part that opened it. */
     @Composable
     fun FollowEffect(navigator: Navigator) {
         val tab = navigator.state.topLevelRoute
-        LaunchedEffect(tab) {
-            if (tab == Screen.Home || tab == Screen.Library) musicRoot = tab
-        }
-        // The search belongs to the part that opened it.
         val searched = WakanSearch.part
         LaunchedEffect(tab, searched) {
             current = partOf(tab) ?: searched.takeIf { tab == Screen.Search } ?: current
@@ -129,16 +114,6 @@ object WakanParts {
         if (song == null || !WakanPlaybackStart.isVideo(song)) return false
         navigator.navigate(if (WakanLocalVideos.isLocalVideoId(song.id)) Screen.LocalVideoWatch else Screen.VideoWatch(song.id))
         return true
-    }
-
-    /** Music's tab [index]: its home or its library, each with its own pages behind it. */
-    fun openMusicTab(
-        navigator: Navigator,
-        index: Int,
-    ) {
-        val root = if (index == 1) Screen.Library else Screen.Home
-        musicRoot = root
-        navigator.navigate(root)
     }
 }
 

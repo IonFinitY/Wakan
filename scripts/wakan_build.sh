@@ -4,6 +4,9 @@
 #
 #   scripts/wakan_build.sh            → androidApp/build/outputs/apk/izzy/androidApp-izzy.apk
 #   scripts/wakan_build.sh --print    → only prints "<versionName> <versionCode>"
+#
+# WAKAN_VERSION_CODE, when set, replaces the commit count (the release workflow sets it when that count
+# was already released for another commit, after an amend or a force push).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -11,7 +14,7 @@ base=$(sed -n 's/^appVersion=//p' gradle.properties)
 major=${base%%.*}
 rest=${base#*.}
 minor=${rest%%.*}
-count=$(git rev-list --count HEAD)
+count=${WAKAN_VERSION_CODE:-$(git rev-list --count HEAD)}
 name="$major.$minor.$count"
 
 if [[ "${1:-}" == "--print" ]]; then

@@ -75,6 +75,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -312,10 +313,10 @@ object WakanParty {
         MutableStateFlow(WakanPartyMix.entries.firstOrNull { it.name == Settings.shared.wakanPartyMix } ?: WakanPartyMix.MINE_AND_NEW)
     val mix: StateFlow<WakanPartyMix> = mutableMix.asStateFlow()
 
-    private val mutablePlaylistFailed = MutableStateFlow(false)
+    private val mutableFailedPlaylist = MutableStateFlow<String?>(null)
 
-    /** The chosen playlist could not be read, or has no song the DJ can play. */
-    val playlistFailed: StateFlow<Boolean> = mutablePlaylistFailed.asStateFlow()
+    /** The id of the last playlist that could not be read, or has no song the DJ can play. */
+    val failedPlaylist: StateFlow<String?> = mutableFailedPlaylist.asStateFlow()
 
     /** The songs of the host's playlist, playable ones only. */
     private var mine: List<SongItem> = emptyList()
@@ -348,6 +349,8 @@ object WakanParty {
     private var loopJob: Job? = null
     private var suggestionsJob: Job? = null
     private var mixJob: Job? = null
+    private var startJob: Job? = null
+    private var transitionJob: Job? = null
 
     fun enter() {
         mutableOpen.value = true
@@ -355,6 +358,9 @@ object WakanParty {
 
     /** Leaves the party screen: the DJ stops adding songs, the music goes on as a plain queue. */
     fun leave() {
+        startJob?.cancel()
+        startJob = null
+        mutableBusy.value = false
         val wasRunning = mutableRunning.value
         stopDj()
         preview?.stop()
@@ -365,6 +371,9 @@ object WakanParty {
         mutableSearchOpen.value = false
         mutableBrowseOpen.value = false
         mutableOpen.value = false
+        // The next party reads the host's playlists again: they may have changed meanwhile.
+        playlistsCache = null
+        playlistCache.clear()
     }
 
     /** The music list playing before the party, given back when the party ends. */
@@ -493,7 +502,7 @@ object WakanParty {
     /**
      * Starts the DJ from [seed]: the style to stay in. When [seed] is playing now, it plays on. With the
      * host's [playlist], the DJ draws from its songs as [mix] says, and opens with one of them when there
-     * is no [seed].
+     * is no [seed]. Changed during the party, the song playing plays on and a new [seed] comes next.
      */
     fun start(
         seed: SongItem?,
@@ -503,75 +512,102 @@ object WakanParty {
         mix: WakanPartyMix = WakanPartyMix.MINE_AND_NEW,
     ) {
         val deck = deck ?: return
-        scope.launch {
-            mutableBusy.value = true
-            try {
-                mutableMoment.value = moment
-                mine = playlist?.let { playlistSongs(it.id) }.orEmpty()
-                mineIds = mine.mapTo(mutableSetOf()) { it.id }
-                lastWasMine = false
-                mutablePlaylistFailed.value = playlist != null && mine.isEmpty()
-                mutablePlaylist.value = playlist
-                mutableMix.value = mix
-                Settings.shared.wakanPartyPlaylist = playlist?.let { "${it.id}\t${it.title}" }.orEmpty()
-                Settings.shared.wakanPartyMix = mix.name
-                // Changed during the party, the songs already played stay out of the opening too.
-                val notAgain = if (mutableRunning.value) played + dropped else emptySet()
-                val opening =
-                    seed ?: rankMine(null, notAgain, emptySet()).firstOrNull()?.also { lastWasMine = true } ?: return@launch
-                // Changed during the party: the songs already played are still not played again.
-                val restarting = mutableRunning.value
-                if (!restarting) keepMusicBefore(deck.session)
-                stopDj()
-                if (!restarting) {
-                    played.clear()
-                    playedTitles.clear()
-                    dropped.clear()
-                    chosenByDj.clear()
-                }
-                mutableEditing.value = false
-                mutableSeed.value = opening
-                mutableKind.value = kind
-                if (Settings.shared.wakanPartySavedCrossfade.isEmpty()) {
-                    Settings.shared.wakanPartySavedCrossfade = "${Settings.shared.crossfadeEnabled},${Settings.shared.crossfadeDuration}"
-                }
-                Settings.shared.crossfadeEnabled = true
-                Settings.shared.crossfadeDuration = kind.crossfadeSeconds
-                deck.onActiveChanged(true)
-                // Running from here on keeps the app's own recommendations out of the new queue.
-                mutableRunning.value = true
-                val session = deck.session
-                if (session.currentSong.value?.id == opening.id) {
-                    // Keeps what plays and lets the DJ write what follows. After the app was reopened, the
-                    // player only comes back with playback, so the list is cleared once it is there.
-                    if (!session.isPlaying.value) session.togglePlayPause()
-                    withTimeoutOrNull(15_000) {
-                        session.isConnected.first { it }
-                        session.queueState.first { queue ->
-                            queue.entries
-                                .getOrNull(queue.currentIndex)
-                                ?.song
-                                ?.id == opening.id
+        startJob?.cancel()
+        mutableBusy.value = true
+        startJob =
+            scope.launch {
+                try {
+                    val restarting = mutableRunning.value
+                    val session = deck.session
+                    // Nothing changes until the evening has its opening song: a playlist that cannot be read
+                    // leaves the party as it was.
+                    val songs = playlist?.let { playlistSongs(it.id) }.orEmpty()
+                    val failed = playlist != null && songs.isEmpty()
+                    mutableFailedPlaylist.value = playlist?.id?.takeIf { failed }
+                    if (failed && seed == null) return@launch
+                    // Changed during the party, the songs already played stay out of the opening too.
+                    val notAgain = if (restarting) played + dropped else emptySet()
+                    val playing = session.currentSong.value?.takeIf { restarting }
+                    val opening =
+                        seed ?: playing
+                            ?: rankMine(null, notAgain, emptySet(), from = songs, moment = moment, tempoWeight = kind.tempoWeight)
+                                .firstOrNull()
+                            ?: return@launch
+                    mine = songs
+                    mineIds = songs.mapTo(mutableSetOf()) { it.id }
+                    lastWasMine = opening.id in mineIds
+                    mutablePlaylist.value = playlist
+                    mutableMix.value = mix
+                    Settings.shared.wakanPartyPlaylist = playlist?.let { "${it.id}\t${it.title}" }.orEmpty()
+                    Settings.shared.wakanPartyMix = mix.name
+                    mutableMoment.value = moment
+                    if (!restarting) keepMusicBefore(session)
+                    stopDj()
+                    // Changed during the party: the songs already played are still not played again.
+                    if (!restarting) {
+                        played.clear()
+                        playedTitles.clear()
+                        dropped.clear()
+                        chosenByDj.clear()
+                    }
+                    mutableEditing.value = false
+                    mutableSeed.value = opening
+                    mutableKind.value = kind
+                    if (Settings.shared.wakanPartySavedCrossfade.isEmpty()) {
+                        Settings.shared.wakanPartySavedCrossfade =
+                            "${Settings.shared.crossfadeEnabled},${Settings.shared.crossfadeDuration}"
+                    }
+                    Settings.shared.crossfadeEnabled = true
+                    Settings.shared.crossfadeDuration = kind.crossfadeSeconds
+                    deck.onActiveChanged(true)
+                    // Running from here on keeps the app's own recommendations out of the new queue.
+                    mutableRunning.value = true
+                    val current = session.currentSong.value
+                    when {
+                        restarting && current != null -> {
+                            // The DJ's songs make way for ones of the new choices; the host's own stay.
+                            dropDjSongsAfter(session, session.queueState.value.currentIndex)
+                            if (opening.id != current.id) putNext(session, opening)
+                        }
+
+                        current?.id == opening.id -> {
+                            // Keeps what plays and lets the DJ write what follows. After the app was reopened, the
+                            // player only comes back with playback, so the list is cleared once it is there.
+                            if (!session.isPlaying.value) session.togglePlayPause()
+                            withTimeoutOrNull(15_000) {
+                                session.isConnected.first { it }
+                                session.queueState.first { queue ->
+                                    queue.entries
+                                        .getOrNull(queue.currentIndex)
+                                        ?.song
+                                        ?.id == opening.id
+                                }
+                            }
+                            session.queueState.value.let { queue ->
+                                val after =
+                                    queue.entries
+                                        .drop(queue.currentIndex + 1)
+                                        .map { it.key }
+                                        .toSet()
+                                if (after.isNotEmpty()) session.removeQueueEntries(after)
+                            }
+                        }
+
+                        else -> {
+                            // The song the host picked opens the evening; the DJ carries on in its style.
+                            deck.start(listOf(opening), getString(Res.string.wakan_party_title))
                         }
                     }
-                    session.queueState.value.let { queue ->
-                        val after =
-                            queue.entries
-                                .drop(queue.currentIndex + 1)
-                                .map { it.key }
-                                .toSet()
-                        if (after.isNotEmpty()) session.removeQueueEntries(after)
+                    mutableRunning.value = true
+                    runDj(deck)
+                } finally {
+                    // A start replaced by a newer one, or ended by leaving, leaves the busy state to them.
+                    if (startJob === coroutineContext[Job]) {
+                        startJob = null
+                        mutableBusy.value = false
                     }
-                } else {
-                    // The song the host picked opens the evening; the DJ carries on in its style.
-                    deck.start(listOf(opening), getString(Res.string.wakan_party_title))
                 }
-                mutableRunning.value = true
-                runDj(deck)
-            } finally {
-                mutableBusy.value = false
             }
-        }
     }
 
     /** Changes the moment: the songs the DJ had lined up make way for ones of the new moment. */
@@ -602,7 +638,7 @@ object WakanParty {
     fun playNow(song: SongItem) {
         val deck = deck ?: return
         scope.launch {
-            if (putNext(deck.session, song)) fadeToNext(deck)
+            if (putNext(deck.session, song)) transition { fadeToNext(deck) }
         }
     }
 
@@ -620,7 +656,13 @@ object WakanParty {
     /** Skips the song playing, with a fade. */
     fun skip() {
         val deck = deck ?: return
-        scope.launch { fadeToNext(deck) }
+        transition { fadeToNext(deck) }
+    }
+
+    /** One song change at a time: a skip during a fade-out would skip the song coming in too. */
+    private fun transition(change: suspend () -> Unit) {
+        if (transitionJob?.isActive == true) return
+        transitionJob = scope.launch { change() }
     }
 
     private val mutableAvoidedGenres =
@@ -725,6 +767,8 @@ object WakanParty {
         suggestionsJob = null
         mixJob?.cancel()
         mixJob = null
+        transitionJob?.cancel()
+        transitionJob = null
         mutableSuggestions.value = emptyList()
         if (mutableRunning.value) deck?.onActiveChanged(false)
         mutableRunning.value = false
@@ -738,6 +782,7 @@ object WakanParty {
         if (saved.size < 2) return
         saved[0].toBooleanStrictOrNull()?.let { Settings.shared.crossfadeEnabled = it }
         saved[1].toFloatOrNull()?.let { Settings.shared.crossfadeDuration = it }
+        // Migration: older versions also turned the queue's auto-load off during a party and saved it third.
         saved.getOrNull(2)?.toBooleanStrictOrNull()?.let { Settings.shared.autoLoadMore = it }
         Settings.shared.wakanPartySavedCrossfade = ""
     }
@@ -767,15 +812,15 @@ object WakanParty {
                         if (deck.blends && !deck.blendNow(blend)) return@collect
                         leftEntry = entry.key
                         deck.log("party mix out of ${entry.song.title} at ${position / 1000}s of ${duration / 1000}s")
-                        if (!deck.blends) launch { fadeOut(deck, blend) }
+                        if (!deck.blends) transition { fadeOut(deck, blend) }
                     }
             }
         suggestionsJob =
             scope.launch {
                 combine(session.currentSong, mutableMoment) { song, moment -> song to moment }
                     .distinctUntilChanged { old, new -> old.first?.id == new.first?.id && old.second == new.second }
-                    .collect { (song, _) ->
-                        if (song == null) return@collect
+                    .collectLatest { (song, _) ->
+                        if (song == null) return@collectLatest
                         mutableSuggestions.value = emptyList()
                         val lined = session.queueState.value.entries
                         val queued = lined.mapTo(mutableSetOf()) { it.song.id }
@@ -927,7 +972,10 @@ object WakanParty {
     ): List<SongItem> {
         // One of the host's songs too, a different one each time: the discoveries follow their taste.
         val inspiration = mine.filter { it.id != previous.id && it.id != mutableSeed.value?.id }.randomOrNull()
-        val anchors = listOfNotNull(previous, mutableSeed.value?.takeIf { it.id != previous.id }, inspiration)
+        // A song from the phone has no radio on YouTube.
+        val anchors =
+            listOfNotNull(previous, mutableSeed.value?.takeIf { it.id != previous.id }, inspiration)
+                .filterNot { WakanLocalIds.isLocal(it.id) }
         val moment = mutableMoment.value
         val lists =
             coroutineScope {
@@ -936,7 +984,7 @@ object WakanParty {
                     .map { (anchor, mood) -> async { radio(anchor.id, mood) } }
                     .awaitAll()
             }.filter { it.isNotEmpty() }
-                .ifEmpty { listOf(radio(previous.id, null)) }
+                .ifEmpty { anchors.take(1).map { radio(it.id, null) } }
         val scores = mutableMapOf<String, Double>()
         val songs = mutableMapOf<String, SongItem>()
         lists.forEach { list ->
@@ -969,10 +1017,13 @@ object WakanParty {
         exclude: Set<String>,
         recentArtists: Set<String>,
         titles: Set<String> = emptySet(),
+        from: List<SongItem> = mine,
+        moment: WakanPartyMoment = mutableMoment.value,
+        tempoWeight: Double = mutableKind.value.tempoWeight,
     ): List<SongItem> {
         val avoidTitles = playedTitles + titles
         val candidates =
-            mine
+            from
                 .asSequence()
                 .filter { it.id !in exclude && it.id != previous?.id && !SongLikeState.isDisliked(it.id) }
                 .filter { titleKey(it) !in avoidTitles }
@@ -980,7 +1031,7 @@ object WakanParty {
                 .map { it to Random.nextDouble(0.5, 1.0) }
                 .sortedByDescending { it.second }
                 .toList()
-        return refine(candidates, previous, tempo = true)
+        return refine(candidates, previous, tempo = true, moment = moment, tempoWeight = tempoWeight)
     }
 
     /** Keeps the candidates of a style the host keeps and calm when the moment is, then scores their tempo. */
@@ -988,8 +1039,9 @@ object WakanParty {
         candidates: List<Pair<SongItem, Double>>,
         previous: SongItem?,
         tempo: Boolean,
+        moment: WakanPartyMoment = mutableMoment.value,
+        tempoWeight: Double = mutableKind.value.tempoWeight,
     ): List<SongItem> {
-        val moment = mutableMoment.value
         val avoided = avoidedGenres.value
         if (!tempo && avoided.isEmpty() && !moment.calm) return candidates.map { it.first }
         // Checks the best candidates on Deezer, a batch at a time, until enough are of a style the host keeps.
@@ -1032,7 +1084,7 @@ object WakanParty {
                             }
                     }
                 }
-                song to score + tempoBonus * mutableKind.value.tempoWeight + Random.nextDouble(0.0, 0.25)
+                song to score + tempoBonus * tempoWeight + Random.nextDouble(0.0, 0.25)
             }
         return rescored.sortedByDescending { it.second }.map { it.first } + unchecked
     }

@@ -124,6 +124,7 @@ internal object IptvParse {
                 added = item.long("added"),
                 extension = item.string("container_extension"),
                 isSeries = false,
+                year = (item.string("year") ?: item.string("releaseDate") ?: item.string("release_date"))?.take(4)?.toIntOrNull(),
             )
         }
 
@@ -267,11 +268,16 @@ class IptvApi(
         return listings.orEmpty().mapNotNull { element ->
             val item = element as? JsonObject ?: return@mapNotNull null
 
+            // Base64 as a rule, but some providers send plain text, and a word like "News" is valid
+            // Base64 too: only text that decodes to readable UTF-8 is taken as encoded.
             fun text(key: String) =
                 item
                     .string(key)
                     ?.let { value ->
-                        runCatching { Base64.decode(value).decodeToString() }.getOrDefault(value)
+                        runCatching { Base64.decode(value).decodeToString(throwOnInvalidSequence = true) }
+                            .getOrNull()
+                            ?.takeIf { decoded -> decoded.none { it == '\uFFFD' || (it.isISOControl() && it !in "\n\r\t") } }
+                            ?: value
                     }.orEmpty()
             val start = item.long("start_timestamp") ?: return@mapNotNull null
             val end = item.long("stop_timestamp") ?: item.long("end_timestamp") ?: return@mapNotNull null

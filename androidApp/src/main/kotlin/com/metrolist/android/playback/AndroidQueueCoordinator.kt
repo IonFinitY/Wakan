@@ -833,7 +833,7 @@ internal class AndroidQueueCoordinator(
     private fun wakanVideoPlaying(): Boolean =
         player.currentSong.value
             ?.id
-            ?.let(WakanVideoHistory::isPrepared) == true
+            ?.let(WakanVideoHistory::isQueuedVideo) == true
 
     private fun canBootstrapRecommendations(): Boolean =
         // Wakan: in party mode only the DJ adds songs, so the styles the host keeps out stay out.

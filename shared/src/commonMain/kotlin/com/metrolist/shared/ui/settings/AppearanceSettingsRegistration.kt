@@ -410,38 +410,50 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
                 ) { settings.swipeSensitivity = it }
             }
             group("tabs", stringResource(Res.string.appearance_navigation_tabs)) {
-                switch(
-                    id = "showHomeTab",
-                    title = stringResource(Res.string.appearance_show_home_tab),
-                    checked = settings.showBottomNavHome,
-                ) {
-                    settings.showBottomNavHome = it
-                    settings.defaultOpenTab =
-                        normalizeDefaultOpenTab(settings.defaultOpenTab, it, settings.showBottomNavSearch, settings.showBottomNavLibrary)
-                }
-                switch(
-                    id = "showSearchTab",
-                    title = stringResource(Res.string.appearance_show_search_tab),
-                    checked = settings.showBottomNavSearch,
-                ) {
-                    settings.showBottomNavSearch = it
-                    settings.defaultOpenTab =
-                        normalizeDefaultOpenTab(settings.defaultOpenTab, settings.showBottomNavHome, it, settings.showBottomNavLibrary)
-                }
-                switch(
-                    id = "showLibraryTab",
-                    title = stringResource(Res.string.appearance_show_library_tab),
-                    checked = settings.showBottomNavLibrary,
-                ) {
-                    settings.showBottomNavLibrary = it
-                    settings.defaultOpenTab =
-                        normalizeDefaultOpenTab(settings.defaultOpenTab, settings.showBottomNavHome, settings.showBottomNavSearch, it)
+                // Wakan: Android's bottom bar is fixed (Music, Videos, TV, Library) and its search lives in each part.
+                val fixedTabs = host.platform == SettingsPlatform.ANDROID
+                val showHome = fixedTabs || settings.showBottomNavHome
+                val showSearch = !fixedTabs && settings.showBottomNavSearch
+                val showLibrary = fixedTabs || settings.showBottomNavLibrary
+                if (!fixedTabs) {
+                    switch(
+                        id = "showHomeTab",
+                        title = stringResource(Res.string.appearance_show_home_tab),
+                        checked = settings.showBottomNavHome,
+                    ) {
+                        settings.showBottomNavHome = it
+                        settings.defaultOpenTab =
+                            normalizeDefaultOpenTab(
+                                settings.defaultOpenTab,
+                                it,
+                                settings.showBottomNavSearch,
+                                settings.showBottomNavLibrary,
+                            )
+                    }
+                    switch(
+                        id = "showSearchTab",
+                        title = stringResource(Res.string.appearance_show_search_tab),
+                        checked = settings.showBottomNavSearch,
+                    ) {
+                        settings.showBottomNavSearch = it
+                        settings.defaultOpenTab =
+                            normalizeDefaultOpenTab(settings.defaultOpenTab, settings.showBottomNavHome, it, settings.showBottomNavLibrary)
+                    }
+                    switch(
+                        id = "showLibraryTab",
+                        title = stringResource(Res.string.appearance_show_library_tab),
+                        checked = settings.showBottomNavLibrary,
+                    ) {
+                        settings.showBottomNavLibrary = it
+                        settings.defaultOpenTab =
+                            normalizeDefaultOpenTab(settings.defaultOpenTab, settings.showBottomNavHome, settings.showBottomNavSearch, it)
+                    }
                 }
                 val tabChoices =
                     buildList {
-                        if (settings.showBottomNavHome) add(SettingsChoice("HOME", stringResource(Res.string.home)))
-                        if (settings.showBottomNavSearch) add(SettingsChoice("SEARCH", stringResource(Res.string.search)))
-                        if (settings.showBottomNavLibrary) {
+                        if (showHome) add(SettingsChoice("HOME", stringResource(Res.string.home)))
+                        if (showSearch) add(SettingsChoice("SEARCH", stringResource(Res.string.search)))
+                        if (showLibrary) {
                             add(SettingsChoice("LIBRARY", stringResource(Res.string.library)))
                             if (host.platform == SettingsPlatform.ANDROID) {
                                 add(SettingsChoice("TRACKS", stringResource(Res.string.tracks)))
@@ -460,9 +472,9 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
                 val normalized =
                     normalizeDefaultOpenTab(
                         settings.defaultOpenTab,
-                        settings.showBottomNavHome,
-                        settings.showBottomNavSearch,
-                        settings.showBottomNavLibrary,
+                        showHome,
+                        showSearch,
+                        showLibrary,
                         settings.hidePodcasts,
                     )
                 choice(

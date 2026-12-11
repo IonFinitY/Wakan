@@ -78,7 +78,6 @@ import com.metrolist.shared.model.isVideoSong
 import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.wakan.WakanLikeStatus
-import com.metrolist.shared.wakan.WakanVideo
 import com.metrolist.shared.wakan.WakanVideoDetails
 import com.metrolist.shared.wakan.WakanVideoRepository
 import kotlinx.coroutines.CancellationException
@@ -164,20 +163,8 @@ fun VideoWatchScreen(
     LaunchedEffect(shownId) { viewModel.load(shownId) }
     val details = viewModel.details[shownId]
 
-    // Like YouTube's autoplay: once the last queued video is known, queue its suggestions.
-    LaunchedEffect(details?.videoId) {
-        val connection = playerConnection ?: return@LaunchedEffect
-        val loaded = details ?: return@LaunchedEffect
-        val snapshot = connection.queueSnapshot.value
-        val isLast = snapshot.currentIndex == snapshot.displayedItems.lastIndex
-        if (isLast && snapshot.displayedItems.getOrNull(snapshot.currentIndex)?.id == loaded.videoId) {
-            val next = loaded.related.filterNot { it.isShort || it.isLive }.take(10)
-            if (next.isNotEmpty()) connection.addToQueue(next.map(WakanVideo::toSongItem))
-        }
-    }
-
     WakanImmersiveScreen()
-    WakanVideoSpeedScope(playerConnection)
+    WakanVideoScreenScope()
 
     val fullscreen = rememberWakanFullscreenState()
     BackHandler(enabled = fullscreen.isFullscreen) { fullscreen.exit() }
@@ -356,7 +343,9 @@ private fun VideoInfo(
                     selected = liked,
                     onClick = { onLike(if (liked) WakanLikeStatus.INDIFFERENT else WakanLikeStatus.LIKE) },
                     // YouTube's own word ("J'aime") when it gives no count: the app's, in the app's language.
-                    label = { Text(details.likeCountText?.takeIf { text -> text.any(Char::isDigit) } ?: stringResource(Res.string.wakan_like)) },
+                    label = {
+                        Text(details.likeCountText?.takeIf { text -> text.any(Char::isDigit) } ?: stringResource(Res.string.wakan_like))
+                    },
                     leadingIcon = {
                         // No thumb-up glyph ships with Metrolist: the thumb-down one turned upside down.
                         Icon(

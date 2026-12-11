@@ -136,7 +136,11 @@ object WakanVideoParser {
             subscribed = findSubscribed(root),
             likeStatus = findLikeStatus(root),
             likeCountText = likeCount,
-            related = related?.let { (it.videos + it.shorts).filter { video -> video.id != videoId } }.orEmpty(),
+            // A video can be listed both as a video and as a Short: listed once, its row keys stay unique.
+            related =
+                related
+                    ?.let { (it.videos + it.shorts).filter { video -> video.id != videoId }.distinctBy { video -> video.id } }
+                    .orEmpty(),
             relatedContinuation = related?.continuation,
         )
     }

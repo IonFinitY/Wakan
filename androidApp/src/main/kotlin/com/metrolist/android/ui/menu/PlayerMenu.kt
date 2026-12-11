@@ -61,7 +61,6 @@ import com.metrolist.android.listentogether.AndroidListenTogetherManager
 import com.metrolist.android.playback.AudioCacheManager
 import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.playback.SongDownloadManager
-import com.metrolist.android.ui.component.rememberMetroEqProfilePicker
 import com.metrolist.android.ui.download.rememberDownloadPermissionGate
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.generated.resources.Res
@@ -131,13 +130,13 @@ import com.metrolist.shared.utils.formatPlaybackSpeed
 import com.metrolist.shared.viewmodels.PlayerViewModel
 import com.metrolist.shared.wakan.WakanLocalIds
 import com.metrolist.shared.wakan.WakanPlayerEq
+import com.metrolist.shared.wakan.eq.DeviceSoundDialog
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import kotlin.math.roundToInt
-import com.metrolist.shared.wakan.WakanSoundDialog
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -211,11 +210,8 @@ fun PlayerMenu(
         }
     }
     if (showEqualizer) {
-        // Wakan: the one sound screen, in place of Metrolist's equalizer and the system's.
-        WakanSoundDialog(
-            onDismiss = { if (isTv) showEqualizer = false else onDismiss() },
-            rememberProfilePicker = { onPicked -> rememberMetroEqProfilePicker(onPicked) },
-        )
+        // Wakan: the equalizer per device, in place of Metrolist's equalizer and the system's.
+        DeviceSoundDialog(onDismiss = { if (isTv) showEqualizer = false else onDismiss() })
         if (!isTv) return
     }
     var showVideoResolution by remember { mutableStateOf(false) }

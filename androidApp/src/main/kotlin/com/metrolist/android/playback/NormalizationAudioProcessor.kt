@@ -12,6 +12,8 @@ import java.nio.ByteBuffer
 
 @OptIn(UnstableApi::class)
 internal class NormalizationAudioProcessor(
+    /** Wakan: false when the equalizer per device, placed right after, applies the boost itself. */
+    private val appliesBoost: Boolean = true,
     private val gain: (PlaybackResource?) -> Float,
 ) : BaseAudioProcessor() {
     var resource: PlaybackResource? = null
@@ -28,6 +30,9 @@ internal class NormalizationAudioProcessor(
     private var streamResource: PlaybackResource? = null
 
     @Volatile private var streamGain = 1f
+
+    /** The gain for the PCM going through now, which can belong to the next item. */
+    val streamBoost: Float get() = streamGain
     private var pendingInput = AudioProcessor.EMPTY_BUFFER
     private var pendingOutput = AudioProcessor.EMPTY_BUFFER
 
@@ -71,7 +76,7 @@ internal class NormalizationAudioProcessor(
         }
         // An empty replaceOutputBuffer() can return the shared EMPTY_BUFFER that is also our input.
         if (!inputBuffer.hasRemaining()) return
-        val gain = streamGain
+        val gain = if (appliesBoost) streamGain else 1f
         if (gain == 1f) {
             pendingInput = inputBuffer
             pendingOutput = inputBuffer.duplicate().order(inputBuffer.order())

@@ -15,6 +15,8 @@ data class CastMedia(
     val artist: String? = null,
     val album: String? = null,
     val queueEntry: MusicQueueEntry? = null,
+    /** Wakan: a live IPTV channel, which Google Cast receivers must not try to buffer to an end. */
+    val live: Boolean = false,
 ) {
     constructor(
         song: SongItem,

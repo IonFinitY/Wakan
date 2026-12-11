@@ -117,8 +117,9 @@ object DesktopUpdateManager {
         return nightly.takeIf { result.available }
     }
 
+    // Wakan: most releases carry only the Android app; only one with this computer's build is an update.
     internal fun availableUpdate(releases: List<GitHubDesktopRelease>): GitHubDesktopRelease? =
-        releases.firstOrNull { isNewerDesktopVersion(it.version, BuildConfig.APP_VERSION) }
+        releases.firstOrNull { it.desktopAsset != null && isNewerDesktopVersion(it.version, BuildConfig.APP_VERSION) }
             ?: newNightly(releases, confirm = true)
                 ?.takeIf { followsNightlyUpdates(Settings.shared.updateChannel, BuildConfig.APP_VERSION) }
 
@@ -128,7 +129,9 @@ object DesktopUpdateManager {
         includePrereleases: Boolean = true,
     ): GitHubDesktopRelease? =
         parseReleases(releasesJson)
-            .firstOrNull { (includePrereleases || !it.prerelease) && isNewerDesktopVersion(it.version, currentVersion) }
+            .firstOrNull {
+                (includePrereleases || !it.prerelease) && it.desktopAsset != null && isNewerDesktopVersion(it.version, currentVersion)
+            }
 
     suspend fun canInstall(release: GitHubDesktopRelease): Boolean =
         withContext(Dispatchers.IO) { release.canInstall(installationRoot() != null) }
@@ -311,6 +314,20 @@ data class GitHubDesktopRelease(
             }
     val installer: GitHubDesktopAsset?
         get() = assets.singleOrNull { it.name == "metrolist-installer-windows-x64-$version.exe" }
+
+    /** Wakan: this computer's build in a numbered release, which most Wakan releases (Android only) lack. */
+    val desktopAsset: GitHubDesktopAsset?
+        get() =
+            installer?.takeIf { OsUtil.isWindows && it.state == "uploaded" }
+                ?: assets.firstOrNull { asset ->
+                    val name = asset.name.lowercase()
+                    asset.state == "uploaded" &&
+                        when {
+                            OsUtil.isWindows -> "windows" in name && name.endsWith(".zip")
+                            OsUtil.isMac -> "macos-${desktopArchitecture()}" in name && name.endsWith(".dmg")
+                            else -> "linux-${desktopArchitecture()}" in name && name.endsWith(".appimage")
+                        }
+                }
     val url: String get() =
         nightlyAsset?.takeIf { isNightly }?.downloadUrl
             ?: "https://github.com/IonFinitY/Wakan/releases/tag/$tagName"

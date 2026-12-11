@@ -76,8 +76,7 @@ object WakanLocalVideos {
     private val NOT_PLAYABLE_MIMES =
         setOf("audio/x-mpegurl", "audio/mpegurl", "audio/x-scpls", "audio/midi", "audio/x-midi", "audio/sp-midi")
 
-    fun kindOf(id: String?): WakanLocalKind? =
-        id?.let { value -> WakanLocalKind.entries.firstOrNull { value.startsWith(it.idPrefix) } }
+    fun kindOf(id: String?): WakanLocalKind? = id?.let { value -> WakanLocalKind.entries.firstOrNull { value.startsWith(it.idPrefix) } }
 
     /** A phone video (not music): it resumes where it stopped and is played with its picture. */
     fun isLocalVideoId(id: String?): Boolean = kindOf(id) == WakanLocalKind.VIDEO
@@ -112,7 +111,10 @@ object WakanLocalVideos {
         kind: WakanLocalKind = WakanLocalKind.VIDEO,
     ): List<WakanLocalFolder> {
         val stored = stored(context, kind)
-        val granted = context.contentResolver.persistedUriPermissions.map { it.uri.toString() }.toSet()
+        val granted =
+            context.contentResolver.persistedUriPermissions
+                .map { it.uri.toString() }
+                .toSet()
         return stored
             .filter { it in granted }
             .map { tree ->
@@ -221,7 +223,11 @@ object WakanLocalVideos {
                         retriever.getScaledFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 480, 270)
                     } else {
                         retriever.getFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { frame ->
-                            Bitmap.createScaledBitmap(frame, 480, 270, true).also { if (it !== frame) frame.recycle() }
+                            // Fitted inside 480×270 like getScaledFrameAtTime: a portrait video keeps its shape.
+                            val scale = minOf(480f / frame.width, 270f / frame.height, 1f)
+                            val width = (frame.width * scale).toInt().coerceAtLeast(1)
+                            val height = (frame.height * scale).toInt().coerceAtLeast(1)
+                            Bitmap.createScaledBitmap(frame, width, height, true).also { if (it !== frame) frame.recycle() }
                         }
                     }
                 }
@@ -266,7 +272,12 @@ object WakanLocalVideos {
     private fun tag(
         retriever: MediaMetadataRetriever,
         key: Int,
-    ): String? = retriever.extractMetadata(key)?.replace(FIELD, " ")?.trim()?.ifBlank { null }
+    ): String? =
+        retriever
+            .extractMetadata(key)
+            ?.replace(FIELD, " ")
+            ?.trim()
+            ?.ifBlank { null }
 
     /** The power-of-two shrink that keeps a cover at least [target] pixels on each side. */
     private fun sampleSize(
@@ -353,8 +364,7 @@ object WakanLocalVideos {
     ): Set<String> = prefs(context).getStringSet(kind.prefsKey, emptySet()).orEmpty()
 
     /** "primary:Movies/Series" → "Series". */
-    private fun displayName(documentId: String): String =
-        documentId.substringAfterLast('/').substringAfterLast(':').ifBlank { documentId }
+    private fun displayName(documentId: String): String = documentId.substringAfterLast('/').substringAfterLast(':').ifBlank { documentId }
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 

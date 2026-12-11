@@ -22,10 +22,10 @@ import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.net.ConnectException
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
-import java.net.ConnectException
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
@@ -148,7 +148,9 @@ internal class DlnaSession(
             lastPlayingTrackUri = null
             stopRequested = false
             WakanCastLog.line(
-                "DLNA ${descriptor.name} [${descriptor.manufacturer} ${descriptor.model}] ← ${media.resource.mimeType} ${WakanCastLog.safe(mediaUrl)} at ${positionMs / 1000}s",
+                "DLNA ${descriptor.name} [${descriptor.manufacturer} ${descriptor.model}] ← ${media.resource.mimeType} ${WakanCastLog.safe(
+                    mediaUrl,
+                )} at ${positionMs / 1000}s",
             )
             // Some renderers reject full DIDL-Lite; retry with the fields every renderer accepts, then without metadata.
             // Wakan: in between, the TV-friendly description (Samsung knows Matroska under its older name).
@@ -203,24 +205,18 @@ internal class DlnaSession(
                 // Play is asked again for a few seconds.
                 retryWhileOpening("Play") { play() }
                 if (!seekedBeforePlay) {
-                    // Wakan: music is never left playing from the wrong place: a TV that keeps refusing
-                    // the position is stopped. A film (IPTV) plays from the start rather than not at all;
-                    // the remote then shows where it really is.
-                    val video = media.resource.mimeType?.startsWith("video/", ignoreCase = true) == true
+                    // Wakan: a renderer that keeps refusing the position (Freebox) plays from the start rather
+                    // than not at all, music as well as films; the remote then shows where it really is.
                     val applied =
                         try {
                             awaitPlaybackThenSeek(positionMs, mediaGeneration, handoffSeekGeneration)
                         } catch (error: CancellationException) {
                             throw error
                         } catch (error: Exception) {
-                            if (!video) {
-                                val _ = runCatching { stop() }
-                                throw error
-                            }
-                            WakanCastLog.line("  Seek refused: playing from the start")
+                            WakanCastLog.line("  Seek refused (${error.message}): playing from the start")
                             PlaybackEventLog.warn(
                                 PlaybackEventKind.NETWORK,
-                                "[DlnaSession] Renderer rejected the handoff seek; playing the video from the start",
+                                "[DlnaSession] Renderer rejected the handoff seek; playing from the start",
                                 details = mapOf("error" to (error.message ?: error.javaClass.simpleName)),
                             )
                             false

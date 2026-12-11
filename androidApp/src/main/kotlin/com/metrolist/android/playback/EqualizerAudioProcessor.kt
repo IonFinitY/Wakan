@@ -6,45 +6,37 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import com.metrolist.shared.equalizer.AudioSpectrumMeter
-import com.metrolist.shared.equalizer.MAX_AUDIO_BOOST_DB
-import com.metrolist.shared.equalizer.MIN_AUDIO_PREAMP_DB
-import com.metrolist.shared.equalizer.ParametricEqualizer
-import com.metrolist.shared.settings.Settings
-import com.metrolist.shared.wakan.WakanAudio
 import com.metrolist.shared.wakan.WakanPart
 import java.nio.ByteBuffer
 
 /**
  * Bypasses non-16-bit PCM to avoid failing playback on unsupported formats.
  *
- * Wakan: plays Wakan's one sound ([WakanAudio]) for the part playing: the main player is music, or
- * videos when its queue was started as videos; the IPTV players are TV.
+ * Wakan: no longer shapes the sound (the equalizer per device does); it only mixes 5.1 and 7.1 down to
+ * stereo when asked and feeds the spectrum meter, and passes the buffer through untouched otherwise.
  */
 @OptIn(UnstableApi::class)
 internal class EqualizerAudioProcessor(
-    private val part: () -> WakanPart = ::wakanMainPart,
-    /** 5.1 and 7.1 sound mixed down to stereo here (on a phone), so the 3D immersion works on films too. */
+    /** The part this player plays; no longer used, kept for the callers. */
+    private val part: () -> WakanPart = { WakanPart.MUSIC },
+    /** 5.1 and 7.1 sound mixed down to stereo here (on a phone). */
     private val downmix: Boolean = false,
 ) : BaseAudioProcessor() {
     // The input's channel count when it is mixed down to stereo, 0 otherwise.
     private var downmixFrom = 0
     private var surround = ShortArray(0)
 
-    private var equalizer: ParametricEqualizer? = null
     private var samples = ShortArray(0)
     private var pendingInput = AudioProcessor.EMPTY_BUFFER
     private var pendingOutput = AudioProcessor.EMPTY_BUFFER
 
     @Volatile private var configuredFormat = AudioProcessor.AudioFormat.NOT_SET
 
-    @Volatile private var gainReductionDb = 0f
-
     fun diagnosticDetails(): Map<String, String> =
         mapOf(
             "eqSampleRate" to configuredFormat.sampleRate.toString(),
             "eqChannels" to configuredFormat.channelCount.toString(),
             "eqEncoding" to configuredFormat.encoding.toString(),
-            "eqGainReductionDb" to gainReductionDb.toString(),
         )
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -52,10 +44,7 @@ internal class EqualizerAudioProcessor(
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) return AudioProcessor.AudioFormat.NOT_SET
         val channels = inputAudioFormat.channelCount
         downmixFrom = if (downmix && (channels == 6 || channels == 8)) channels else 0
-        val output =
-            if (downmixFrom > 0) AudioProcessor.AudioFormat(inputAudioFormat.sampleRate, 2, C.ENCODING_PCM_16BIT) else inputAudioFormat
-        equalizer = ParametricEqualizer(output.sampleRate, output.channelCount)
-        return output
+        return if (downmixFrom > 0) AudioProcessor.AudioFormat(inputAudioFormat.sampleRate, 2, C.ENCODING_PCM_16BIT) else inputAudioFormat
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -67,14 +56,7 @@ internal class EqualizerAudioProcessor(
         }
         val size = inputBuffer.remaining()
         if (size == 0) return
-        val eq = equalizer
-        val playing = part()
-        val current = WakanAudio.configuration(playing)
-        eq?.update(current.profile)
-        eq?.spatial?.update(WakanAudio.spatial(playing))
-        val boostDb = current.preampDb.coerceIn(MIN_AUDIO_PREAMP_DB, MAX_AUDIO_BOOST_DB)
-        if (downmixFrom == 0 && (eq == null || eq.canBypassPcm16(boostDb)) && !AudioSpectrumMeter.hasConsumers.value) {
-            gainReductionDb = 0f
+        if (downmixFrom == 0 && !AudioSpectrumMeter.hasConsumers.value) {
             pendingInput = inputBuffer
             pendingOutput = inputBuffer.duplicate().order(inputBuffer.order())
             return
@@ -92,16 +74,12 @@ internal class EqualizerAudioProcessor(
             inputBuffer.asShortBuffer().get(samples, 0, count)
         }
         inputBuffer.position(inputBuffer.limit())
-        if (eq != null) {
-            eq.processPcm16(samples, count, boostDb)
-        }
-        gainReductionDb = eq?.gainReductionDb?.toFloat() ?: 0f
         AudioSpectrumMeter.accept(
             samples,
             count,
             outputAudioFormat.channelCount,
             outputAudioFormat.sampleRate,
-            eq?.gainReductionDb?.toFloat() ?: 0f,
+            0f,
         )
         output.asShortBuffer().put(samples, 0, count)
         output.position(count * 2)
@@ -129,20 +107,14 @@ internal class EqualizerAudioProcessor(
     override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
         pendingInput = AudioProcessor.EMPTY_BUFFER
         pendingOutput = AudioProcessor.EMPTY_BUFFER
-        equalizer?.reset()
     }
 
     override fun onReset() {
         pendingInput = AudioProcessor.EMPTY_BUFFER
         pendingOutput = AudioProcessor.EMPTY_BUFFER
-        equalizer = null
         configuredFormat = AudioProcessor.AudioFormat.NOT_SET
-        gainReductionDb = 0f
     }
 }
-
-/** The part the main player plays: videos when its queue was started as videos, music otherwise. */
-internal fun wakanMainPart(): WakanPart = if (Settings.shared.wakanQueueStart == "video") WakanPart.VIDEO else WakanPart.MUSIC
 
 /**
  * Front left, front right, centre, LFE, then the surrounds (5.1: back; 7.1: back then side), as
