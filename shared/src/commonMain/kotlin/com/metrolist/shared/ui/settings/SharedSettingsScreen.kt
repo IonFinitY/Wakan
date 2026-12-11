@@ -112,6 +112,7 @@ import com.metrolist.shared.ui.components.RefreshIndicator
 import com.metrolist.shared.ui.components.SwipeBackLayout
 import com.metrolist.shared.ui.components.focusOutline
 import com.metrolist.shared.ui.components.singleLineMarquee
+import com.metrolist.shared.ui.equalizer.MetroEqScreen
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.menu.ExpressiveSelectionMenu
@@ -126,12 +127,12 @@ import com.metrolist.shared.ui.utils.DragScrollableColumn
 import com.metrolist.shared.ui.utils.desktopArrowScroll
 import com.metrolist.shared.ui.utils.segmentedGroupShape
 import com.metrolist.shared.utils.isPullToRefreshSupported
+import com.metrolist.shared.wakan.eq.DeviceSoundScreen
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
-import com.metrolist.shared.wakan.WakanSoundScreen
 
 @Composable
 fun SharedSettingsScreen(
@@ -142,9 +143,15 @@ fun SharedSettingsScreen(
         host.copy(
             availablePages = host.availablePages + SettingsPageId.EQUALIZER,
             pageContent = { page, onBack, onNavigate ->
-                if (page == SettingsPageId.EQUALIZER) {
-                    // Wakan: its one sound screen, Metrolist's equalizer inside it.
-                    WakanSoundScreen(rememberProfilePicker = host.rememberMetroEqProfilePicker)
+                if (page == SettingsPageId.EQUALIZER && host.platform == SettingsPlatform.DESKTOP) {
+                    // Wakan: the computer keeps Metrolist's equalizer while the phone's equalizer is rebuilt.
+                    MetroEqScreen(
+                        rememberProfilePicker = host.rememberMetroEqProfilePicker,
+                        isAudioProcessingAvailable = host.isAudioProcessingAvailable,
+                    )
+                } else if (page == SettingsPageId.EQUALIZER) {
+                    // Wakan: the equalizer per device.
+                    DeviceSoundScreen()
                 } else if (page == SettingsPageId.LYRICS_AI_SETUP) {
                     AiTranslationSetup(host.hostChoices[SettingsHostChoice.LYRICS_TARGET_LANGUAGE].orEmpty(), onBack)
                 } else {

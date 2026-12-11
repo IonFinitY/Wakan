@@ -20,7 +20,6 @@ import com.metrolist.android.playback.PlayerConnection
 import com.metrolist.shared.deviceconnect.DcPlaybackAction
 import com.metrolist.shared.deviceconnect.DcPlaybackCommand
 import com.metrolist.shared.settings.MusicVideoQuality
-import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.utils.normalizePlaybackTempo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,8 +78,7 @@ class ConnectionVideoTarget(
 
     override fun currentPosition() = connection.currentPositionMs()
 
-    // Still loading (start, seek, slow network) counts as playing: the toggle would pause it.
-    override fun wantsPlayback() = connection.castState.value.takeIf { it.isConnected }?.isPlaying ?: connection.wantsPlaybackState.value
+    override fun wantsPlayback() = connection.asksToPlay
 
     override fun togglePlayPause() = connection.togglePlayPause()
 
@@ -93,7 +91,7 @@ class ConnectionVideoTarget(
 
     override fun next() = connection.skipToNext()
 
-    // Applied without being saved: the music keeps its own tempo (see WakanVideoSpeedScope). While the
+    // Applied without being saved: the music keeps its own tempo (see followVideoSpeed). While the
     // phone follows another device, that device's speed changes, as play and seek act on it too.
     override fun setSpeed(speed: Float) {
         val normalized = normalizePlaybackTempo(speed) ?: return
@@ -111,19 +109,14 @@ fun rememberConnectionVideoTarget(
 ): WakanVideoTarget = remember(connection, hasQualities) { ConnectionVideoTarget(connection, hasQualities) }
 
 /**
- * YouTube and phone videos play in the music player, so their speed is kept apart from the music
- * tempo saved in the settings: the first video screen starts at normal speed, the speed chosen on
- * it lasts while the user stays among video screens, and leaving the last one gives the music its
- * own tempo back. Counted, as one video screen can replace another.
+ * Marks one of Wakan's video screens as shown. Counted, as one video screen can replace another. The
+ * speed of the videos follows what plays, not these screens (see [followVideoSpeed]).
  */
 @Composable
-fun WakanVideoSpeedScope(connection: PlayerConnection?) {
-    DisposableEffect(connection) {
-        if (connection == null) return@DisposableEffect onDispose {}
-        if (VideoSpeedHolders.count++ == 0) connection.setPlaybackSpeedFromRemote(1f)
-        onDispose {
-            if (--VideoSpeedHolders.count == 0) connection.setPlaybackSpeedFromRemote(Settings.shared.playbackSpeed)
-        }
+fun WakanVideoScreenScope() {
+    DisposableEffect(Unit) {
+        VideoSpeedHolders.count++
+        onDispose { VideoSpeedHolders.count-- }
     }
 }
 

@@ -140,13 +140,10 @@ class CastProtocolTest {
     }
 
     @Test
-    // Wakan: music refused its position even once playing is stopped rather than left playing from the start
-    // (upstream keeps it playing); a video plays from the start instead (see WakanIptvCastTest).
-    fun handoffSeekRetriesOnceTheRendererPlaysAndMusicIsNeverLeftPlayingFromTheStart() =
+    fun handoffSeekRetriesOnceTheRendererPlaysAndKeepsPlayingWhenRejected() =
         runBlocking {
             for (acceptsSeekWhilePlaying in listOf(true, false)) {
                 var playing = false
-                val actions = Collections.synchronizedList(mutableListOf<String>())
                 var acceptedSeekTarget: String? = null
                 val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
                 server.createContext("/") { exchange ->
@@ -157,8 +154,6 @@ class CastProtocolTest {
                             .substringAfter('#')
                             .removeSuffix("\"")
                     val requestText = exchange.requestBody.use { it.readBytes().toString(Charsets.UTF_8) }
-                    if (exchange.requestMethod != "GET") actions += action
-                    if (action == "Stop") playing = false
                     var status = 200
                     val body =
                         when {
@@ -198,21 +193,12 @@ class CastProtocolTest {
                             PlaybackResource("id", "https://media.example.test/audio", emptyMap(), null, null, mimeType = "audio/mp4"),
                             60_000,
                         )
-                    if (acceptsSeekWhilePlaying) {
-                        session.load("http://127.0.0.1/audio", media, 30_000, true, 0.5f, 1)
-                        assertTrue(playing)
-                        assertEquals("00:00:30", acceptedSeekTarget)
-                        assertTrue(session.state.value.connected)
-                        assertTrue(session.state.value.isPlaying)
-                        assertEquals(30_000L, session.state.value.positionMs)
-                    } else {
-                        assertFails { session.load("http://127.0.0.1/audio", media, 30_000, true, 0.5f, 1) }
-                        assertNull(acceptedSeekTarget)
-                        assertFalse(playing, actions.toString())
-                        assertEquals("Stop", actions.lastOrNull { it != "GetTransportInfo" && it != "GetPositionInfo" }, actions.toString())
-                        assertFalse(session.state.value.isPlaying)
-                        assertEquals(0L, session.state.value.positionMs)
-                    }
+                    session.load("http://127.0.0.1/audio", media, 30_000, true, 0.5f, 1)
+                    assertTrue(playing)
+                    assertEquals(if (acceptsSeekWhilePlaying) "00:00:30" else null, acceptedSeekTarget)
+                    assertTrue(session.state.value.connected)
+                    assertTrue(session.state.value.isPlaying)
+                    assertEquals(if (acceptsSeekWhilePlaying) 30_000L else 0L, session.state.value.positionMs)
                 } finally {
                     session.close()
                     server.stop(0)

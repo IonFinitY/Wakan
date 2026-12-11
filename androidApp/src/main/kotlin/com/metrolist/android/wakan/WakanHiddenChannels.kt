@@ -6,8 +6,6 @@
 
 package com.metrolist.android.wakan
 
-import androidx.compose.foundation.shape.RoundedCornerShape
-import com.metrolist.shared.ui.tv.tvFocusHighlight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,8 +37,7 @@ import com.metrolist.shared.generated.resources.wakan_hidden_channels_entry
 import com.metrolist.shared.generated.resources.wakan_hidden_channels_title
 import com.metrolist.shared.generated.resources.wakan_unhide_channel
 import com.metrolist.shared.ui.icons.MetrolistIcons
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.metrolist.shared.ui.tv.tvFocusHighlight
 import org.jetbrains.compose.resources.stringResource
 
 /** A link to the hidden channels, shown in the video home only while some channel is hidden. */
@@ -64,7 +62,7 @@ fun LazyListScope.wakanHiddenChannelsEntry(
 @Composable
 fun WakanHiddenChannelsDialog(onDismiss: () -> Unit) {
     var channels by remember { mutableStateOf<List<WakanHiddenChannel>?>(null) }
-    LaunchedEffect(Unit) { channels = withContext(Dispatchers.IO) { WakanVideoHistory.hiddenChannelList() } }
+    LaunchedEffect(Unit) { channels = WakanVideoHistory.hiddenChannelList() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(Res.string.wakan_hidden_channels_title)) },

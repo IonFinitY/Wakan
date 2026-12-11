@@ -5,7 +5,6 @@
 
 package com.metrolist.shared.equalizer
 
-import com.metrolist.shared.wakan.WakanSpatial
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -27,9 +26,6 @@ class ParametricEqualizer(
     initialBufferFrames: Int = sampleRate / 10,
 ) {
     private var profile: EqualizerProfile? = null
-
-    /** Wakan: space around the sound (stereo only), after the filters and before the limiter. */
-    val spatial: WakanSpatial? = if (channelCount == 2) WakanSpatial(sampleRate) else null
 
     // Per filter: b0, b1, b2, a1, a2 (normalized by a0).
     private var coefficients = emptyArray<DoubleArray>()
@@ -131,7 +127,7 @@ class ParametricEqualizer(
 
     /** PCM16 cannot overshoot full scale, but an existing limiter hold or release must finish. */
     fun canBypassPcm16(outputGainDb: Double = 0.0): Boolean =
-        activeFilters.isEmpty() && preampGain == 1.0 && outputGainDb == 0.0 && spatial?.isActive != true &&
+        activeFilters.isEmpty() && preampGain == 1.0 && outputGainDb == 0.0 &&
             peakEnvelope <= LIMITER_CEILING && sustainedOverloadRatio == 0.0
 
     /** Unity float PCM can bypass DSP when the limiter is idle and every sample stays within full scale. */
@@ -148,8 +144,7 @@ class ParametricEqualizer(
         if (processingBuffer.size < count) processingBuffer = DoubleArray(count)
         for (i in 0 until count) processingBuffer[i] = samples[i] / 32768.0
         filterBuffer(count)
-        spatial?.process(processingBuffer, count)
-        limitFrames(count, outputGain, identityConfig && spatial?.isActive != true)
+        limitFrames(count, outputGain, identityConfig)
         for (i in 0 until count) {
             val y = processingBuffer[i] * 32768.0
             samples[i] = y.coerceIn(-32768.0, 32767.0).roundToInt().toShort()
@@ -179,8 +174,7 @@ class ParametricEqualizer(
         if (processingBuffer.size < count) processingBuffer = DoubleArray(count)
         for (i in 0 until count) processingBuffer[i] = samples[i].toDouble()
         filterBuffer(count)
-        spatial?.process(processingBuffer, count)
-        limitFrames(count, outputGain, identityConfig && spatial?.isActive != true)
+        limitFrames(count, outputGain, identityConfig)
         for (i in 0 until count) {
             val y = processingBuffer[i]
             samples[i] = y.coerceIn(-1.0, 1.0).toFloat()
@@ -307,7 +301,6 @@ class ParametricEqualizer(
         peakHoldFrames = 0
         sustainedOverloadRatio = 0.0
         gainReductionDb = 0.0
-        spatial?.reset()
     }
 
     private fun coefficientsFor(band: ParametricEqBand): DoubleArray {

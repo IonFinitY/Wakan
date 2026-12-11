@@ -50,6 +50,7 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.util.EventLogger
 import com.metrolist.android.BuildConfig
 import com.metrolist.android.wakan.WakanStallLogger
+import com.metrolist.android.wakan.eq.DeviceSoundAudioProcessor
 import com.metrolist.innertubex.extraction.generateClientPlaybackNonce
 import com.metrolist.innertubex.extraction.strategy.PlaybackClientCatalog
 import com.metrolist.innertubex.sabr.ExperimentalSabrApi
@@ -57,6 +58,7 @@ import com.metrolist.innertubex.sabr.findSabrProtocolException
 import com.metrolist.shared.deviceconnect.DcLocalPlaybackState
 import com.metrolist.shared.deviceconnect.DeviceConnectControllerClock
 import com.metrolist.shared.equalizer.AudioSpectrumMeter
+import com.metrolist.shared.equalizer.EqualizerConfiguration
 import com.metrolist.shared.equalizer.EqualizerProfiles
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.isLive
@@ -90,7 +92,7 @@ import com.metrolist.shared.state.GlobalYouTube
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.utils.normalizePlaybackTempo
-import com.metrolist.shared.wakan.WakanAudio
+import com.metrolist.shared.wakan.eq.DeviceSoundProfiles
 import com.metrolist.shared.youtube.benchmark.PlaybackBenchmarkPlayer
 import com.metrolist.shared.youtube.logging.MetrolistInnerTubeLogger
 import com.metrolist.shared.youtube.playback.PlaybackBandwidthMeter
@@ -420,13 +422,16 @@ class ExoPlaybackPlayer(
         role: AndroidPlaybackPlayerRole = AndroidPlaybackPlayerRole.PRIMARY,
         audioSessionId: Int = sharedAudioSessionId,
     ): ExoPlayer {
-        val normalization = NormalizationAudioProcessor { it.normalizationGain().coerceAtLeast(1f) }
+        // Wakan: the equalizer per device applies the normalization boost, so the limiter comes last.
+        val normalization = NormalizationAudioProcessor(appliesBoost = false) { it.normalizationGain().coerceAtLeast(1f) }
+        val deviceSound = DeviceSoundAudioProcessor(boost = { normalization.streamBoost })
         lateinit var createdPlayer: ExoPlayer
         var routeObserved = false
         val silence =
             SilenceSkippingSupport(
                 context,
                 normalization,
+                deviceSound,
                 onAudioOutputEvent = { event, details ->
                     scope.launch {
                         recordPlaybackState(
@@ -1011,13 +1016,20 @@ class ExoPlaybackPlayer(
     init {
         scope.launch {
             snapshotFlow {
-                Triple(
-                    WakanAudio.configuration(wakanMainPart()) to WakanAudio.spatial(wakanMainPart()),
+                Pair(
                     Settings.shared.skipSilence to Settings.shared.crossfadeEnabled,
                     Settings.shared.audioNormalization to Settings.shared.loudnessLevel,
                 )
             }.combine(AudioSpectrumMeter.hasConsumers) { _, _ -> Unit }
+                .combine(DeviceSoundProfiles.active) { _, _ -> Unit }
                 .collect { applyAudioPreferences() }
+        }
+        scope.launch {
+            // Wakan: a system equalizer would add its own on top of the equalizer per device.
+            DeviceSoundProfiles.active
+                .map { it != null }
+                .distinctUntilChanged()
+                .collect { systemAudioEffects.suspended = it }
         }
         attachPlayerListeners(exo)
         scope.launch {
@@ -2164,9 +2176,10 @@ class ExoPlaybackPlayer(
             player === exo && normalizationProcessors[player] != null &&
                 silenceSupport.keys.none { it !== player && it.audioSessionId == player.audioSessionId } &&
                 (nextPlaylistIndex == C.INDEX_UNSET || nextResource.normalizationGain() <= 1f) &&
-                !WakanAudio.spatial(wakanMainPart()).isActive &&
+                // Wakan: offloaded audio skips the equalizer per device.
+                DeviceSoundProfiles.active.value == null &&
                 AudioOffloadEligibility(
-                    equalizer = WakanAudio.configuration(wakanMainPart()),
+                    equalizer = EqualizerConfiguration(profile = null, preampDb = 0.0),
                     normalizationGain = normalizationGain,
                     skipSilence = Settings.shared.skipSilence,
                     speed = parameters.speed,
@@ -3796,11 +3809,6 @@ class ExoPlaybackPlayer(
                     "candidate_or_retired"
                 },
             )
-            val equalizer = WakanAudio.configuration(wakanMainPart())
-            put("wakanSpatial", WakanAudio.spatial(wakanMainPart()).toString())
-            put("wakanOutput", WakanAudio.output)
-            put("metroEqEnabled", (equalizer.profile != null).toString())
-            put("metroEqPreampDb", equalizer.preampDb.toString())
             put("appSessionEffects", "none; MetroEQ and normalization process PCM")
             put("externalSessionEffects", "requires AudioFlinger dump")
             try {

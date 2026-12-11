@@ -6,10 +6,8 @@
 
 package com.metrolist.android.wakan
 
+import android.content.Context
 import android.widget.Toast
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.platform.LocalContext
 import com.metrolist.android.playback.PlayerConnection
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.wakan_smart_shuffle_on
@@ -21,6 +19,7 @@ import com.metrolist.shared.wakan.WakanLocalIds
 import com.metrolist.shared.wakan.WakanSmartShuffle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -32,15 +31,17 @@ private const val OWN_SONGS_PER_SUGGESTION = 3
 private const val RADIO_CANDIDATES = 15
 
 /**
- * Runs smart shuffle for as long as the app is open: while shuffle and smart shuffle are both on,
- * puts a song recommended from what is playing right after every few of the queue's own songs.
+ * Runs smart shuffle for as long as playback lives (see [WakanPlaybackFollowers]): while shuffle and
+ * smart shuffle are both on, puts a song recommended from what is playing right after every few of the
+ * queue's own songs.
  */
-@Composable
-fun WakanSmartShuffleEffect(playerConnection: PlayerConnection) {
-    val context = LocalContext.current
-    LaunchedEffect(playerConnection) {
+internal suspend fun followSmartShuffle(
+    context: Context,
+    playerConnection: PlayerConnection,
+) {
+    coroutineScope {
         launch {
-            // Starts from the current state: a recreated activity must not announce it again.
+            // Starts from the current state: only a change is announced.
             var wasOn = WakanSmartShuffle.enabled.value
             WakanSmartShuffle.enabled.collect { on ->
                 if (on && !wasOn) Toast.makeText(context, getString(Res.string.wakan_smart_shuffle_on), Toast.LENGTH_LONG).show()
@@ -75,7 +76,9 @@ fun WakanSmartShuffleEffect(playerConnection: PlayerConnection) {
                 }
                 ownSinceSuggestion++
                 if (ownSinceSuggestion < OWN_SONGS_PER_SUGGESTION) return@collect
-                val queued = playerConnection.queueSnapshot.value.displayedItems.mapTo(mutableSetOf()) { it.id }
+                val queued =
+                    playerConnection.queueSnapshot.value.displayedItems
+                        .mapTo(mutableSetOf()) { it.id }
                 val pick =
                     try {
                         val radio =

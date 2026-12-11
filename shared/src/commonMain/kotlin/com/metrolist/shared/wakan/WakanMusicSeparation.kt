@@ -13,4 +13,7 @@ package com.metrolist.shared.wakan
  */
 object WakanMusicSeparation {
     var isVideoOnly: (String) -> Boolean = { false }
+
+    /** Whether an item of the queue playing now was handed to the player from the Videos part. */
+    var isPlayedAsVideo: (String) -> Boolean = { false }
 }

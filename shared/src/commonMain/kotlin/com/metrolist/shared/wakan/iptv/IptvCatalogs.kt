@@ -16,10 +16,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -115,7 +115,13 @@ object IptvCatalogs {
                     } else {
                         store.write(file(section) + ".categories", categories)
                         store.write(file(section) + ".streams", streams)
-                        store.write(file(section) + ".updated", Clock.System.now().toEpochMilliseconds().toString())
+                        store.write(
+                            file(section) + ".updated",
+                            Clock.System
+                                .now()
+                                .toEpochMilliseconds()
+                                .toString(),
+                        )
                         true
                     }
                 }
@@ -153,59 +159,67 @@ object IptvUpdater {
     val failed: StateFlow<Boolean> = _failed.asStateFlow()
 
     // The update running now, and for which account: another account's update is dropped, not awaited.
+    // Written from the main thread and from the update's own end: always under [stateLock].
     private var job: Job? = null
     private var updating: IptvAccount? = null
+    private val stateLock = SynchronizedObject()
 
     // Bumped by each start or cancel: an update dropped meanwhile no longer reports its step or failure.
     @Volatile private var run = 0
 
     /** Called from the main thread, like [cancel]. */
     fun start(account: IptvAccount) {
-        // Two quick taps must not run two updates.
-        if (updating == account && job?.isActive == true) return
-        val previous = job
-        previous?.cancel()
-        val token = ++run
-        updating = account
-        _failed.value = false
-        _step.value = IptvUpdateStep.LIVE
-        job =
-            scope.launch {
-                // The dropped update finishes its last write (refused for its account) before this one starts.
-                previous?.join()
-                if (token != run) return@launch
-                _step.value = IptvUpdateStep.LIVE
-                try {
-                    IptvCatalogs.download(account, IptvSection.LIVE)
-                    IptvLive.reset()
-                    _step.value = IptvUpdateStep.MOVIES
-                    IptvCatalogs.download(account, IptvSection.MOVIES)
-                    _step.value = IptvUpdateStep.SERIES
-                    IptvCatalogs.download(account, IptvSection.SERIES)
-                    IptvVod.reset()
-                    _step.value = IptvUpdateStep.GUIDE
-                    refreshGuide(account)
-                    _version.value++
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    if (token == run) _failed.value = true
-                } finally {
-                    if (token == run) {
-                        _step.value = null
-                        updating = null
+        synchronized(stateLock) {
+            // Two quick taps must not run two updates.
+            if (updating == account && job?.isActive == true) return
+            val previous = job
+            previous?.cancel()
+            val token = ++run
+            updating = account
+            _failed.value = false
+            _step.value = IptvUpdateStep.LIVE
+            job =
+                scope.launch {
+                    // The dropped update finishes its last write (refused for its account) before this one starts.
+                    previous?.join()
+                    if (token != run) return@launch
+                    _step.value = IptvUpdateStep.LIVE
+                    try {
+                        IptvCatalogs.download(account, IptvSection.LIVE)
+                        IptvLive.reset()
+                        _step.value = IptvUpdateStep.MOVIES
+                        IptvCatalogs.download(account, IptvSection.MOVIES)
+                        _step.value = IptvUpdateStep.SERIES
+                        IptvCatalogs.download(account, IptvSection.SERIES)
+                        IptvVod.reset()
+                        _step.value = IptvUpdateStep.GUIDE
+                        refreshGuide(account)
+                        _version.value++
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        if (token == run) _failed.value = true
+                    } finally {
+                        synchronized(stateLock) {
+                            if (token == run) {
+                                _step.value = null
+                                updating = null
+                            }
+                        }
                     }
                 }
-            }
+        }
     }
 
     /** The account was forgotten or replaced: its update stops, and writes nothing more. */
     fun cancel() {
-        // Kept, cancelled: the next start waits for it to end.
-        job?.cancel()
-        run++
-        updating = null
-        _step.value = null
+        synchronized(stateLock) {
+            // Kept, cancelled: the next start waits for it to end.
+            job?.cancel()
+            run++
+            updating = null
+            _step.value = null
+        }
     }
 
     /** The guide is asked per channel: the ones the user looks at first, a few at a time. */
@@ -215,8 +229,10 @@ object IptvUpdater {
         val channels = IptvLive.visible(catalog)
         val byKey = channels.associateBy { it.key }
         val first =
-            (IptvLive.favorites().mapNotNull { byKey[it] } + IptvLive.recents().mapNotNull { byKey[it] } + channels.filter { it.number != null })
-                .distinctBy { it.key }
+            (
+                IptvLive.favorites().mapNotNull { byKey[it] } + IptvLive.recents().mapNotNull { byKey[it] } +
+                    channels.filter { it.number != null }
+            ).distinctBy { it.key }
         val gate = Semaphore(4)
         coroutineScope {
             first.map { channel -> async { gate.withPermit { IptvEpg.nowAndNext(account, channel) } } }.awaitAll()

@@ -253,13 +253,12 @@ import com.metrolist.android.wakan.WakanLocalVideos
 import com.metrolist.android.wakan.WakanPartTitle
 import com.metrolist.android.wakan.WakanParts
 import com.metrolist.android.wakan.WakanPartyHost
-import com.metrolist.android.wakan.WakanPcEffect
+import com.metrolist.android.wakan.WakanPcDialogs
 import com.metrolist.android.wakan.WakanPlaybackStart
 import com.metrolist.android.wakan.WakanSearch
 import com.metrolist.android.wakan.WakanSearchType
 import com.metrolist.android.wakan.WakanSleepTimer
 import com.metrolist.android.wakan.WakanSleepTimerHost
-import com.metrolist.android.wakan.WakanSmartShuffleEffect
 import com.metrolist.android.wakan.WakanTopBarActions
 import com.metrolist.android.wakan.WakanTvBar
 import com.metrolist.android.wakan.WakanTvOverlay
@@ -267,7 +266,7 @@ import com.metrolist.android.wakan.WakanTvPlaying
 import com.metrolist.android.wakan.WakanTvTitle
 import com.metrolist.android.wakan.WakanTvTogether
 import com.metrolist.android.wakan.WakanTvTogetherRoutes
-import com.metrolist.android.wakan.WakanVideoProgressEffect
+import com.metrolist.android.wakan.asksToPlay
 import com.metrolist.android.wakan.wakanVideoEntries
 import com.metrolist.android.widget.PlaylistWidgetReceiver
 import com.metrolist.innertubex.utils.YouTubeUrlParser
@@ -520,7 +519,7 @@ fun MetrolistApp(
         val navigator = remember(navigationState) { Navigator(navigationState) }
         WakanTvTogetherRoutes(navigator, currentRoute)
         WakanSearch.OriginEffect(navigator) // Wakan: Back from the search returns to the tab that opened it
-        WakanParts.FollowEffect(navigator) // Wakan: the Music button returns to its tab left last
+        WakanParts.FollowEffect(navigator) // Wakan: the colours and the search follow the part shown
         val homeScrollToTopEvents =
             remember {
                 MutableSharedFlow<Long>(
@@ -735,9 +734,7 @@ fun MetrolistApp(
         }
 
         val playerConnection = playbackViewModel.playerConnection
-        WakanVideoProgressEffect(playerConnection) // Wakan: resume videos where they were left
-        WakanPcEffect(playerConnection) // Wakan: what a computer plays when sent to it
-        WakanSmartShuffleEffect(playerConnection) // Wakan: smart shuffle suggestions
+        WakanPcDialogs() // Wakan: what a computer asks (what follows playback is started in App)
         WakanPartyHost(playerConnection) // Wakan: party mode, over the whole app when open
         val playbackController = remember(playerConnection) { AndroidPlaybackController(playerConnection, coroutineScope) }
         var listenTogetherManager by remember(playerConnection) {
@@ -793,7 +790,7 @@ fun MetrolistApp(
 
         val currentSong by playerConnection.currentSong.collectAsState(initial = null)
         // Wakan: the sleep timer pauses music's player too.
-        SideEffect { WakanSleepTimer.pauseMusic = { if (playerConnection.isPlaying.value) playerConnection.togglePlayPause() } }
+        SideEffect { WakanSleepTimer.pauseMusic = { if (playerConnection.asksToPlay) playerConnection.togglePlayPause() } }
         WakanSleepTimerHost()
         // Wakan: one thing plays at a time. Music or a video started stops the TV playing elsewhere.
         LaunchedEffect(playerConnection) {
@@ -1616,12 +1613,17 @@ fun MetrolistApp(
                                                             )
                                                         }
 
-                                                        Screen.Home, Screen.Library -> {
-                                                            WakanPartTitle(
+                                                        Screen.Home -> {
+                                                            AppTitleWithUpdateWarning(
                                                                 title = stringResource(Res.string.wakan_tab_music),
-                                                                tabs = WakanParts.musicTabs,
-                                                                selected = if (displayedTopBarRoute == Screen.Library) 1 else 0,
-                                                                onSelect = { WakanParts.openMusicTab(navigator, it) },
+                                                                showWarning = false,
+                                                            )
+                                                        }
+
+                                                        Screen.Library -> {
+                                                            AppTitleWithUpdateWarning(
+                                                                title = stringResource(Res.string.filter_library),
+                                                                showWarning = false,
                                                             )
                                                         }
 

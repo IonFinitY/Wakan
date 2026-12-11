@@ -6,6 +6,7 @@ import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.parseMusicVideoType
 import com.metrolist.shared.network.ExpectedHttpFailureStatusCodes
 import com.metrolist.shared.network.createHttpClient
+import com.metrolist.shared.wakan.WakanMusicSeparation
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
@@ -33,8 +34,12 @@ internal fun canSkipPodcastSegments(
     enabled: Boolean,
 ): Boolean =
     enabled && song != null && !song.isLocal && !song.isUploaded && !song.id.startsWith("local_") &&
-        // Wakan: ordinary YouTube videos (UGC) carry the same sponsor reads as podcasts.
-        parseMusicVideoType(song.musicVideoType) in setOf(MusicVideoType.PODCAST_EPISODE, MusicVideoType.UGC)
+        (
+            parseMusicVideoType(song.musicVideoType) == MusicVideoType.PODCAST_EPISODE ||
+                // Wakan: the Videos part's YouTube videos carry the same sponsor reads as podcasts. Music's
+                // own UGC items (covers, user uploads) keep upstream's behaviour.
+                (parseMusicVideoType(song.musicVideoType) == MusicVideoType.UGC && WakanMusicSeparation.isPlayedAsVideo(song.id))
+        )
 
 internal data class SponsorBlockSegment(
     val startMs: Long,

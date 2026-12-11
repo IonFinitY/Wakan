@@ -1,8 +1,5 @@
 package com.metrolist.android.ui
 
-import com.metrolist.shared.generated.resources.wakan_tab_music
-import com.metrolist.shared.generated.resources.wakan_tv
-import com.metrolist.shared.generated.resources.wakan_videos
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -37,6 +34,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.metrolist.android.wakan.WakanParts
+import com.metrolist.android.wakan.WakanSearch
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.filter_library
 import com.metrolist.shared.generated.resources.home
@@ -47,9 +46,10 @@ import com.metrolist.shared.generated.resources.recognize_nearby_music
 import com.metrolist.shared.generated.resources.search
 import com.metrolist.shared.generated.resources.settings
 import com.metrolist.shared.generated.resources.statistics
+import com.metrolist.shared.generated.resources.wakan_tab_music
+import com.metrolist.shared.generated.resources.wakan_tv
+import com.metrolist.shared.generated.resources.wakan_videos
 import com.metrolist.shared.settings.Settings
-import com.metrolist.android.wakan.WakanParts
-import com.metrolist.android.wakan.WakanSearch
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
@@ -73,31 +73,52 @@ import kotlin.time.Duration.Companion.milliseconds
 val Screen.labelRes: StringResource?
     get() =
         when (this) {
-            Screen.Home -> Res.string.wakan_tab_music // Wakan: "Music" beside "Videos"
+            Screen.Home -> Res.string.wakan_tab_music
+
+            // Wakan: "Music" beside "Videos"
             Screen.Videos -> Res.string.wakan_videos
+
             Screen.Tv -> Res.string.wakan_tv
+
             Screen.Library -> Res.string.filter_library
+
             Screen.Search -> Res.string.search
+
             Screen.EasterEgg -> Res.string.mysterious_fourth_tab
+
             Screen.Settings -> Res.string.settings
+
             Screen.History -> Res.string.menu_history
+
             Screen.Statistics -> Res.string.statistics
+
             Screen.ListenTogether -> Res.string.listen_together
+
             else -> null
         }
 
 val Screen.icon: ImageVector?
     get() =
         when (this) {
-            Screen.Home -> MetrolistIcons.Outlined.MusicNote // Wakan: the Music tab
+            Screen.Home -> MetrolistIcons.Outlined.MusicNote
+
+            // Wakan: the Music tab
             Screen.Videos -> MetrolistIcons.Outlined.SmartDisplay
+
             Screen.Tv -> MetrolistIcons.Filled.Tv
+
             Screen.Library -> MetrolistIcons.Outlined.LibraryMusic
+
             Screen.Search -> MetrolistIcons.Outlined.Search
+
             Screen.Settings -> MetrolistIcons.Outlined.Settings
+
             Screen.History -> MetrolistIcons.Outlined.History
+
             Screen.Statistics -> MetrolistIcons.Outlined.SsidChart
+
             Screen.ListenTogether -> MetrolistIcons.Outlined.Group
+
             else -> null
         }
 
@@ -147,13 +168,20 @@ fun MetrolistNavigationScaffold(
             visibleNavigationItems()
         }
     val layoutDirection = LocalLayoutDirection.current
-    // Wakan: the library is in Music, and each part's search lights its part.
+    // Wakan: each part's search lights its part.
     val selectedScreen =
         (navigationState.currentRoute.takeIf { it in screens } ?: navigationState.topLevelRoute)
             .takeIf { it in screens }
             ?: navigationState.topLevelRoute
-                .let { if (it == Screen.Search) WakanParts.screenOf(WakanSearch.part) else WakanParts.partOf(it)?.let(WakanParts::screenOf) }
-                ?.takeIf { it in screens }
+                .let {
+                    if (it ==
+                        Screen.Search
+                    ) {
+                        WakanParts.screenOf(WakanSearch.part)
+                    } else {
+                        WakanParts.partOf(it)?.let(WakanParts::screenOf)
+                    }
+                }?.takeIf { it in screens }
             ?: screens.first()
     val items =
         screens.mapNotNull { screen ->
@@ -211,18 +239,11 @@ fun MetrolistNavigationScaffold(
                 suppressSearchClick = false
             } else {
                 hapticManager.perform(HapticEvent.PRESS)
-                // Wakan: Music goes back to its tab left last, its home or its library.
-                val target =
-                    if (screen == Screen.Home && !useDesktopUi) {
-                        navigationState.topLevelRoute.takeIf { it == Screen.Home || it == Screen.Library } ?: WakanParts.musicRoot
-                    } else {
-                        screen
-                    }
                 val shouldScrollToTop =
-                    navigationState.topLevelRoute == target &&
-                        (target == Screen.Home || target == Screen.Library)
-                navigator.navigate(target)
-                if (shouldScrollToTop) onScrollToTop(target)
+                    navigationState.topLevelRoute == screen &&
+                        (screen == Screen.Home || screen == Screen.Library)
+                navigator.navigate(screen)
+                if (shouldScrollToTop) onScrollToTop(screen)
             }
         },
         modifier = modifier.background(containerColor),
@@ -273,7 +294,7 @@ fun MetrolistNavigationScaffold(
     )
 }
 
-// Wakan: three parts, Music, Videos and TV; the library is in Music, and each part has its own search.
+// Wakan: Music, Videos and TV, each with its own search, then music's library.
 private fun floatingNavigationItems(): List<Screen> = visibleNavigationItems()
 
 private fun visibleNavigationItems(): List<Screen> =
@@ -282,6 +303,7 @@ private fun visibleNavigationItems(): List<Screen> =
         add(Screen.Videos)
         // The TV part only exists once an IPTV subscription is set up.
         if (Settings.shared.wakanIptvAccount.isNotBlank()) add(Screen.Tv)
+        add(Screen.Library)
     }
 
 private fun Modifier.navigationLongPress(

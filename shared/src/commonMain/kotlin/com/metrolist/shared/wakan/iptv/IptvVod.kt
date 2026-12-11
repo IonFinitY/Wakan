@@ -30,8 +30,12 @@ data class IptvShow(
     val genre: String? = null,
 ) {
     companion object {
-        // "Title (1966)", "Title - 1966", "Title [1966]".
-        private val trailingYear = Regex("""\s*[-(\[]?\s*((?:19|20)\d{2})\s*[)\]]?\s*$""")
+        // "Title (1966)", "Title [1966]", "Title - 1966": the release year the provider added.
+        private val taggedYear = Regex("""\s*(?:\(\s*((?:19|20)\d{2})\s*\)|\[\s*((?:19|20)\d{2})\s*\]|\s-\s*((?:19|20)\d{2}))\s*$""")
+
+        // A bare year often belongs to the title ("Blade Runner 2049", "Wonder Woman 1984"): taken off
+        // only when it is the release year the provider gives.
+        private val bareYear = Regex("""\s+((?:19|20)\d{2})\s*$""")
 
         internal fun of(
             id: Long,
@@ -48,12 +52,15 @@ data class IptvShow(
             year: Int? = null,
         ): IptvShow {
             val parsed = IptvNames.parse(rawName)
-            val match = trailingYear.find(parsed.name)
+            val match =
+                taggedYear.find(parsed.name)
+                    ?: bareYear.find(parsed.name)?.takeIf { year != null && it.groupValues[1].toIntOrNull() == year }
+            val matchedYear = match?.groupValues?.drop(1)?.firstNotNullOfOrNull { it.toIntOrNull() }
             val title = (if (match != null) parsed.name.substring(0, match.range.first) else parsed.name).trim().ifBlank { parsed.name }
             return IptvShow(
                 id = id,
                 title = title,
-                year = match?.groupValues?.get(1)?.toIntOrNull() ?: year,
+                year = matchedYear ?: year,
                 country = parsed.country,
                 poster = poster?.takeIf { it.startsWith("http") },
                 categoryId = categoryId,
@@ -123,6 +130,7 @@ data class IptvVodCatalog(
 
 object IptvVod {
     private val mutex = Mutex()
+
     // Reset by the background update outside the mutex: every reader must see it at once.
     @Volatile private var movies: Pair<IptvAccount, IptvVodCatalog>? = null
 

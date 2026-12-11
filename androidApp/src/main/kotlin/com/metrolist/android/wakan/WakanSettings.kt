@@ -14,7 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import com.metrolist.android.ui.component.rememberMetroEqProfilePicker
+import com.metrolist.android.BuildConfig
 import com.metrolist.android.ui.screens.settings.SettingsSubScreen
 import com.metrolist.android.ui.screens.settings.SettingsSubScreenGroup
 import com.metrolist.android.ui.screens.settings.SettingsSubScreenItem
@@ -61,7 +61,9 @@ import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.LocalNavigator
 import com.metrolist.shared.ui.navigation.Screen
 import com.metrolist.shared.ui.settings.SettingsPageId
-import com.metrolist.shared.wakan.WakanSoundDialog
+import com.metrolist.shared.wakan.eq.DeviceSoundDialog
+import com.metrolist.shared.wakan.eq.DeviceSoundProfiles
+import com.metrolist.shared.wakan.eq.shownName
 import com.metrolist.shared.wakan.iptv.IptvAccounts
 import com.metrolist.shared.wakan.iptv.IptvCatalogs
 import com.metrolist.shared.wakan.iptv.IptvSection
@@ -90,10 +92,7 @@ fun WakanSettingsScreen(
     var showSplitTest by remember { mutableStateOf(false) }
     if (showSplitTest) WakanSplitTestDialog(onDismiss = { showSplitTest = false })
     if (showEqualizer) {
-        WakanSoundDialog(
-            onDismiss = { showEqualizer = false },
-            rememberProfilePicker = { onPicked -> rememberMetroEqProfilePicker(onPicked) },
-        )
+        DeviceSoundDialog(onDismiss = { showEqualizer = false })
     }
     SettingsSubScreen(title = stringResource(Res.string.wakan_settings_title), onNavigateBack = onNavigateBack) {
         VideoSettings(onOpenLocalVideos = { navigator.navigate(Screen.LocalVideos()) })
@@ -105,7 +104,7 @@ fun WakanSettingsScreen(
         SettingsSubScreenGroup(
             title = stringResource(Res.string.wakan_connections_title),
             items =
-                listOf(
+                listOfNotNull(
                     SettingsSubScreenItem(
                         title = stringResource(Res.string.wakan_connections_title),
                         description = stringResource(Res.string.wakan_connections_menu_desc),
@@ -118,12 +117,17 @@ fun WakanSettingsScreen(
                         icon = MetrolistIcons.Outlined.Computer,
                         onClick = { navigator.navigate(Screen.WakanPc) },
                     ),
-                    SettingsSubScreenItem(
-                        title = stringResource(Res.string.wakan_split_title),
-                        description = stringResource(Res.string.wakan_split_entry_desc),
-                        icon = MetrolistIcons.Outlined.Headphones,
-                        onClick = { showSplitTest = true },
-                    ),
+                    // A diagnosis that plays tones over whatever plays: for development only.
+                    if (BuildConfig.DEBUG) {
+                        SettingsSubScreenItem(
+                            title = stringResource(Res.string.wakan_split_title),
+                            description = stringResource(Res.string.wakan_split_entry_desc),
+                            icon = MetrolistIcons.Outlined.Headphones,
+                            onClick = { showSplitTest = true },
+                        )
+                    } else {
+                        null
+                    },
                 ),
         )
     }
@@ -300,8 +304,9 @@ private fun HeadphoneSettings(
     equalizerShown: Boolean,
     onOpenEqualizer: () -> Unit,
 ) {
-    val output by WakanHeadphoneEq.headphones.collectAsState()
-    val name = output.orEmpty().ifEmpty { stringResource(Res.string.wakan_sound_phone) }
+    val profile by DeviceSoundProfiles.current.collectAsState(null)
+    val phone = stringResource(Res.string.wakan_sound_phone)
+    val name by produceState(phone, profile, phone) { value = profile?.shownName() ?: phone }
     SettingsSubScreenGroup(
         title = stringResource(Res.string.wakan_sound_title),
         items =

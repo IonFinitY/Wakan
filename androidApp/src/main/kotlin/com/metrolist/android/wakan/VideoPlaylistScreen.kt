@@ -61,11 +61,12 @@ fun VideoPlaylistScreen(
     val playerConnection = LocalPlayerConnection.current
     LaunchedEffect(viewModel) { viewModel.feed.loadIfNeeded() }
 
-    // From the tapped video on, the playlist's videos follow in its order, as on YouTube.
+    // From the tapped video on, the playlist's videos follow in its order, as on YouTube, pages not
+    // loaded yet included.
     fun playFrom(index: Int) {
         val videos = viewModel.feed.videos
         val video = videos.getOrNull(index) ?: return
-        playerConnection?.playVideos(videos, index)
+        playerConnection?.playVideos(videos, index, viewModel.feed.continuation?.let { WakanPlaylistPages(playlistId, it) })
         onOpenVideo(video.id)
     }
 

@@ -6,12 +6,8 @@
 
 package com.metrolist.android.wakan
 
-import java.net.URL
-import java.net.HttpURLConnection
-import com.metrolist.shared.generated.resources.wakan_pc_direct
-import androidx.compose.ui.platform.LocalContext
-import android.net.wifi.WifiManager
 import android.content.Context
+import android.net.wifi.WifiManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,39 +24,52 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.metrolist.android.playback.PlayerConnection
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.wakan_pc_connected
+import com.metrolist.shared.generated.resources.wakan_pc_direct
 import com.metrolist.shared.generated.resources.wakan_pc_entry
+import com.metrolist.shared.generated.resources.wakan_pc_forget
+import com.metrolist.shared.generated.resources.wakan_pc_forgotten
 import com.metrolist.shared.generated.resources.wakan_pc_hint
 import com.metrolist.shared.generated.resources.wakan_pc_no_network
 import com.metrolist.shared.generated.resources.wakan_pc_on_pc
+import com.metrolist.shared.generated.resources.wakan_pc_page_denied
 import com.metrolist.shared.generated.resources.wakan_pc_page_fullscreen
 import com.metrolist.shared.generated.resources.wakan_pc_page_idle
+import com.metrolist.shared.generated.resources.wakan_pc_page_pair
 import com.metrolist.shared.generated.resources.wakan_pc_page_start
+import com.metrolist.shared.generated.resources.wakan_pc_pair_address
+import com.metrolist.shared.generated.resources.wakan_pc_pair_allow
+import com.metrolist.shared.generated.resources.wakan_pc_pair_deny
+import com.metrolist.shared.generated.resources.wakan_pc_pair_text
+import com.metrolist.shared.generated.resources.wakan_pc_pair_title
+import com.metrolist.shared.generated.resources.wakan_pc_pair_unknown
+import com.metrolist.shared.generated.resources.wakan_pc_same_wifi
 import com.metrolist.shared.generated.resources.wakan_pc_send
 import com.metrolist.shared.generated.resources.wakan_pc_waiting
 import com.metrolist.shared.model.SongItem
@@ -71,33 +80,23 @@ import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.wakan.pc.PcNow
 import com.metrolist.shared.wakan.pc.PcPageTexts
 import com.metrolist.shared.wakan.pc.PcPairRequest
-import com.metrolist.shared.generated.resources.wakan_pc_forget
-import com.metrolist.shared.generated.resources.wakan_pc_forgotten
-import com.metrolist.shared.generated.resources.wakan_pc_page_denied
-import com.metrolist.shared.generated.resources.wakan_pc_page_pair
-import com.metrolist.shared.generated.resources.wakan_pc_pair_address
-import com.metrolist.shared.generated.resources.wakan_pc_pair_allow
-import com.metrolist.shared.generated.resources.wakan_pc_pair_deny
-import com.metrolist.shared.generated.resources.wakan_pc_pair_text
-import com.metrolist.shared.generated.resources.wakan_pc_pair_title
-import com.metrolist.shared.generated.resources.wakan_pc_pair_unknown
-import com.metrolist.shared.generated.resources.wakan_pc_same_wifi
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import com.metrolist.shared.wakan.pc.PcReport
 import com.metrolist.shared.wakan.pc.WakanPcServer
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
+import java.net.HttpURLConnection
+import java.net.URL
 import java.security.SecureRandom
 
 /**
@@ -180,7 +179,10 @@ object WakanPc {
                 }
         val token =
             Settings.shared.wakanPcToken.ifBlank {
-                ByteArray(8).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }.also { Settings.shared.wakanPcToken = it }
+                ByteArray(8).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }.also {
+                    Settings.shared.wakanPcToken =
+                        it
+                }
             }
         val texts =
             PcPageTexts(
@@ -306,7 +308,7 @@ object WakanPc {
             contentSeq++
         }
         return when {
-            stream != null ->
+            stream != null -> {
                 PcNow(
                     seq = contentSeq,
                     kind = "media",
@@ -321,7 +323,9 @@ object WakanPc {
                     seekSeq = seekSeq,
                     seekTo = seekTo,
                 )
-            song != null ->
+            }
+
+            song != null -> {
                 PcNow(
                     seq = contentSeq,
                     kind = "youtube",
@@ -332,7 +336,11 @@ object WakanPc {
                     position = music.positionMs,
                     at = music.atMs,
                 )
-            else -> PcNow(seq = contentSeq)
+            }
+
+            else -> {
+                PcNow(seq = contentSeq)
+            }
         }
     }
 
@@ -343,29 +351,39 @@ object WakanPc {
     private const val NETWORK_CHECK_MS = 5_000L
 }
 
-/** Keeps [WakanPc] informed of the music player, and the phone silent while the computer plays. */
-@Composable
-fun WakanPcEffect(player: PlayerConnection?) {
-    LaunchedEffect(player) {
+/**
+ * Keeps [WakanPc] informed of the music player, and the phone silent while the computer plays, for as
+ * long as it is on (see [WakanPlaybackFollowers]): it does not depend on the screen.
+ */
+internal suspend fun followPc(player: () -> PlayerConnection) {
+    WakanPc.running.collectLatest { on ->
+        if (!on) return@collectLatest
+        val connection = player()
         // Unknown at first: the player may still be silent from before.
         var muted: Boolean? = null
         var sinceMute = 0
         try {
-            while (isActive) {
-                WakanPc.tick(player)
+            while (true) {
+                WakanPc.tick(connection)
                 val mute = WakanPc.musicOnPc()
                 // Applied again now and then: the player may restore its volume on its own.
                 if (mute != muted || (mute && ++sinceMute >= 8)) {
-                    player?.setWakanPcMuted(mute)
+                    connection.setWakanPcMuted(mute)
                     muted = mute
                     sinceMute = 0
                 }
                 delay(250)
             }
         } finally {
-            if (muted == true) player?.setWakanPcMuted(false)
+            // Switched off: the phone plays aloud again.
+            if (muted == true) connection.setWakanPcMuted(false)
         }
     }
+}
+
+/** What a computer asks of the phone, wherever the user is in the app. */
+@Composable
+fun WakanPcDialogs() {
     WakanPcPairDialog()
     WakanSendSheet()
 }
@@ -459,7 +477,11 @@ internal fun WakanPcPanel(modifier: Modifier = Modifier) {
             } else {
                 Text(stringResource(Res.string.wakan_pc_hint), style = MaterialTheme.typography.bodyLarge)
                 Spacer(Modifier.size(4.dp))
-                Text(stringResource(Res.string.wakan_pc_same_wifi), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    stringResource(Res.string.wakan_pc_same_wifi),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Spacer(Modifier.size(12.dp))
                 Text(
                     shown,
@@ -474,7 +496,11 @@ internal fun WakanPcPanel(modifier: Modifier = Modifier) {
                 )
                 direct?.let {
                     Spacer(Modifier.size(8.dp))
-                    Text(stringResource(Res.string.wakan_pc_direct, it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        stringResource(Res.string.wakan_pc_direct, it),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 Spacer(Modifier.size(16.dp))
                 Text(
@@ -521,13 +547,20 @@ internal fun PcRemoteOverlay(
             // Until the computer says where it is, a jump would be from the start.
             val at = report?.positionMs?.takeIf { it > 0 }
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilledIconButton(onClick = { at?.let { WakanPc.seekMedia(it - 10_000) } }, enabled = at != null, modifier = Modifier.tvFocusHighlight(CircleShape)) {
+                FilledIconButton(onClick = {
+                    at?.let { WakanPc.seekMedia(it - 10_000) }
+                }, enabled = at != null, modifier = Modifier.tvFocusHighlight(CircleShape)) {
                     Icon(MetrolistIcons.Outlined.Replay, contentDescription = null)
                 }
-                FilledIconButton(onClick = { WakanPc.mediaPlaying.value = !playing }, modifier = Modifier.size(64.dp).tvFocusHighlight(CircleShape)) {
+                FilledIconButton(
+                    onClick = { WakanPc.mediaPlaying.value = !playing },
+                    modifier = Modifier.size(64.dp).tvFocusHighlight(CircleShape),
+                ) {
                     Icon(if (playing) MetrolistIcons.Filled.Pause else MetrolistIcons.Rounded.PlayArrow, contentDescription = null)
                 }
-                FilledIconButton(onClick = { at?.let { WakanPc.seekMedia(it + 30_000) } }, enabled = at != null, modifier = Modifier.tvFocusHighlight(CircleShape)) {
+                FilledIconButton(onClick = {
+                    at?.let { WakanPc.seekMedia(it + 30_000) }
+                }, enabled = at != null, modifier = Modifier.tvFocusHighlight(CircleShape)) {
                     Icon(MetrolistIcons.Outlined.FastForward, contentDescription = null)
                 }
             }

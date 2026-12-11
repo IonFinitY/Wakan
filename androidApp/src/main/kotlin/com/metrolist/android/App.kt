@@ -55,8 +55,10 @@ import com.metrolist.android.utils.SentryManager
 import com.metrolist.android.utils.createAppImageLoader
 import com.metrolist.android.utils.isAndroidTv
 import com.metrolist.android.wakan.WakanDefaults
-import com.metrolist.android.wakan.WakanHeadphoneEq
+import com.metrolist.android.wakan.WakanPlaybackFollowers
 import com.metrolist.android.wakan.WakanVideoHistory
+import com.metrolist.android.wakan.eq.DeviceSoundOutputs
+import com.metrolist.android.wakan.installWakanDebugSink
 import com.metrolist.android.widget.ExpressiveWidgetReceiver
 import com.metrolist.android.widget.MetrolistWidgetManager
 import com.metrolist.android.widget.MusicWidgetReceiver
@@ -84,7 +86,6 @@ import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.state.coreModule
 import com.metrolist.shared.utils.isCrashReportingAvailable
-import com.metrolist.shared.wakan.WakanDeviceProfiles
 import com.metrolist.shared.wakan.WakanMusicSeparation
 import com.metrolist.shared.wakan.iptv.IptvCatalogs
 import com.metrolist.shared.wakan.iptv.IptvFileStorage
@@ -186,8 +187,9 @@ class App :
             Settings.shared.hasCanvasToggle = true
             // Wakan: the IPTV catalogs are kept in the app's own files.
             IptvCatalogs.storage = IptvFileStorage(filesDir.resolve("wakan-iptv"))
-            // Wakan: the equalizer follows the Bluetooth headphones (AutoEQ).
-            WakanHeadphoneEq.start(this)
+            // Wakan: the equalizer per device; nothing reaches the sound until its audio modules exist.
+            DeviceSoundOutputs.start(this)
+            installWakanDebugSink(this)
             recovery.run { initializeMainProcess() }
             return
         }
@@ -217,9 +219,8 @@ class App :
                     start = {
                         initializeApp(appStart)
                         WakanDefaults.applyOnce(this@App)
-                        // The phone's own speakers get the correction measured for its model, when there is one.
-                        WakanDeviceProfiles.phoneModel = Build.MODEL.orEmpty()
                         WakanMusicSeparation.isVideoOnly = WakanVideoHistory::isWakanVideo
+                        WakanMusicSeparation.isPlayedAsVideo = WakanVideoHistory::isQueuedVideo
                         infrastructureReady = true
                         withContext(Dispatchers.IO) {
                             Snapshot.withMutableSnapshot { SongLikeState.initialize() }
@@ -476,6 +477,8 @@ class App :
             }
         }
         observeWidgetThemeChanges()
+        // Wakan: what follows playback lives as long as the app, not the activity.
+        WakanPlaybackFollowers.start(this, get<CoroutineScope>()) { get<PlayerConnection>() }
         SongMetadataState.bind(get<MusicDatabase>(), get<CoroutineScope>())
         PendingPlaylistAdds.bind(get<MusicDatabase>(), get<CoroutineScope>())
         get<SongDownloadManager>().observeTrackedPlaylists(get<CoroutineScope>())

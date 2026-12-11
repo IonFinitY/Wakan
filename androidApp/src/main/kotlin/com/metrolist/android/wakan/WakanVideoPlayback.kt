@@ -39,14 +39,17 @@ fun WakanVideo.toSongItem(): SongItem {
 /**
  * Plays [videos] from [startIndex] in Metrolist's player, in video mode.
  *
- * The queue is finite so YouTube Music's song radio does not take over after a video;
- * the watch screen appends YouTube's own "up next" videos instead.
+ * The queue is finite so YouTube Music's song radio does not take over after a video; [WakanVideoAutoplay]
+ * goes on with the rest of [playlist], when it was played from one, then with YouTube's own "up next" videos.
  */
 fun PlayerConnection.playVideos(
     videos: List<WakanVideo>,
     startIndex: Int = 0,
+    playlist: WakanPlaylistPages? = null,
 ) {
     if (videos.isEmpty()) return
+    if (videos.size == 1 && resumeIfCurrent(videos.single().id)) return
+    WakanVideoAutoplay.playlist = playlist
     playQueue(
         songs = videos.map(WakanVideo::toSongItem),
         startIndex = startIndex.coerceIn(videos.indices),
@@ -54,6 +57,21 @@ fun PlayerConnection.playVideos(
         startVideo = true,
     )
 }
+
+/**
+ * Whether the video [id] is already the player's current item: then it goes on from where it is,
+ * started again if paused, since queued again it would start over at zero.
+ */
+fun PlayerConnection.resumeIfCurrent(id: String): Boolean {
+    val song = currentSong.value ?: return false
+    if (song.id != id || !WakanPlaybackStart.isVideo(song)) return false
+    if (!asksToPlay) togglePlayPause()
+    return true
+}
+
+/** Whether playback is asked for, loading included (start, seek, slow network): what [PlayerConnection.togglePlayPause] turns off. */
+val PlayerConnection.asksToPlay: Boolean
+    get() = castState.value.takeIf { it.isConnected }?.isPlaying ?: wantsPlaybackState.value
 
 /** Shorts handed from a list to the full-screen Shorts pager (navigation routes only carry the start ID). */
 object WakanShortsSession {

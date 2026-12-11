@@ -32,7 +32,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -55,8 +54,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.media3.common.Player
 import com.metrolist.android.playback.LocalPlayerConnection
+import com.metrolist.android.playback.PlayerConnection
 import com.metrolist.android.ui.player.MusicVideoSurface
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.back
@@ -210,14 +209,18 @@ fun ShortsScreen(
     val pagerState = rememberPagerState(initialPage = viewModel.startIndex) { viewModel.shorts.size }
 
     WakanImmersiveScreen()
-    WakanVideoSpeedScope(playerConnection)
+    WakanVideoScreenScope()
 
-    // Shorts loop like on YouTube; the user's own repeat mode comes back when leaving.
-    DisposableEffect(playerConnection) {
-        val connection = playerConnection ?: return@DisposableEffect onDispose {}
-        val previousRepeatMode = connection.repeatMode.value
-        connection.setRepeatMode(Player.REPEAT_MODE_ONE)
-        onDispose { connection.setRepeatMode(previousRepeatMode) }
+    // Shorts loop like on YouTube, while this page is open: started over at their end rather than by the
+    // repeat mode, which is the user's (and, with Device Connect, the other device's).
+    LaunchedEffect(playerConnection) {
+        val connection = playerConnection ?: return@LaunchedEffect
+        connection.playbackState.collect { state ->
+            if (state != PlayerConnection.PlaybackState.ENDED) return@collect
+            if (connection.currentSong.value?.id != viewModel.shorts.getOrNull(pagerState.settledPage)?.id) return@collect
+            connection.seekTo(0)
+            if (!connection.asksToPlay) connection.togglePlayPause()
+        }
     }
 
     LaunchedEffect(viewModel.loadedShorts) { viewModel.mergeLoaded() }

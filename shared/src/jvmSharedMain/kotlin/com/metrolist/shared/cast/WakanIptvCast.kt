@@ -118,15 +118,22 @@ object WakanIptvCast {
                             // A watch already stopped (another TV, back to the phone) never writes over what came after.
                             _state.update { current ->
                                 when {
-                                    token != watchToken || current == null -> current
-                                    !remote.connected -> current.copy(playing = false, buffering = false, failed = true)
-                                    else ->
+                                    token != watchToken || current == null -> {
+                                        current
+                                    }
+
+                                    !remote.connected -> {
+                                        current.copy(playing = false, buffering = false, failed = true)
+                                    }
+
+                                    else -> {
                                         current.copy(
                                             playing = remote.isPlaying,
                                             buffering = remote.isBuffering,
                                             positionMs = remote.positionMs,
                                             durationMs = remote.durationMs.takeIf { it > 0 } ?: durationMs,
                                         )
+                                    }
                                 }
                             }
                         }
@@ -143,7 +150,14 @@ object WakanIptvCast {
                 val mediaGeneration = ++generation
                 val loading =
                     scope.async {
-                        next.load(url, CastMedia(title, null, resource, durationMs), if (live) 0 else positionMs, true, 1f, mediaGeneration)
+                        next.load(
+                            url,
+                            CastMedia(title, null, resource, durationMs, live = live),
+                            if (live) 0 else positionMs,
+                            true,
+                            1f,
+                            mediaGeneration,
+                        )
                     }
                 pendingLoad = loading
                 try {
@@ -221,7 +235,9 @@ object WakanIptvCast {
     }
 
     private suspend fun control(block: suspend (CastSession) -> Unit) {
-        mutex.withLock { session }?.let { current -> runCatching { block(current) }.onFailure { if (it is CancellationException) throw it } }
+        mutex.withLock { session }?.let { current ->
+            runCatching { block(current) }.onFailure { if (it is CancellationException) throw it }
+        }
     }
 
     // The watch goes first: a TV told to stop must not show as a failure.

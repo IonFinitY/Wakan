@@ -32,9 +32,9 @@ import java.util.concurrent.ConcurrentHashMap
  * Metrolist's music history so music statistics and Wrapped stay about music.
  *
  * It holds what each video is (title, channel), every watch (when and for how long) and where
- * each video was left, for "continue watching" and the videos Wrapped. [prepare], [markPlaying],
- * [markShortSeen], [isPrepared], [isChannelHidden], [hideChannel] and [unhideChannel] are safe on the main thread;
- * every other call does disk work: call it off the main thread.
+ * each video was left, for "continue watching" and the videos Wrapped. [prepare], [queueStarted], [markPlaying],
+ * [markShortSeen], [isPrepared], [isQueuedVideo], [isQueuedShort], [isChannelHidden], [hideChannel] and [unhideChannel]
+ * are safe on the main thread; every other call does disk work: call it off the main thread.
  */
 object WakanVideoHistory {
     internal const val DB_NAME = "wakan_video_history.db"
@@ -60,9 +60,13 @@ object WakanVideoHistory {
         buildSet { db.rawQuery("SELECT id FROM video", null).use { c -> while (c.moveToNext()) add(c.getString(0)) } }
     }
 
-    // Videos handed to the player but not started yet: queued "up next" ones may never play, and the
-    // same ID played later from the music side must stay music.
+    // Videos handed to the player since the last queue started: a queue starting at one of them is a
+    // video queue. Queued "up next" ones may never play, and the same ID played later from the music
+    // side must stay music, so a queue start hands them to [queued] or drops them (see [queueStarted]).
     private val prepared = ConcurrentHashMap<String, WakanVideo>()
+
+    // The videos of the queue playing now, filed as Wakan videos once they really start.
+    private val queued = ConcurrentHashMap<String, WakanVideo>()
 
     // Taken off the "Continue" list while playing: not saved again until another item plays.
     private val forgotten: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -87,11 +91,22 @@ object WakanVideoHistory {
     }
 
     /**
+     * A queue starts (main thread, as the player is asked to): a video queue keeps the videos handed
+     * over for it, any other queue forgets them all, so nothing seen once in Videos later counts as a
+     * video when played from the music side.
+     */
+    fun queueStarted(asVideos: Boolean) {
+        queued.clear()
+        if (asVideos) queued.putAll(prepared)
+        prepared.clear()
+    }
+
+    /**
      * Files [id] as a Wakan video once it has really started, if it was handed to the player as one,
      * so its plays go to this history and not to the music one.
      */
     fun markPlaying(id: String) {
-        val video = prepared[id] ?: return
+        val video = prepared[id] ?: queued[id] ?: return
         sessionIds.add(id)
         writes.launch { runCatching { store(video) } }
     }
@@ -129,8 +144,14 @@ object WakanVideoHistory {
 
     fun isWakanVideo(id: String): Boolean = id in sessionIds || id in storedIds
 
-    /** Whether [id] was handed to the player as a Wakan video during this session (main-thread safe). */
+    /** Whether a queue starting at [id] starts as Wakan videos: it was just handed to the player as one (main-thread safe). */
     fun isPrepared(id: String): Boolean = prepared.containsKey(id)
+
+    /** Whether [id] belongs to the Wakan videos of the queue playing now (main-thread safe). */
+    fun isQueuedVideo(id: String): Boolean = queued.containsKey(id) || prepared.containsKey(id)
+
+    /** Whether [id] was handed to the player as a Short (main-thread safe). */
+    fun isQueuedShort(id: String): Boolean = (queued[id] ?: prepared[id])?.isShort == true
 
     /** Remembers that the Short [id] was shown, so the Shorts feed does not bring it back. */
     fun markShortSeen(id: String) {
@@ -170,9 +191,21 @@ object WakanVideoHistory {
     init {
         writes.launch {
             runCatching {
-                db.rawQuery("SELECT channel_id FROM hidden_channel", null).use { c -> while (c.moveToNext()) hiddenChannels += c.getString(0) }
+                db.rawQuery("SELECT channel_id FROM hidden_channel", null).use { c ->
+                    while (c.moveToNext()) {
+                        hiddenChannels +=
+                            c.getString(0)
+                    }
+                }
             }
             if (hiddenChannels.isNotEmpty()) hiddenChannelsChanges++
+            // Neither table would otherwise ever shrink: a seen Short is kept out of the feed only for a
+            // while, and short videos are never picked up where they were left (rows from older versions).
+            runCatching {
+                val seenSince = System.currentTimeMillis() - SEEN_SHORT_DAYS * 86_400_000L
+                db.delete("seen_short", "seen_at < ?", arrayOf(seenSince.toString()))
+                db.delete("progress", "duration_ms < ?", arrayOf(MIN_RESUMABLE_DURATION_MS.toString()))
+            }
         }
     }
 
@@ -201,16 +234,22 @@ object WakanVideoHistory {
         }
     }
 
-    /** The hidden channels, most recently hidden first, so the user can show them again. */
-    fun hiddenChannelList(): List<WakanHiddenChannel> =
+    private fun readHiddenChannels(): List<WakanHiddenChannel> =
         buildList {
             db.rawQuery("SELECT channel_id, name FROM hidden_channel ORDER BY hidden_at DESC", null).use { c ->
                 while (c.moveToNext()) add(WakanHiddenChannel(c.getString(0), c.getString(1)))
             }
         }
 
+    /**
+     * The hidden channels, most recently hidden first, so the user can show them again. Read after the
+     * hiding and showing again still being written.
+     */
+    suspend fun hiddenChannelList(): List<WakanHiddenChannel> =
+        writes.async { runCatching { readHiddenChannels() }.getOrDefault(emptyList()) }.await()
+
     /** How many channels are hidden, counted after the hiding and showing again still being written. */
-    suspend fun hiddenChannelCount(): Int = writes.async { runCatching { hiddenChannelList().size }.getOrDefault(0) }.await()
+    suspend fun hiddenChannelCount(): Int = hiddenChannelList().size
 
     fun unhideChannel(channelId: String) {
         hiddenChannels -= channelId
@@ -250,6 +289,8 @@ object WakanVideoHistory {
         // Phone videos have no row in the video table: the "Continue" list reads them from their files.
         if (!isWakanVideo(id) && !WakanLocalVideos.isLocalVideoId(id)) return
         if (durationMs <= 0 || id in forgotten) return
+        // Never picked up again (see isResumable): kept out, so the table does not grow with every Short.
+        if (durationMs < MIN_RESUMABLE_DURATION_MS || isShort(id)) return
         db.insertWithOnConflict(
             "progress",
             null,
@@ -262,6 +303,11 @@ object WakanVideoHistory {
             SQLiteDatabase.CONFLICT_REPLACE,
         )
     }
+
+    /** Whether [id] is a Short, as handed to the player or as recorded. */
+    fun isShort(id: String): Boolean =
+        isQueuedShort(id) ||
+            db.rawQuery("SELECT is_short FROM video WHERE id = ?", arrayOf(id)).use { c -> c.moveToFirst() && c.getInt(0) == 1 }
 
     /** Where to pick [id] up again, or null when it was barely started, finished or is short. */
     fun resumePositionMs(id: String): Long? =
@@ -316,48 +362,63 @@ object WakanVideoHistory {
 
     /** Everything the videos Wrapped shows for [year], from this device's watches. */
     fun wrapped(year: Int): WakanVideoWrapped {
-        val start = Calendar.getInstance().apply { clear(); set(year, Calendar.JANUARY, 1) }.timeInMillis
-        val end = Calendar.getInstance().apply { clear(); set(year + 1, Calendar.JANUARY, 1) }.timeInMillis
+        val start =
+            Calendar
+                .getInstance()
+                .apply {
+                    clear()
+                    set(year, Calendar.JANUARY, 1)
+                }.timeInMillis
+        val end =
+            Calendar
+                .getInstance()
+                .apply {
+                    clear()
+                    set(year + 1, Calendar.JANUARY, 1)
+                }.timeInMillis
         val range = arrayOf(start.toString(), end.toString())
         val totals =
-            db.rawQuery(
-                """
-                SELECT COALESCE(SUM(w.watched_ms), 0),
-                       COUNT(DISTINCT CASE WHEN v.is_short = 0 THEN w.video_id END),
-                       COUNT(DISTINCT CASE WHEN v.is_short = 1 THEN w.video_id END),
-                       COUNT(DISTINCT v.channel_id)
-                FROM watch w JOIN video v ON v.id = w.video_id
-                WHERE w.watched_at >= ? AND w.watched_at < ?
-                """.trimIndent(),
-                range,
-            ).use { c ->
-                c.moveToFirst()
-                listOf(c.getLong(0), c.getLong(1), c.getLong(2), c.getLong(3))
-            }
+            db
+                .rawQuery(
+                    """
+                    SELECT COALESCE(SUM(w.watched_ms), 0),
+                           COUNT(DISTINCT CASE WHEN v.is_short = 0 THEN w.video_id END),
+                           COUNT(DISTINCT CASE WHEN v.is_short = 1 THEN w.video_id END),
+                           COUNT(DISTINCT v.channel_id)
+                    FROM watch w JOIN video v ON v.id = w.video_id
+                    WHERE w.watched_at >= ? AND w.watched_at < ?
+                    """.trimIndent(),
+                    range,
+                ).use { c ->
+                    c.moveToFirst()
+                    listOf(c.getLong(0), c.getLong(1), c.getLong(2), c.getLong(3))
+                }
         val topChannels =
-            db.rawQuery(
-                """
-                SELECT v.channel_name, MAX(v.channel_avatar), SUM(w.watched_ms) AS t, COUNT(DISTINCT w.video_id)
-                FROM watch w JOIN video v ON v.id = w.video_id
-                WHERE w.watched_at >= ? AND w.watched_at < ? AND v.channel_name IS NOT NULL
-                GROUP BY COALESCE(v.channel_id, v.channel_name)
-                ORDER BY t DESC LIMIT 5
-                """.trimIndent(),
-                range,
-            ).use { c ->
-                buildList { while (c.moveToNext()) add(WakanWrappedChannel(c.getString(0), c.getString(1), c.getLong(2), c.getInt(3))) }
-            }
+            db
+                .rawQuery(
+                    """
+                    SELECT v.channel_name, MAX(v.channel_avatar), SUM(w.watched_ms) AS t, COUNT(DISTINCT w.video_id)
+                    FROM watch w JOIN video v ON v.id = w.video_id
+                    WHERE w.watched_at >= ? AND w.watched_at < ? AND v.channel_name IS NOT NULL
+                    GROUP BY COALESCE(v.channel_id, v.channel_name)
+                    ORDER BY t DESC LIMIT 5
+                    """.trimIndent(),
+                    range,
+                ).use { c ->
+                    buildList { while (c.moveToNext()) add(WakanWrappedChannel(c.getString(0), c.getString(1), c.getLong(2), c.getInt(3))) }
+                }
         val topVideos =
-            db.rawQuery(
-                """
-                SELECT v.id, v.title, v.thumbnail, v.channel_name, v.channel_id, v.channel_avatar, v.duration_sec, v.is_short,
-                       COUNT(*) AS n, SUM(w.watched_ms) AS t
-                FROM watch w JOIN video v ON v.id = w.video_id
-                WHERE w.watched_at >= ? AND w.watched_at < ? AND v.is_short = 0
-                GROUP BY v.id ORDER BY t DESC LIMIT 5
-                """.trimIndent(),
-                range,
-            ).use { c -> buildList { while (c.moveToNext()) add(WakanWrappedVideo(c.toVideo(), c.getInt(8), c.getLong(9))) } }
+            db
+                .rawQuery(
+                    """
+                    SELECT v.id, v.title, v.thumbnail, v.channel_name, v.channel_id, v.channel_avatar, v.duration_sec, v.is_short,
+                           COUNT(*) AS n, SUM(w.watched_ms) AS t
+                    FROM watch w JOIN video v ON v.id = w.video_id
+                    WHERE w.watched_at >= ? AND w.watched_at < ? AND v.is_short = 0
+                    GROUP BY v.id ORDER BY t DESC LIMIT 5
+                    """.trimIndent(),
+                    range,
+                ).use { c -> buildList { while (c.moveToNext()) add(WakanWrappedVideo(c.toVideo(), c.getInt(8), c.getLong(9))) } }
         // Per hour of day and per month, in the phone's time zone.
         val byHour = LongArray(24)
         val byMonth = LongArray(12)

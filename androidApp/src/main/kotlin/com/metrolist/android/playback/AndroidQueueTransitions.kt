@@ -5,6 +5,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.media3.common.Player
 import com.metrolist.android.deviceconnect.AndroidDeviceConnect
 import com.metrolist.android.listentogether.AndroidListenTogetherManager
+import com.metrolist.android.wakan.eq.carAudioQuality
 import com.metrolist.innertubex.extraction.AudioQuality
 import com.metrolist.innertubex.extraction.strategy.PlaybackClientCatalog
 import com.metrolist.shared.api.musicvideo.MusicVideoResolver
@@ -462,8 +463,9 @@ internal class AndroidQueueTransitions(
                 maxCount = PLAYBACK_FORWARD_PRE_CACHE_COUNT,
             )
         if (upcoming.isEmpty()) return
+        // Wakan: in the car, the songs ahead are cached in the highest quality too.
         val quality =
-            try {
+            carAudioQuality() ?: try {
                 AudioQuality.valueOf(audioQualitySetting)
             } catch (_: IllegalArgumentException) {
                 AudioQuality.AUTO

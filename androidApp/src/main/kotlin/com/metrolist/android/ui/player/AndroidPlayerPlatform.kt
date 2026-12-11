@@ -182,8 +182,8 @@ class AndroidPlayerPlatform(
                 permissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
             }
         }
-        // Wakan: one "send to" button, then the PC screen or a TV.
-        return { WakanSend.open(WakanSend.Music(openDevices.takeIf { Settings.shared.castEnabled })) }
+        // Wakan: one "send to" button, then the PC screen or a TV; with casting off, the sheet offers to turn it on.
+        return { WakanSend.open(WakanSend.Music(openDevices)) }
     }
 
     @Composable

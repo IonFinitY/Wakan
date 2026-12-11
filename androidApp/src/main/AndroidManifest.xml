@@ -252,6 +252,15 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- Wakan: what a new audio device is, asked from its notification. -->
+        <activity
+            android:name="com.metrolist.android.wakan.eq.DeviceSoundTypeActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <activity-alias
             android:name=".MainActivityOriginal"
             android:enabled="true"
