@@ -73,6 +73,7 @@ import com.metrolist.shared.generated.resources.wakan_amb_music
 import com.metrolist.shared.generated.resources.wakan_amb_neutral
 import com.metrolist.shared.generated.resources.wakan_amb_night
 import com.metrolist.shared.generated.resources.wakan_amb_voice
+import com.metrolist.shared.generated.resources.wakan_corr_air3_deluxe_hs
 import com.metrolist.shared.generated.resources.wakan_corr_car
 import com.metrolist.shared.generated.resources.wakan_corr_car_bo
 import com.metrolist.shared.generated.resources.wakan_corr_car_hifi
@@ -164,7 +165,11 @@ fun WakanSoundDialog(
                     modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(stringResource(Res.string.wakan_sound_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    Text(
+                        stringResource(Res.string.wakan_sound_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.weight(1f),
+                    )
                     IconButton(onClick = onDismiss, shapes = IconButtonDefaults.shapes()) {
                         Icon(MetrolistIcons.Default.Close, stringResource(Res.string.close))
                     }
@@ -365,7 +370,11 @@ private fun AmbianceSettings(
                 EqualizerProfiles.profiles.filter { !it.id.startsWith("autoeq:") }.map { it.id to it.name }
         val picked = others.firstOrNull { it.first == manual }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(Res.string.wakan_sound_other_profiles), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text(
+                stringResource(Res.string.wakan_sound_other_profiles),
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
+            )
             Choice(current = picked?.second ?: "—", options = others) {
                 settings.wakanSoundManual = it
                 onChange()
@@ -381,7 +390,12 @@ private fun ImmersionSettings(
     onChange: () -> Unit,
 ) {
     val immersion = WakanImmersion.of(Settings.shared.wakanSoundImmersion)
-    val options = listOf(WakanImmersion.OFF to Res.string.wakan_imm_off, WakanImmersion.NATURAL to Res.string.wakan_imm_natural, WakanImmersion.IMMERSIVE to Res.string.wakan_imm_immersive)
+    val options =
+        listOf(
+            WakanImmersion.OFF to Res.string.wakan_imm_off,
+            WakanImmersion.NATURAL to Res.string.wakan_imm_natural,
+            WakanImmersion.IMMERSIVE to Res.string.wakan_imm_immersive,
+        )
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
         options.forEachIndexed { index, (mode, label) ->
             SegmentedButton(
@@ -463,9 +477,11 @@ private fun DeviceList(
     val devices = WakanAudio.devices()
     val names = (listOf("") + devices.keys.sortedBy { it.lowercase() }).distinct()
     val labels =
-        (listOf(WakanDeviceProfiles.NONE to stringResource(Res.string.wakan_corr_none)) +
-            WakanDeviceProfiles.builtIn.map { it to stringResource(builtInName(it)) } +
-            EqualizerProfiles.profiles.map { it.id to shortName(it.name) }).toMap()
+        (
+            listOf(WakanDeviceProfiles.NONE to stringResource(Res.string.wakan_corr_none)) +
+                WakanDeviceProfiles.builtIn.map { it to stringResource(builtInName(it)) } +
+                EqualizerProfiles.profiles.map { it.id to shortName(it.name) }
+        ).toMap()
     // The corrections of the devices already met first, then the types anyone may pick, then the rest.
     val mine = (names.map { WakanAudio.correctionFor(it) } - WakanDeviceProfiles.NONE).distinct().filter { it in labels }
     val types = WakanDeviceProfiles.types - mine.toSet()
@@ -618,9 +634,20 @@ private fun deviceIcon(name: String): ImageVector =
 @Composable
 private fun correctionName(id: String): String =
     when {
-        id == WakanDeviceProfiles.NONE -> stringResource(Res.string.wakan_corr_none)
-        id in WakanDeviceProfiles.builtIn -> stringResource(builtInName(id))
-        else -> EqualizerProfiles.profiles.firstOrNull { it.id == id }?.name?.let(::shortName) ?: stringResource(Res.string.wakan_corr_none)
+        id == WakanDeviceProfiles.NONE -> {
+            stringResource(Res.string.wakan_corr_none)
+        }
+
+        id in WakanDeviceProfiles.builtIn -> {
+            stringResource(builtInName(id))
+        }
+
+        else -> {
+            EqualizerProfiles.profiles
+                .firstOrNull { it.id == id }
+                ?.name
+                ?.let(::shortName) ?: stringResource(Res.string.wakan_corr_none)
+        }
     }
 
 private fun builtInName(id: String): StringResource =
@@ -637,6 +664,7 @@ private fun builtInName(id: String): StringResource =
         WakanDeviceProfiles.CAR_HIFI -> Res.string.wakan_corr_car_hifi
         WakanDeviceProfiles.CAR_BO -> Res.string.wakan_corr_car_bo
         WakanDeviceProfiles.MEGABOOM -> Res.string.wakan_corr_megaboom
+        WakanDeviceProfiles.AIR3_DELUXE_HS -> Res.string.wakan_corr_air3_deluxe_hs
         else -> Res.string.wakan_corr_none
     }
 

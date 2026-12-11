@@ -8,6 +8,7 @@ import com.metrolist.android.listentogether.AndroidListenTogetherManager
 import com.metrolist.android.models.PersistPlayerState
 import com.metrolist.android.models.PersistRadioQueueChip
 import com.metrolist.android.wakan.WakanVariety
+import com.metrolist.android.wakan.WakanVideoHistory
 import com.metrolist.shared.api.PlaylistPage
 import com.metrolist.shared.api.shouldLoadPlaylistPage
 import com.metrolist.shared.cast.CastState
@@ -35,6 +36,7 @@ import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.wakan.WakanLocalIds
+import com.metrolist.shared.wakan.WakanParty
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -485,7 +487,11 @@ internal class AndroidQueueCoordinator(
             return
         }
         replaceQueueSession(playableSongs, adjustedStartIndex, queueTitle, finite ?: true, playlistPage, radioQueue) {
-            if (startVideo && !fromRemote) onVideoSelected(playableSongs[adjustedStartIndex]) else if (!fromRemote) onAudioSelected()
+            if (startVideo && !fromRemote) {
+                onVideoSelected(playableSongs[adjustedStartIndex])
+            } else if (!fromRemote) {
+                onAudioSelected()
+            }
             player.setQueue(
                 songs = playableSongs,
                 startIndex = adjustedStartIndex,
@@ -823,8 +829,17 @@ internal class AndroidQueueCoordinator(
             },
         )
 
+    // Wakan: a YouTube video is never followed by YouTube Music's song radio; the watch screen adds related videos.
+    private fun wakanVideoPlaying(): Boolean =
+        player.currentSong.value
+            ?.id
+            ?.let(WakanVideoHistory::isPrepared) == true
+
     private fun canBootstrapRecommendations(): Boolean =
-        recommendationLockedSessionId != queueSessionId &&
+        // Wakan: in party mode only the DJ adds songs, so the styles the host keeps out stay out.
+        !WakanParty.running.value &&
+            !wakanVideoPlaying() &&
+            recommendationLockedSessionId != queueSessionId &&
             radioSeedLockedSessionId != queueSessionId &&
             shouldBootstrapQueueRecommendations(isFiniteQueue, Settings.shared.autoLoadMore, playlistPage?.hasMore == true)
 
@@ -1040,7 +1055,11 @@ internal class AndroidQueueCoordinator(
         if (!PlaybackNetworkStateStore.current.connected) return false
         recommendationBootstrapJob?.join()
         if (!PlaybackNetworkStateStore.current.connected || sessionId != queueSessionId) return false
-        if (!Settings.shared.autoLoadMore || repeatMode.value != Player.REPEAT_MODE_OFF) return false
+        if (WakanParty.running.value || wakanVideoPlaying() || !Settings.shared.autoLoadMore ||
+            repeatMode.value != Player.REPEAT_MODE_OFF
+        ) {
+            return false
+        }
         if (recommendationLockedSessionId == sessionId || radioSeedLockedSessionId == sessionId) return false
 
         val currentQueue = player.songQueue.value
@@ -1091,7 +1110,9 @@ internal class AndroidQueueCoordinator(
                 val requestGeneration = ++recommendationRequestGeneration
                 // Wakan: every other refill restarts from one of the user's own favorites (see WakanVariety).
                 val anchorId =
-                    if (continuation != null && !isExplicitRadioQueue && !radioQueueExplicitFeed && WakanVariety.shouldReanchor(sessionId)) {
+                    if (continuation != null && !isExplicitRadioQueue && !radioQueueExplicitFeed &&
+                        WakanVariety.shouldReanchor(sessionId)
+                    ) {
                         WakanVariety.anchorSeed(player.songQueue.value.mapTo(mutableSetOf(), SongItem::id))
                     } else {
                         null
@@ -1333,7 +1354,11 @@ internal class AndroidQueueCoordinator(
         recommendationBootstrapJob?.join()
         if (!isCurrent()) return false
         if (player.currentMediaItemIndex.value < player.songQueue.value.lastIndex) return true
-        if (!Settings.shared.autoLoadMore || repeatMode.value != Player.REPEAT_MODE_OFF) return false
+        if (WakanParty.running.value || wakanVideoPlaying() || !Settings.shared.autoLoadMore ||
+            repeatMode.value != Player.REPEAT_MODE_OFF
+        ) {
+            return false
+        }
         val requestGeneration = ++recommendationRequestGeneration
         val requestClassic = Settings.shared.classicRecommendations
         val seenContinuations = mutableSetOf<String>()

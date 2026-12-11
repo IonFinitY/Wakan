@@ -84,6 +84,7 @@ import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.state.coreModule
 import com.metrolist.shared.utils.isCrashReportingAvailable
+import com.metrolist.shared.wakan.WakanDeviceProfiles
 import com.metrolist.shared.wakan.WakanMusicSeparation
 import com.metrolist.shared.wakan.iptv.IptvCatalogs
 import com.metrolist.shared.wakan.iptv.IptvFileStorage
@@ -216,6 +217,8 @@ class App :
                     start = {
                         initializeApp(appStart)
                         WakanDefaults.applyOnce(this@App)
+                        // The phone's own speakers get the correction measured for its model, when there is one.
+                        WakanDeviceProfiles.phoneModel = Build.MODEL.orEmpty()
                         WakanMusicSeparation.isVideoOnly = WakanVideoHistory::isWakanVideo
                         infrastructureReady = true
                         withContext(Dispatchers.IO) {

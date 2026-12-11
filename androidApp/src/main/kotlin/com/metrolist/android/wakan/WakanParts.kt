@@ -35,12 +35,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.filter_library
 import com.metrolist.shared.generated.resources.wakan_shorts
 import com.metrolist.shared.generated.resources.wakan_tab_home
 import com.metrolist.shared.generated.resources.wakan_tab_subscriptions
+import com.metrolist.shared.generated.resources.wakan_video_library
+import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.Navigator
 import com.metrolist.shared.ui.navigation.Screen
@@ -65,9 +66,10 @@ object WakanParts {
             WakanPartTab(Res.string.wakan_tab_home, MetrolistIcons.Filled.Home),
             WakanPartTab(Res.string.wakan_shorts, MetrolistIcons.Filled.PlayArrow),
             WakanPartTab(Res.string.wakan_tab_subscriptions, MetrolistIcons.Filled.Groups),
+            WakanPartTab(Res.string.wakan_video_library, MetrolistIcons.Filled.LibraryMusic),
         )
 
-    /** The Videos part's tab: its home, the shorts or the subscriptions. */
+    /** The Videos part's tab: its home, the shorts, the subscriptions or the library. */
     var videoTab by mutableIntStateOf(0)
 
     /** The Music tab left last: the Music button brings it back. */
@@ -188,8 +190,9 @@ fun WakanPartTitle(
                     modifier =
                         Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .then(tabModifier)
+                            .background(
+                                if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            ).then(tabModifier)
                             .tvFocusHighlight(RoundedCornerShape(50))
                             .clickable { onSelect(index) }
                             .padding(horizontal = if (isSelected) 12.dp else idlePadding, vertical = 8.dp),

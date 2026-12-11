@@ -45,6 +45,12 @@ sealed class Screen : NavKey {
     ) : Screen()
 
     @Serializable
+    data class VideoPlaylist(
+        val playlistId: String,
+        val title: String,
+    ) : Screen()
+
+    @Serializable
     data class VideoShorts(
         val startVideoId: String,
     ) : Screen()

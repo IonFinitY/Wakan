@@ -2,25 +2,6 @@
 
 package com.metrolist.android.ui
 
-import com.metrolist.android.wakan.WakanLocalVideos
-import com.metrolist.android.wakan.WakanSearch
-import com.metrolist.android.wakan.WakanSearchType
-import com.metrolist.android.wakan.WakanSmartShuffleEffect
-import com.metrolist.android.wakan.WakanPcEffect
-import com.metrolist.android.wakan.WakanPlaybackStart
-import com.metrolist.android.wakan.WakanConnections
-import com.metrolist.android.wakan.WakanTopBarActions
-import com.metrolist.android.wakan.WakanParts
-import com.metrolist.android.wakan.WakanSleepTimer
-import com.metrolist.android.wakan.WakanSleepTimerHost
-import com.metrolist.android.wakan.WakanTvBar
-import com.metrolist.android.wakan.WakanTvOverlay
-import com.metrolist.android.wakan.WakanTvPlaying
-import com.metrolist.android.wakan.WakanPartTitle
-import com.metrolist.android.wakan.WakanTvTogether
-import com.metrolist.android.wakan.WakanTvTogetherRoutes
-import com.metrolist.android.wakan.WakanVideoProgressEffect
-import com.metrolist.android.wakan.wakanVideoEntries
 import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
@@ -267,6 +248,27 @@ import com.metrolist.android.utils.isAndroidTv
 import com.metrolist.android.utils.startActivitySafely
 import com.metrolist.android.viewmodels.LibraryViewModel
 import com.metrolist.android.viewmodels.PlaybackViewModel
+import com.metrolist.android.wakan.WakanConnections
+import com.metrolist.android.wakan.WakanLocalVideos
+import com.metrolist.android.wakan.WakanPartTitle
+import com.metrolist.android.wakan.WakanParts
+import com.metrolist.android.wakan.WakanPartyHost
+import com.metrolist.android.wakan.WakanPcEffect
+import com.metrolist.android.wakan.WakanPlaybackStart
+import com.metrolist.android.wakan.WakanSearch
+import com.metrolist.android.wakan.WakanSearchType
+import com.metrolist.android.wakan.WakanSleepTimer
+import com.metrolist.android.wakan.WakanSleepTimerHost
+import com.metrolist.android.wakan.WakanSmartShuffleEffect
+import com.metrolist.android.wakan.WakanTopBarActions
+import com.metrolist.android.wakan.WakanTvBar
+import com.metrolist.android.wakan.WakanTvOverlay
+import com.metrolist.android.wakan.WakanTvPlaying
+import com.metrolist.android.wakan.WakanTvTitle
+import com.metrolist.android.wakan.WakanTvTogether
+import com.metrolist.android.wakan.WakanTvTogetherRoutes
+import com.metrolist.android.wakan.WakanVideoProgressEffect
+import com.metrolist.android.wakan.wakanVideoEntries
 import com.metrolist.android.widget.PlaylistWidgetReceiver
 import com.metrolist.innertubex.utils.YouTubeUrlParser
 import com.metrolist.shared.auth.AuthManager
@@ -292,10 +294,6 @@ import com.metrolist.shared.generated.resources.downloads
 import com.metrolist.shared.generated.resources.error
 import com.metrolist.shared.generated.resources.filter_library
 import com.metrolist.shared.generated.resources.home
-import com.metrolist.shared.generated.resources.wakan_tab_music
-import com.metrolist.shared.generated.resources.wakan_tv
-import com.metrolist.android.wakan.WakanTvTitle
-import com.metrolist.shared.generated.resources.wakan_videos
 import com.metrolist.shared.generated.resources.lastfm_session_expired_description
 import com.metrolist.shared.generated.resources.lastfm_session_expired_title
 import com.metrolist.shared.generated.resources.listen_together
@@ -317,6 +315,9 @@ import com.metrolist.shared.generated.resources.updates_available_message
 import com.metrolist.shared.generated.resources.updates_available_title
 import com.metrolist.shared.generated.resources.updates_changelog_preview
 import com.metrolist.shared.generated.resources.updates_pending_parenthetical
+import com.metrolist.shared.generated.resources.wakan_tab_music
+import com.metrolist.shared.generated.resources.wakan_tv
+import com.metrolist.shared.generated.resources.wakan_videos
 import com.metrolist.shared.generated.resources.youtube_music
 import com.metrolist.shared.generated.resources.youtube_session_expired_message
 import com.metrolist.shared.generated.resources.youtube_session_expired_title
@@ -449,7 +450,6 @@ fun MetrolistApp(
         App.instance.playbackNetworkMonitor.refresh()
         onStopOrDispose { }
     }
-
 
     Settings.shared.systemInDarkTheme = isSystemInDarkTheme()
     val darkTheme = Settings.shared.getCurrentThemeIsDark()
@@ -738,6 +738,7 @@ fun MetrolistApp(
         WakanVideoProgressEffect(playerConnection) // Wakan: resume videos where they were left
         WakanPcEffect(playerConnection) // Wakan: what a computer plays when sent to it
         WakanSmartShuffleEffect(playerConnection) // Wakan: smart shuffle suggestions
+        WakanPartyHost(playerConnection) // Wakan: party mode, over the whole app when open
         val playbackController = remember(playerConnection) { AndroidPlaybackController(playerConnection, coroutineScope) }
         var listenTogetherManager by remember(playerConnection) {
             mutableStateOf(AndroidListenTogetherManager.currentManager)
@@ -1922,7 +1923,11 @@ fun MetrolistApp(
                                                                 },
                                                             )
                                                             // Wakan: the TV player, kept playing while the user goes elsewhere.
-                                                            WakanTvOverlay(navigator, navigationState.currentRoute, usesDirectionalNavigation)
+                                                            WakanTvOverlay(
+                                                                navigator,
+                                                                navigationState.currentRoute,
+                                                                usesDirectionalNavigation,
+                                                            )
                                                         }
                                                     }
                                                 }
@@ -2650,6 +2655,7 @@ fun resolveAndPersistStartupScreen(): Screen {
                 when (defaultOpenTabRoot(Settings.shared.defaultOpenTab)) {
                     // Wakan: each part has its own search, opened from it; there is no search to start on.
                     "LIBRARY" -> Screen.Library
+
                     else -> Screen.Home
                 }
             }

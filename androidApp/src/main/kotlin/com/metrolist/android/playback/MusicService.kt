@@ -1,10 +1,5 @@
 package com.metrolist.android.playback
 
-import com.metrolist.android.wakan.installWakanPlaybackLogFile
-import com.metrolist.android.wakan.WakanPlaybackStart
-import com.metrolist.android.wakan.WakanTvTogether
-import com.metrolist.android.wakan.isWakanVideo
-import com.metrolist.shared.wakan.WakanOutsidePlay
 import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.app.PendingIntent
@@ -76,6 +71,10 @@ import com.metrolist.android.models.PersistPlayerState
 import com.metrolist.android.models.PlaybackPersistenceWriter
 import com.metrolist.android.models.decodePersistPlayerState
 import com.metrolist.android.utils.isAndroidTv
+import com.metrolist.android.wakan.WakanPlaybackStart
+import com.metrolist.android.wakan.WakanTvTogether
+import com.metrolist.android.wakan.installWakanPlaybackLogFile
+import com.metrolist.android.wakan.isWakanVideo
 import com.metrolist.android.widget.EXTRA_WIDGET_COMMAND_TOKEN
 import com.metrolist.android.widget.MetrolistWidgetManager
 import com.metrolist.android.widget.MusicWidgetReceiver
@@ -163,6 +162,7 @@ import com.metrolist.shared.state.PodcastPlaybackProgress
 import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.utils.normalizePlaybackTempo
+import com.metrolist.shared.wakan.WakanOutsidePlay
 import com.metrolist.shared.youtube.benchmark.PlaybackBenchmarkRunner
 import com.metrolist.shared.youtube.playback.PlaybackEventKind
 import com.metrolist.shared.youtube.playback.PlaybackEventLog
@@ -476,6 +476,14 @@ class MusicService :
     private lateinit var queueCoordinator: AndroidQueueCoordinator
     private lateinit var transitions: AndroidQueueTransitions
     internal val crossfadeState: StateFlow<AndroidCrossfadeState?> get() = transitions.crossfadeState
+
+    /** Wakan party mode: blends into the next song now, over [blendMs]; false when it is not loaded yet. */
+    internal fun wakanBlendNow(blendMs: Long): Boolean {
+        if (!::transitions.isInitialized || !transitions.canBlendNow || !player.isPlaying.value) return false
+        transitions.startAndroidCrossfade(blendMs)
+        return true
+    }
+
     private val _repeatMode = MutableStateFlow(Player.REPEAT_MODE_OFF)
     val repeatMode: StateFlow<Int> = _repeatMode.asStateFlow()
     private val _shuffleModeEnabled = MutableStateFlow(false)
@@ -694,7 +702,14 @@ class MusicService :
                     streamRecoveryBudget = null
                 },
                 onVideoSelected = { song ->
-                    if (WakanPlaybackStart.startsAsVideo(song)) videoMode.selectVideoForQueue(song) else videoMode.clearVideoMode(resetViewerPreference = true)
+                    if (WakanPlaybackStart.startsAsVideo(
+                            song,
+                        )
+                    ) {
+                        videoMode.selectVideoForQueue(song)
+                    } else {
+                        videoMode.clearVideoMode(resetViewerPreference = true)
+                    }
                 },
                 onAudioSelected = {
                     WakanPlaybackStart.startsAsMusic()
@@ -4242,7 +4257,12 @@ class MusicService :
                     )
                 }
                 playbackRestoreJob.join()
-                if (!WakanPlaybackStart.allowsOutsidePlay(player.currentSong.value, WakanOutsidePlay.Source.RESUMPTION, controller.packageName)) {
+                if (!WakanPlaybackStart.allowsOutsidePlay(
+                        player.currentSong.value,
+                        WakanOutsidePlay.Source.RESUMPTION,
+                        controller.packageName,
+                    )
+                ) {
                     throw CancellationException()
                 }
                 val generation = automotivePlaybackRequestGate.start(AndroidListenTogetherManager.isGuestPlaybackLocked)

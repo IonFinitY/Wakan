@@ -30,6 +30,7 @@ fun EntryProviderScope<NavKey>.wakanVideoEntries(
             onOpenChannel = { navigator.navigate(Screen.VideoChannel(it)) },
             onSignIn = { navigator.navigate(Screen.Login) },
             onOpenWrapped = { navigator.navigate(Screen.VideoWrapped) },
+            onOpenPlaylist = { id, title -> navigator.navigate(Screen.VideoPlaylist(id, title)) },
         )
     }
     entry<Screen.Tv>(metadata = navTabMetadata) {
@@ -52,7 +53,15 @@ fun EntryProviderScope<NavKey>.wakanVideoEntries(
             series = route.series,
             onNavigateBack = { navigator.goBack() },
             onOpenActor = { navigator.navigate(Screen.TvActor(it)) },
-            onPlay = { id, episode, extension, title, subtitles -> navigator.navigate(Screen.TvVodPlayer(id, episode, extension, title, subtitles)) },
+            onPlay = {
+                id,
+                episode,
+                extension,
+                title,
+                subtitles,
+                ->
+                navigator.navigate(Screen.TvVodPlayer(id, episode, extension, title, subtitles))
+            },
         )
     }
     // The TV players are drawn above the pages by WakanTvOverlay, which keeps them playing elsewhere.
@@ -94,6 +103,16 @@ fun EntryProviderScope<NavKey>.wakanVideoEntries(
             onNavigateBack = { navigator.goBack() },
             onOpenVideo = { navigator.navigate(Screen.VideoWatch(it)) },
             onOpenShorts = { navigator.navigate(Screen.VideoShorts(it)) },
+        )
+    }
+    entry<Screen.VideoPlaylist>(metadata = navTabMetadata + detailViewModelMetadata) { route ->
+        VideoPlaylistScreen(
+            playlistId = route.playlistId,
+            title = route.title,
+            onNavigateBack = { navigator.goBack() },
+            onOpenVideo = { navigator.navigate(Screen.VideoWatch(it)) },
+            onOpenShorts = { navigator.navigate(Screen.VideoShorts(it)) },
+            onOpenChannel = { navigator.navigate(Screen.VideoChannel(it)) },
         )
     }
     entry<Screen.VideoShorts>(metadata = navTabMetadata + detailViewModelMetadata) { route ->

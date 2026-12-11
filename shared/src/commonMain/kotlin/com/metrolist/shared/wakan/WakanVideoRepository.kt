@@ -29,6 +29,11 @@ import kotlinx.serialization.json.jsonObject
 object WakanVideoRepository {
     private const val HOME_BROWSE_ID = "FEwhat_to_watch"
     private const val SUBSCRIPTIONS_BROWSE_ID = "FEsubscriptions"
+    private const val PLAYLISTS_BROWSE_ID = "FEplaylist_aggregation"
+
+    /** The account's own lists, which every YouTube account has. */
+    const val WATCH_LATER_ID = "WL"
+    const val LIKED_VIDEOS_ID = "LL"
     private const val CHANNEL_VIDEOS_PARAMS = "EgZ2aWRlb3PyBgQKAjoA"
 
     private val client = YouTubeClient.WEB
@@ -41,7 +46,17 @@ object WakanVideoRepository {
 
     suspend fun home(continuation: String? = null): WakanVideoPage = browseFeed(HOME_BROWSE_ID, continuation = continuation)
 
-    suspend fun subscriptions(continuation: String? = null): WakanVideoPage = browseFeed(SUBSCRIPTIONS_BROWSE_ID, continuation = continuation)
+    suspend fun subscriptions(continuation: String? = null): WakanVideoPage =
+        browseFeed(SUBSCRIPTIONS_BROWSE_ID, continuation = continuation)
+
+    /** The account's playlists, saved ones included. */
+    suspend fun playlists(continuation: String? = null): WakanVideoPage = browseFeed(PLAYLISTS_BROWSE_ID, continuation = continuation)
+
+    /** The videos of playlist [playlistId], in its order. */
+    suspend fun playlist(
+        playlistId: String,
+        continuation: String? = null,
+    ): WakanVideoPage = browseFeed("VL$playlistId", continuation = continuation)
 
     /**
      * As Metrolist's music search: signed in (so the account's YouTube history keeps the words) only when

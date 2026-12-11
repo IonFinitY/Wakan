@@ -48,18 +48,20 @@ import com.metrolist.shared.generated.resources.wakan_settings_sponsorblock
 import com.metrolist.shared.generated.resources.wakan_settings_sponsorblock_desc
 import com.metrolist.shared.generated.resources.wakan_settings_title
 import com.metrolist.shared.generated.resources.wakan_settings_video_quality
-import com.metrolist.shared.generated.resources.wakan_tv
-import com.metrolist.shared.generated.resources.wakan_videos
 import com.metrolist.shared.generated.resources.wakan_sound_now
 import com.metrolist.shared.generated.resources.wakan_sound_phone
 import com.metrolist.shared.generated.resources.wakan_sound_title
+import com.metrolist.shared.generated.resources.wakan_split_entry_desc
+import com.metrolist.shared.generated.resources.wakan_split_title
+import com.metrolist.shared.generated.resources.wakan_tv
+import com.metrolist.shared.generated.resources.wakan_videos
 import com.metrolist.shared.settings.MusicVideoQuality
-import com.metrolist.shared.wakan.WakanSoundDialog
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.LocalNavigator
 import com.metrolist.shared.ui.navigation.Screen
 import com.metrolist.shared.ui.settings.SettingsPageId
+import com.metrolist.shared.wakan.WakanSoundDialog
 import com.metrolist.shared.wakan.iptv.IptvAccounts
 import com.metrolist.shared.wakan.iptv.IptvCatalogs
 import com.metrolist.shared.wakan.iptv.IptvSection
@@ -85,6 +87,8 @@ fun WakanSettingsScreen(
 ) {
     val navigator = LocalNavigator.current
     var showEqualizer by remember { mutableStateOf(false) }
+    var showSplitTest by remember { mutableStateOf(false) }
+    if (showSplitTest) WakanSplitTestDialog(onDismiss = { showSplitTest = false })
     if (showEqualizer) {
         WakanSoundDialog(
             onDismiss = { showEqualizer = false },
@@ -113,6 +117,12 @@ fun WakanSettingsScreen(
                         description = stringResource(Res.string.wakan_pc_entry_desc),
                         icon = MetrolistIcons.Outlined.Computer,
                         onClick = { navigator.navigate(Screen.WakanPc) },
+                    ),
+                    SettingsSubScreenItem(
+                        title = stringResource(Res.string.wakan_split_title),
+                        description = stringResource(Res.string.wakan_split_entry_desc),
+                        icon = MetrolistIcons.Outlined.Headphones,
+                        onClick = { showSplitTest = true },
                     ),
                 ),
         )

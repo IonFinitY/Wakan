@@ -8,6 +8,7 @@ import com.metrolist.shared.cast.CastDevice
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.model.playlistOccurrenceIdentity
+import com.metrolist.shared.playback.QueueRemoval
 import com.metrolist.shared.ui.playback.PlaybackController
 import com.metrolist.shared.ui.playback.PlaybackListState
 import com.metrolist.shared.ui.playback.PlaybackUiState
@@ -219,6 +220,19 @@ class DesktopPlaybackController(
     }
 
     override fun reorderQueue(order: List<Int>) = PlayerState.reorderQueue(order)
+
+    override fun removeQueueItem(index: Int) {
+        PlayerState.removeQueueItems(setOf(index))
+    }
+
+    override fun removeQueueItems(indices: Set<Int>): QueueRemoval? = PlayerState.removeQueueItems(indices)
+
+    override fun restoreQueueItems(removals: List<QueueRemoval>) = removals.forEach(PlayerState::restoreQueueItems)
+
+    override fun moveQueueItem(
+        from: Int,
+        to: Int,
+    ) = PlayerState.moveQueueItem(from, to)
 
     override fun toggleVideoMode() = PlayerState.requestVideoMode()
 

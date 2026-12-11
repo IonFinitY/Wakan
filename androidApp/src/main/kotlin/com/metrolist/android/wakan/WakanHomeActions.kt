@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,15 +19,18 @@ import androidx.compose.ui.unit.dp
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.recognize_music
 import com.metrolist.shared.generated.resources.shuffle
+import com.metrolist.shared.generated.resources.wakan_party_entry
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.wakan.WakanPartyIcon
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
-/** Music's two quick actions at the top of its home, where nothing covers the covers. */
+/** Music's quick actions at the top of its home, where nothing covers the covers. */
 @Composable
 fun WakanHomeActions(
     onShuffle: () -> Unit,
     onRecognize: () -> Unit,
+    onParty: () -> Unit,
 ) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -34,6 +38,10 @@ fun WakanHomeActions(
     ) {
         Action(MetrolistIcons.Rounded.Shuffle, Res.string.shuffle, onShuffle, Modifier.weight(1f))
         Action(MetrolistIcons.Outlined.AudioCapture, Res.string.recognize_music, onRecognize, Modifier.weight(1f))
+        // Party mode's only way in: it opens a screen of its own and leaves the rest of the app as it is.
+        FilledTonalIconButton(onClick = onParty) {
+            Icon(WakanPartyIcon, contentDescription = stringResource(Res.string.wakan_party_entry))
+        }
     }
 }
 

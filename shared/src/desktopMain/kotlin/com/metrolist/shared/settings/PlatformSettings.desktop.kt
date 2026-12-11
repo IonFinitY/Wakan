@@ -1001,7 +1001,8 @@ internal class LinuxSecretServiceStore(
         val attributes =
             listOf(
                 "service",
-                "com.metrolist.desktop",
+                // Wakan: its own keyring entry, never an installed Metrolist's sign-ins.
+                "com.ionfinity.wakan.desktop",
                 "schema",
                 "metrolist-settings",
                 "account",

@@ -1,6 +1,5 @@
 package com.metrolist.android.playback
 
-import com.metrolist.android.wakan.WakanStallLogger
 import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
@@ -50,6 +49,7 @@ import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.util.EventLogger
 import com.metrolist.android.BuildConfig
+import com.metrolist.android.wakan.WakanStallLogger
 import com.metrolist.innertubex.extraction.generateClientPlaybackNonce
 import com.metrolist.innertubex.extraction.strategy.PlaybackClientCatalog
 import com.metrolist.innertubex.sabr.ExperimentalSabrApi
@@ -86,11 +86,11 @@ import com.metrolist.shared.playback.playbackNormalizationGain
 import com.metrolist.shared.playback.playbackOutputGain
 import com.metrolist.shared.playback.songsShareAlbum
 import com.metrolist.shared.settings.Settings
-import com.metrolist.shared.wakan.WakanAudio
 import com.metrolist.shared.state.GlobalYouTube
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.utils.normalizePlaybackTempo
+import com.metrolist.shared.wakan.WakanAudio
 import com.metrolist.shared.youtube.benchmark.PlaybackBenchmarkPlayer
 import com.metrolist.shared.youtube.logging.MetrolistInnerTubeLogger
 import com.metrolist.shared.youtube.playback.PlaybackBandwidthMeter
@@ -3090,8 +3090,10 @@ class ExoPlaybackPlayer(
                     return@withContext false
                 }
 
+                // Wakan: a source swapped in the foreground for the same video (quality, video mode) takes the live
+                // position, not the one read before the build: that one is seconds old and jumped back.
                 val targetPosition =
-                    if (prepareInBackground || recoveryPlaybackInstanceId != null) {
+                    if (prepareInBackground || recoveryPlaybackInstanceId != null || positionMsProvider != null) {
                         currentTargetPosition()
                     } else {
                         initialTargetPosition
