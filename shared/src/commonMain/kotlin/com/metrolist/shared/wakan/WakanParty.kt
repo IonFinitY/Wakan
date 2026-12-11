@@ -390,7 +390,7 @@ object WakanParty {
                     queue.currentIndex.coerceIn(songs.indices),
                     session.queueTitle.value,
                     session.currentPositionMs(),
-                    session.isPlaying.value,
+                    session.wantsPlaybackState.value,
                 )
             }
     }
@@ -419,8 +419,11 @@ object WakanParty {
                     session.duration.first { it > 0 }
                 }
             if (back != null && before.positionMs > 0) session.seekTo(before.positionMs)
-            // Paused before the party, it comes back paused.
-            if (!before.wasPlaying && session.isPlaying.value) session.togglePlayPause()
+            // Paused before the party, it comes back paused: the player asked to play while it was still loading.
+            if (!before.wasPlaying) {
+                withTimeoutOrNull(5_000) { session.wantsPlaybackState.first { it } }
+                if (session.wantsPlaybackState.value) session.togglePlayPause()
+            }
         }
     }
 
