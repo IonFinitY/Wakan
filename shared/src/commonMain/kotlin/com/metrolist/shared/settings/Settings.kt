@@ -753,6 +753,16 @@ class Settings(
     var wakanIptvVodFavorites by preference("")
     var wakanIptvVodCountries by preference("")
     var wakanPcToken by preference("")
+
+    // Wakan party mode: Deezer genre ids the DJ never picks, comma-separated.
+    var wakanPartyAvoidGenres by preference("")
+
+    // Wakan party mode: the host's playlist ("id<TAB>title", empty for none) and how the DJ uses it.
+    var wakanPartyPlaylist by preference("")
+    var wakanPartyMix by preference("")
+
+    // Wakan party mode: the user's own crossfade ("enabled,seconds") while a party overrides it.
+    var wakanPartySavedCrossfade by preference("")
     var wakanHeadphoneEq by preference("")
     var wakanHeadphoneEqOutput by preference("")
     var wakanSound by preference(true)

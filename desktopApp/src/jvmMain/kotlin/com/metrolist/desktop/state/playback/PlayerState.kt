@@ -110,6 +110,7 @@ import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.utils.Logger
 import com.metrolist.shared.utils.XdgUtils
+import com.metrolist.shared.wakan.WakanParty
 import com.metrolist.shared.youtube.extraction.models.toContentHints
 import com.metrolist.shared.youtube.playback.JvmPlaybackNetworkMonitor
 import com.metrolist.shared.youtube.playback.PlaybackErrorMessages
@@ -1216,7 +1217,14 @@ object PlayerState {
     }
 
     private val recommendationHistory = RadioRecommendationHistory()
-    private val radio = DesktopQueueRadio(scope, queue, ::queueChanged, recommendationHistory = recommendationHistory)
+    private val radio =
+        DesktopQueueRadio(
+            scope,
+            queue,
+            ::queueChanged,
+            autoLoadMore = { Settings.shared.autoLoadMore && !WakanParty.running.value },
+            recommendationHistory = recommendationHistory,
+        )
 
     var swapPlayerControls by Settings.shared::swapPlayerControls
     var animatedGradient by Settings.shared::animatedGradient
@@ -2612,7 +2620,8 @@ object PlayerState {
     }
 
     private fun canLoadRecommendations(song: SongItem): Boolean =
-        Settings.shared.autoLoadMore && repeatMode == RepeatMode.OFF && !isListenTogetherGuest() && !deviceConnect.isFollowing &&
+        !WakanParty.running.value && Settings.shared.autoLoadMore && repeatMode == RepeatMode.OFF && !isListenTogetherGuest() &&
+            !deviceConnect.isFollowing &&
             !syncSession.finite && !syncSession.recommendationsLocked && queue.currentItem()?.id == song.id
 
     private fun maybePrefetchRecommendationsForCurrentQueue(song: SongItem) {
@@ -2901,6 +2910,12 @@ object PlayerState {
         val volumeLevel = level.coerceIn(0f, 1f)
         if (deviceConnect.intercept(DcPlaybackCommand(DcPlaybackAction.VOLUME, volume = volumeLevel))) return
         applyVolumeLevel(volumeLevel)
+    }
+
+    /** A passing fade of the Wakan party on top of the user's volume, which stays as they set it. */
+    fun setWakanPartyGain(gain: Float) {
+        if (castManager.state.value.isConnected) return
+        updateVideoAudioRouting(volume * gain.coerceIn(0f, 1f))
     }
 
     private fun applyVolumeLevel(volumeLevel: Float) {

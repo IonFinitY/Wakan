@@ -193,10 +193,55 @@ def write_pngs():
     return preview.resize((432, 432), Image.LANCZOS)
 
 
+def round_icon(px):
+    """The launcher icon, round: the gold wave on midnight blue, [px] pixels wide."""
+    ss = 4
+    size = px * ss
+    scale = size / 108
+    icon = navy((size, size), (size / 2, size * 46 / 108))
+    mask = Image.new("L", (size, size), 0)
+    draw_wave(mask, scale, (0, 0), 255)
+    icon.paste(gold_fill((size, size), 36 * scale, 74 * scale), (0, 0), mask)
+    round_mask = Image.new("L", (size, size), 0)
+    ImageDraw.Draw(round_mask).ellipse((0, 0, size, size), fill=255)
+    out = Image.new("RGBA", (size, size), (255, 255, 255, 0))
+    out.paste(icon, (0, 0), round_mask)
+    return out.resize((px, px), Image.LANCZOS)
+
+
+def write_desktop_icons():
+    """Wakan PC's icons: window, taskbar, tray, Linux launcher and the Windows executable."""
+    desktop = ROOT / "desktopApp/src/desktopMain/resources"
+    icon = round_icon(512)
+    icon.save(desktop / "logo.png")
+    icon.save(desktop / "logo_dark.png")
+    icon.save(desktop / "logo.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+    light, dark = GOLD_LIGHT[3:], GOLD_DARK[3:]
+    (desktop / "logo.svg").write_text(
+        f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="1000" height="1000">
+    <!-- Wakan logo: a W drawn as a sound wave, gold on midnight blue. Made by scripts/wakan_logo.py. -->
+    <defs>
+        <radialGradient id="navy" cx="54" cy="46" r="81" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stop-color="#{NAVY_CENTER[3:]}"/>
+            <stop offset="1" stop-color="#{NAVY_EDGE[3:]}"/>
+        </radialGradient>
+        <linearGradient id="gold" x1="0" y1="36" x2="0" y2="74" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stop-color="#{light}"/>
+            <stop offset="1" stop-color="#{dark}"/>
+        </linearGradient>
+    </defs>
+    <circle cx="54" cy="54" r="54" fill="url(#navy)"/>
+    <path d="{path_data(POINTS)}" fill="none" stroke="url(#gold)" stroke-width="{STROKE}" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+"""
+    )
+
+
 if __name__ == "__main__":
     import sys
 
     write_vectors()
+    write_desktop_icons()
     preview = write_pngs()
     if len(sys.argv) > 1:
         preview.save(sys.argv[1])

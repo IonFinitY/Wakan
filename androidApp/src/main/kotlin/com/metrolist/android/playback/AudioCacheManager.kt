@@ -44,7 +44,9 @@ import com.metrolist.shared.playback.ffmpeg.DirectPlaybackCache
 import com.metrolist.shared.playback.ffmpeg.SabrInputStream
 import com.metrolist.shared.playback.findPlaybackHttpStatusCode
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.storage.audioCacheBudget
+import com.metrolist.shared.youtube.extraction.models.toContentHints
 import com.metrolist.shared.youtube.playback.PlaybackResource
 import com.metrolist.shared.youtube.playback.toCachedFormatEntity
 import com.metrolist.shared.youtube.playback.withCachedFormat
@@ -970,6 +972,26 @@ class AudioCacheManager(
         storageLock.song(song.id) { storeAudioFile(song, resource, KIND_DOWNLOAD, control, onProgress) }
     }
 
+    /**
+     * Wakan party mode: keeps a whole song in the song cache ahead of its turn and gives its file, so the
+     * headphones can pre-listen to it and the speaker mixes into it without waiting on the network.
+     */
+    suspend fun prepareForParty(song: SongItem): String? =
+        withContext(Dispatchers.IO) {
+            getCachedPlaybackResource(song)?.url?.takeIf { it.startsWith("file:") || isContentUri(it) }?.let { return@withContext it }
+            val resolver = GlobalYouTubeRepository.streamResolver ?: return@withContext null
+            val hints = song.toContentHints().forAudioDownload()
+            downloadWithResourceRefresh(
+                resolve = { refresh ->
+                    resolver.resolveRemote(song.id, hints, playbackAudioQuality(), sourceSong = song, refresh = refresh)
+                },
+            ) { resource ->
+                requireDownloadableAudioResource(resource)
+                storageLock.song(song.id) { storeAudioFile(song, resource, KIND_CACHE, fetchAhead = true) }
+            }
+            getCachedPlaybackResource(song, touch = false)?.url
+        }
+
     // Saves a complete song-cache entry as the download without resolving a stream, so it also works offline.
     suspend fun downloadCachedSong(
         song: SongItem,
@@ -998,6 +1020,8 @@ class AudioCacheManager(
         allowSabrDownload: Boolean = true,
         cacheMayPublish: () -> Boolean = { true },
         promoteCache: Boolean = false,
+        // Wakan party mode fetches a cache entry ahead of its turn instead of waiting for playback to capture it.
+        fetchAhead: Boolean = false,
     ) {
         val existing = database.dao().cachedAudio(song.id)
         if (existing?.kind == kind) {
@@ -1054,7 +1078,7 @@ class AudioCacheManager(
                             resource.mimeType?.substringBefore(';')
                                 ?: resource.sabrBootstrap?.mimeType?.substringBefore(';')
                                 ?: "application/octet-stream"
-                        } else if (resource.isDirectFile && resource.contentLengthBytes != null && kind == KIND_CACHE) {
+                        } else if (resource.isDirectFile && resource.contentLengthBytes != null && kind == KIND_CACHE && !fetchAhead) {
                             error("Playback capture is incomplete")
                         } else if (resource.isSabr) {
                             check(allowSabrDownload) { "SABR playback did not reach the cache download threshold" }
@@ -1072,7 +1096,8 @@ class AudioCacheManager(
                             downloadWithRangeFallback(
                                 control = control,
                                 range = {
-                                    if (kind == KIND_DOWNLOAD || (resource.useRangeChunks && resource.contentLengthBytes != null)) {
+                                    val ranged = resource.useRangeChunks && resource.contentLengthBytes != null
+                                    if (kind == KIND_DOWNLOAD || fetchAhead || ranged) {
                                         downloadWithRanges(resource, tempFile, control, onProgress)
                                     } else {
                                         null

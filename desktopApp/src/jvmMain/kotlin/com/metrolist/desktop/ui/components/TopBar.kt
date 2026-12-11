@@ -185,6 +185,7 @@ import com.metrolist.shared.generated.resources.search_music
 import com.metrolist.shared.generated.resources.search_placeholder
 import com.metrolist.shared.generated.resources.shuffle
 import com.metrolist.shared.generated.resources.stop_downloading
+import com.metrolist.shared.generated.resources.wakan_party_entry
 import com.metrolist.shared.model.RepeatMode
 import com.metrolist.shared.model.previewThumbnailUrl
 import com.metrolist.shared.playlistimport.PlaylistImportProgressIndicator
@@ -199,6 +200,8 @@ import com.metrolist.shared.ui.theme.uiEnhanced
 import com.metrolist.shared.ui.utils.DragScrollableColumn
 import com.metrolist.shared.ui.utils.verticalScrollWithDrag
 import com.metrolist.shared.utils.OsUtil
+import com.metrolist.shared.wakan.WakanParty
+import com.metrolist.shared.wakan.WakanPartyIcon
 import org.jetbrains.compose.resources.stringResource
 
 val LocalCaptionBarInsets = staticCompositionLocalOf { WindowInsets(0) }
@@ -298,6 +301,7 @@ fun DesktopWindowScope.CustomTitleBar(
                     PlaylistImportProgressIndicator()
                 }
                 ExpressiveDownloadIndicatorPill(colorScheme)
+                WakanPartyButton(colorScheme)
                 AccountMenuButton(
                     showAccountMenu = showAccountPanel,
                     onToggleAccountMenu = { showAccountPanel = !showAccountPanel },
@@ -758,6 +762,7 @@ fun DesktopWindowScope.TopBarWithPlayer(
                     PlaylistImportProgressIndicator()
                 }
                 ExpressiveDownloadIndicatorPill(colorScheme)
+                WakanPartyButton(colorScheme)
                 AccountMenuButton(
                     showAccountMenu = showAccountPanel,
                     onToggleAccountMenu = { showAccountPanel = !showAccountPanel },
@@ -849,6 +854,22 @@ private fun TopBarNavigationButton(
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
                 },
+        )
+    }
+}
+
+@Composable
+private fun WakanPartyButton(colorScheme: ColorScheme) {
+    IconButton(
+        onClick = WakanParty::enter,
+        modifier = Modifier.size(40.dp),
+        shapes = IconButtonDefaults.shapes(),
+    ) {
+        Icon(
+            WakanPartyIcon,
+            contentDescription = stringResource(Res.string.wakan_party_entry),
+            modifier = Modifier.size(20.dp),
+            tint = colorScheme.onSurfaceVariant,
         )
     }
 }

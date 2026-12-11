@@ -7,7 +7,6 @@
 
 package com.metrolist.android.ui.screens
 
-import com.metrolist.android.wakan.wakanDaylistCard
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -75,6 +74,8 @@ import com.metrolist.android.ui.components.ErrorBox
 import com.metrolist.android.ui.components.handleItemClick
 import com.metrolist.android.ui.utils.playSong
 import com.metrolist.android.viewmodels.HomeViewModel
+import com.metrolist.android.wakan.WakanHomeActions
+import com.metrolist.android.wakan.wakanDaylistCard
 import com.metrolist.shared.auth.AuthManager
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.generated.resources.Res
@@ -106,10 +107,10 @@ import com.metrolist.shared.ui.navigation.LocalRootContentActive
 import com.metrolist.shared.ui.screens.HomeContent
 import com.metrolist.shared.ui.screens.HomeShelf
 import com.metrolist.shared.ui.screens.homeContentText
-import com.metrolist.android.wakan.WakanHomeActions
 import com.metrolist.shared.ui.tv.RequestTvFocus
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.ui.wrapped.WrappedHomeCard
+import com.metrolist.shared.wakan.WakanParty
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -297,7 +298,11 @@ fun HomeScreen(
                 // Wakan: shuffle and song recognition at the top, in place of buttons floating over the covers.
                 if (!isTv) {
                     item(key = "wakan_home_actions") {
-                        WakanHomeActions(onShuffle = ::shuffleHomeContent, onRecognize = onNavigateToRecognition)
+                        WakanHomeActions(
+                            onShuffle = ::shuffleHomeContent,
+                            onRecognize = onNavigateToRecognition,
+                            onParty = WakanParty::enter,
+                        )
                     }
                 }
                 when {
@@ -381,7 +386,6 @@ fun HomeScreen(
         } else {
             homeContent()
         }
-
     }
 
     HomeItemMenu(

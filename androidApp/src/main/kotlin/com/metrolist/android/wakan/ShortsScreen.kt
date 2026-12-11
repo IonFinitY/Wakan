@@ -119,14 +119,52 @@ class ShortsViewModel(
         add(moreShorts.shorts, loadMoreWhenNothingNew = true)
     }
 
-    /** Shorts YouTube relates to the one on screen: fresh ones the home shelf does not repeat. */
+    /**
+     * Shorts YouTube relates to the one on screen: fresh ones the home shelf does not repeat. Only a
+     * few of them, as they mostly come from the same channel and would soon fill the whole feed.
+     */
     fun addRelated(related: List<WakanVideo>) {
-        add(related.filter { it.isShort }, loadMoreWhenNothingNew = false)
+        add(related.filter { it.isShort }, loadMoreWhenNothingNew = false, limit = RELATED_PER_SHORT)
+    }
+
+    /** Whose each Short is, once its details say it: the home shelf does not always. */
+    private val channelOf = HashMap<String, String>()
+
+    fun noteChannel(
+        id: String,
+        channelId: String?,
+    ) {
+        if (channelId != null) channelOf[id] = channelId
+    }
+
+    private fun channel(short: WakanVideo) = short.channelId ?: channelOf[short.id]
+
+    /**
+     * Keeps a channel from coming back screen after screen: when the next Short is from a channel
+     * among the last ones watched, the first later Short from another channel takes its place.
+     */
+    fun spreadChannels(currentPage: Int) {
+        val list = shorts
+        val next = currentPage + 1
+        val nextChannel = list.getOrNull(next)?.let(::channel) ?: return
+        val recent =
+            (
+                maxOf(
+                    0,
+                    currentPage - RECENT_CHANNELS + 1,
+                )..currentPage
+            ).mapNotNullTo(HashSet()) { list.getOrNull(it)?.let(::channel) }
+        if (nextChannel !in recent) return
+        val other =
+            (next + 1 until list.size).firstOrNull { channel(list[it]).let { c -> c == null || (c !in recent && c != nextChannel) } }
+                ?: return
+        shorts = list.toMutableList().apply { add(next, removeAt(other)) }
     }
 
     private fun add(
         candidates: List<WakanVideo>,
         loadMoreWhenNothingNew: Boolean,
+        limit: Int = Int.MAX_VALUE,
     ) {
         if (candidates.isEmpty()) return
         viewModelScope.launch {
@@ -135,7 +173,9 @@ class ShortsViewModel(
             val known = shorts.mapTo(HashSet()) { it.id }
             val added =
                 withContext(Dispatchers.IO) {
-                    candidates.filter { it.id !in known && it.id !in skipped && !WakanVideoHistory.isChannelHidden(it.channelId) }
+                    candidates
+                        .filter { it.id !in known && it.id !in skipped && !WakanVideoHistory.isChannelHidden(it.channelId) }
+                        .take(limit)
                 }
             if (added.isNotEmpty()) {
                 shorts = shorts + added
@@ -147,6 +187,11 @@ class ShortsViewModel(
     }
 
     val loadedShorts get() = moreShorts.shorts
+
+    private companion object {
+        const val RELATED_PER_SHORT = 3
+        const val RECENT_CHANNELS = 3
+    }
 }
 
 @Composable
@@ -201,12 +246,24 @@ fun ShortsScreen(
     val currentDetails = viewModel.shorts.getOrNull(currentPage)?.let { detailsViewModel.details[it.id] }
     LaunchedEffect(currentDetails) {
         val details = currentDetails ?: return@LaunchedEffect
+        viewModel.shorts.getOrNull(currentPage)?.let { viewModel.noteChannel(it.id, details.channelId) }
         viewModel.addRelated(details.related)
         if (currentPage != viewModel.startIndex &&
             withContext(Dispatchers.IO) { WakanVideoHistory.isChannelHidden(details.channelId) }
         ) {
             skipToNext()
         }
+    }
+
+    // The next Short's details are fetched ahead: once they say whose it is, a channel just watched
+    // is pushed further down before the user scrolls to it.
+    val nextShort = viewModel.shorts.getOrNull(currentPage + 1)
+    val nextDetails = nextShort?.let { detailsViewModel.details[it.id] }
+    LaunchedEffect(nextShort?.id) { nextShort?.let { detailsViewModel.load(it.id) } }
+    LaunchedEffect(nextDetails, currentDetails) {
+        val next = nextShort ?: return@LaunchedEffect
+        nextDetails?.let { viewModel.noteChannel(next.id, it.channelId) }
+        viewModel.spreadChannels(currentPage)
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {

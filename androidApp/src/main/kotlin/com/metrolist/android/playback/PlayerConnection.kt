@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.media.AudioDeviceInfo
 import android.os.Build
 import android.os.IBinder
 import android.widget.Toast
@@ -1249,6 +1250,19 @@ class PlayerConnection(
     /** Wakan: silences this device while a computer plays the same thing (see WakanPc). */
     fun setWakanPcMuted(muted: Boolean) {
         musicService?.player?.setVolume(if (muted) 0f else Settings.shared.volume)
+    }
+
+    /** Wakan party mode: a passing fade on top of the user's volume, never saved as their volume. */
+    fun setWakanPartyGain(gain: Float) {
+        musicService?.player?.setVolume(Settings.shared.volume * gain.coerceIn(0f, 1f))
+    }
+
+    /** Wakan party mode: blends into the next song now, over [blendMs]; false when it is not loaded yet. */
+    fun wakanBlendNow(blendMs: Long): Boolean = musicService?.wakanBlendNow(blendMs) == true
+
+    /** Wakan party mode: keeps the party on the speaker while headphones pre-listen; null gives the choice back to Android. */
+    fun setWakanPartyOutput(device: AudioDeviceInfo?) {
+        musicService?.player?.setPreferredDevice(device)
     }
 
     override fun startCastDiscovery() {

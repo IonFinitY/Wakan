@@ -529,7 +529,14 @@ internal class AndroidQueueTransitions(
         player.cancelNext()
     }
 
-    fun startAndroidCrossfade() {
+    /** Wakan party mode: whether the next song is loaded, so a blend into it can start now. */
+    val canBlendNow: Boolean get() = !isCrossfading && nextTrackPreloadToken != null && nextTrackPreloadResource != null
+
+    /**
+     * Starts the blend into the next song. It lasts until the song playing ends, or [blendMs] when given:
+     * Wakan's party DJ leaves a song where it chooses, over the blend its kind of evening calls for.
+     */
+    fun startAndroidCrossfade(blendMs: Long? = null) {
         if (AndroidDeviceConnect.manager.remote.isActive || AndroidListenTogetherManager.isGuestPlaybackLocked) return
         val token = nextTrackPreloadToken ?: return
         val resource = nextTrackPreloadResource ?: return
@@ -556,7 +563,7 @@ internal class AndroidQueueTransitions(
                     if (advanceAfterAbort) onAdvance()
                     return@launch
                 }
-                val endPositionMs = player.duration.value
+                var endPositionMs = player.duration.value
                 val renderWaitStartedAt = SystemClock.elapsedRealtime()
                 while (
                     isActive && isPreloadedPlaybackModeCurrent() && player.isPreloadedPlaybackActive(token) &&
@@ -575,6 +582,7 @@ internal class AndroidQueueTransitions(
                     return@launch
                 }
                 val startPositionMs = player.getRealtimePositionMs()
+                if (blendMs != null) endPositionMs = (startPositionMs + blendMs).coerceAtMost(endPositionMs)
                 var progress = if (crossfadeCompletionGuard.hasConsumedCompletion) 1f else 0f
                 crossfadeController.start(
                     nextSong = nextSong,

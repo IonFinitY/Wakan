@@ -23,11 +23,23 @@ data class WakanVideo(
     val isLive: Boolean = false,
 )
 
-/** One page of a video feed: long-form videos, Shorts, and the token for the next page. */
+/** One page of a video feed: long-form videos, Shorts, playlists, and the token for the next page. */
 data class WakanVideoPage(
     val videos: List<WakanVideo>,
     val shorts: List<WakanVideo>,
     val continuation: String?,
+    val playlists: List<WakanPlaylist> = emptyList(),
+)
+
+/** A YouTube playlist, as the account's library lists it. */
+data class WakanPlaylist(
+    val id: String,
+    val title: String,
+    val thumbnail: String?,
+    /** As YouTube prints it, e.g. "12 vidéos". */
+    val countText: String?,
+    /** The rows under the title, e.g. "Privée • Mise à jour hier". */
+    val metadata: String?,
 )
 
 enum class WakanLikeStatus { LIKE, DISLIKE, INDIFFERENT }

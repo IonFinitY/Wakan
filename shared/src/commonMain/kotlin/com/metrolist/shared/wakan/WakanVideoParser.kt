@@ -45,6 +45,7 @@ object WakanVideoParser {
     fun parseFeed(root: JsonObject): WakanVideoPage {
         val videos = LinkedHashMap<String, WakanVideo>()
         val shorts = LinkedHashMap<String, WakanVideo>()
+        val playlists = LinkedHashMap<String, WakanPlaylist>()
         var continuation: String? = null
         val sources =
             listOfNotNull(
@@ -57,13 +58,14 @@ object WakanVideoParser {
         for (source in sources) {
             walk(source) { key, value ->
                 when (key) {
-                    "videoRenderer", "gridVideoRenderer", "compactVideoRenderer" -> {
+                    "videoRenderer", "gridVideoRenderer", "compactVideoRenderer", "playlistVideoRenderer" -> {
                         parseVideoRenderer(value)?.let { if (it.isShort) shorts.putIfAbsent(it.id, it) else videos.putIfAbsent(it.id, it) }
                         true
                     }
 
                     "lockupViewModel" -> {
                         parseLockup(value)?.let { if (it.isShort) shorts.putIfAbsent(it.id, it) else videos.putIfAbsent(it.id, it) }
+                            ?: parsePlaylistLockup(value)?.let { playlists.putIfAbsent(it.id, it) }
                         true
                     }
 
@@ -82,13 +84,19 @@ object WakanVideoParser {
                         true
                     }
 
+                    // A playlist's page: the first one carries the next videos, a later one the page's other parts.
+                    "continuationItemViewModel" -> {
+                        if (continuation == null) continuationToken(value)?.let { continuation = it }
+                        true
+                    }
+
                     else -> {
                         false
                     }
                 }
             }
         }
-        return WakanVideoPage(videos.values.toList(), shorts.values.toList(), continuation)
+        return WakanVideoPage(videos.values.toList(), shorts.values.toList(), continuation, playlists.values.toList())
     }
 
     fun parseWatchNext(
@@ -258,6 +266,42 @@ object WakanVideoParser {
         )
     }
 
+    private fun parsePlaylistLockup(value: JsonElement): WakanPlaylist? {
+        val o = value.asObj() ?: return null
+        if (o.str("contentType") != "LOCKUP_CONTENT_TYPE_PLAYLIST") return null
+        val id = o.str("contentId") ?: return null
+        val metadata = o.obj("metadata")?.obj("lockupMetadataViewModel")
+        val title = metadata?.obj("title")?.str("content") ?: return null
+        val contentImage = o.obj("contentImage")
+        // Plain text only ("Private", "Updated yesterday"): the links are the "Playlist" label, "View
+        // full playlist" and, after the spacer row, a preview of its first videos.
+        val rows =
+            findFirst(metadata.obj("metadata"), "contentMetadataViewModel")
+                ?.arr("metadataRows")
+                ?.mapNotNull { it.asObj() }
+                ?.takeWhile { it["isSpacerRow"]?.asPrimitive()?.booleanOrNull != true }
+                ?.mapNotNull { row ->
+                    row
+                        .arr("metadataParts")
+                        ?.mapNotNull { part ->
+                            part
+                                .asObj()
+                                ?.obj("text")
+                                ?.takeIf { "commandRuns" !in it }
+                                ?.str("content")
+                        }?.filter { it.isNotBlank() }
+                        ?.joinToString(" • ")
+                        ?.takeIf { it.isNotBlank() }
+                }.orEmpty()
+        return WakanPlaylist(
+            id = id,
+            title = title,
+            thumbnail = findFirst(contentImage, "thumbnailViewModel")?.obj("image")?.let(::largestSource),
+            countText = findFirst(contentImage, "thumbnailBadgeViewModel")?.str("text"),
+            metadata = rows.joinToString(" • ").ifBlank { null },
+        )
+    }
+
     private fun parseShortsLockup(value: JsonElement): WakanVideo? {
         val o = value.asObj() ?: return null
         val id =
@@ -296,7 +340,7 @@ object WakanVideoParser {
     private fun continuationToken(value: JsonElement): String? {
         val o = value.asObj() ?: return null
         return findFirst(o.obj("continuationEndpoint"), "continuationCommand")?.str("token")
-            ?: findFirst(o, "continuationCommand")?.str("token")
+            ?: findFirst(o, "continuationCommand")?.let { it.str("token") ?: findFirst(it, "continuationCommand")?.str("token") }
     }
 
     private fun findSubscribed(root: JsonObject): Boolean? {

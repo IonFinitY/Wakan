@@ -113,15 +113,20 @@ object WakanDeviceProfiles {
     const val CAR_HIFI = "wakan:car_hifi"
     const val CAR_BO = "wakan:car_bo"
     const val MEGABOOM = "wakan:megaboom3"
+    const val AIR3_DELUXE_HS = "wakan:air3_deluxe_hs"
 
     /** The kinds of device anyone may have: chosen by themselves when the exact model is unknown. */
     val types = listOf(IN_EAR, EARBUDS_OPEN, HEADPHONES_CLOSED, HEADPHONES_OPEN, SPEAKER_SMALL, SPEAKER_BIG, SPEAKER_PC, CAR, CAR_HIFI)
 
-    val builtIn = listOf(PHONE) + types + listOf(CAR_BO, MEGABOOM)
+    val builtIn = listOf(PHONE) + types + listOf(CAR_BO, MEGABOOM, AIR3_DELUXE_HS)
+
+    /** The phone's model (Android's Build.MODEL), set by the platform: a measured phone gets its own correction. */
+    @Volatile var phoneModel: String = ""
 
     /**
-     * The phone's own speakers: nothing below what they can play (no distortion when the bass is
-     * lifted), a little body above, and their usual harshness taken off.
+     * A phone's own speakers toward Harman's loudspeaker target (flat, falling about 1 dB per octave
+     * in a room): nothing below what they can play (no distortion when the bass is lifted), a little
+     * body above, and their usual harshness taken off. For a phone nobody measured.
      */
     private val phone =
         listOf(
@@ -129,6 +134,33 @@ object WakanDeviceProfiles {
             pk(250.0, 1.5, 1.0),
             pk(3000.0, -1.0, 1.5),
         )
+
+    /**
+     * nubia Z70 Ultra (NX733J), from NotebookCheck's pink-noise measurement of its speakers (A-weighting
+     * taken off, against 1 kHz): -14 dB at 200 Hz, a hollow of -6 to -9.5 dB from 315 to 500 Hz, a hard
+     * peak of +4.6 to +4.8 dB at 2-2.5 kHz, -2.5 to -3.8 dB from 4 to 6.3 kHz. Toward Harman's
+     * loudspeaker target: the hollow filled by 5 dB at most (a small speaker distorts beyond), the
+     * peak taken off (1.6 dB average gap left from 315 Hz to 12.5 kHz, against 3.3 dB), a little of the upper presence back, nothing asked below 180 Hz.
+     */
+    private val nubiaZ70Ultra =
+        listOf(
+            ParametricEqBand(180.0, 0.0, 0.7, FilterType.HPQ),
+            pk(430.0, 5.0, 1.4),
+            pk(2300.0, -7.0, 1.8),
+            pk(5000.0, 1.5, 1.5),
+        )
+
+    private fun phoneBands(): List<ParametricEqBand> =
+        when (phoneModel) {
+            "NX733J" -> nubiaZ70Ultra
+            else -> phone
+        }
+
+    /**
+     * AutoEQ's in-ear corrections aim at its own target: Harman in-ear 2019 with 1.5 dB less ear gain
+     * at 3-4 kHz and 1.2 dB less sub-bass. Added to them, this brings them onto Harman in-ear 2019 itself.
+     */
+    val harmanInEar = listOf(lowShelf(40.0, 1.2), pk(3700.0, 1.5, 0.9))
 
     // The types: what most models of the kind get wrong against the Harman target, kept gentle since
     // the exact model is unknown.
@@ -169,45 +201,67 @@ object WakanDeviceProfiles {
             pk(2500.0, 1.0, 1.0),
         )
 
-    /** Any car: the cabin already adds bass; it booms around the doors and hides the voices under road noise. */
+    /**
+     * Any car, toward the preferred in-car response (Harman and Nissan listening tests: much more bass
+     * than at home, the highs about 2 dB lower): the bass lifted, the door boom around 220 Hz taken
+     * off, voices kept over road noise, the highs softened. No car's cabin was ever measured in
+     * public, so it stays moderate.
+     */
     private val car =
         listOf(
-            lowShelf(80.0, 1.0),
+            lowShelf(90.0, 3.0),
             pk(220.0, -2.0, 1.0),
-            pk(3000.0, 1.5, 1.0),
-            pk(8000.0, -1.0, 1.5),
+            pk(3000.0, 1.0, 1.0),
+            highShelf(8000.0, -1.5),
         )
 
     /**
-     * An Audi with its Bang & Olufsen system (15 to 19 speakers, already tuned by B&O): only the
-     * cabin's own faults are taken off — door boom, a boxy low-mid — voices lifted over road noise,
-     * the dashboard tweeters' hardness softened and the air B&O is known for kept. Any car with a
-     * premium system (Bose, Harman Kardon, Burmester…) has the same faults.
+     * An Audi A5 with its Bang & Olufsen 3D system (19 speakers, 755 W, already tuned by B&O): a
+     * little more bass toward the preferred in-car response, and only the cabin's own faults taken
+     * off — door boom, a boxy low-mid — voices kept over road noise, the dashboard tweeters' hardness
+     * softened. Any car with a premium system (Bose, Harman Kardon, Burmester…) has the same faults.
      */
     private val carBangOlufsen =
         listOf(
+            lowShelf(80.0, 2.0),
             pk(180.0, -1.5, 1.0),
             pk(400.0, -1.0, 1.2),
-            pk(3200.0, 1.5, 1.0),
+            pk(3200.0, 1.0, 1.0),
             pk(7500.0, -1.0, 2.0),
-            highShelf(12_000.0, 1.0),
         )
 
     /**
-     * Ultimate Ears Megaboom 3: a bass hump around 120 Hz, a dip in the voices and a peak near 5 kHz;
-     * nothing below 45 Hz, which it cannot play and which would only make it distort.
+     * Ultimate Ears Megaboom 3, from DXOMARK's measurements: muddy low-mids, dull upper mids, an
+     * aggressive peak around 6 kHz, already 10 dB down at 70 Hz. Toward Harman's loudspeaker target:
+     * the low-mids cleaned, the upper mids brought back, the peak taken off, and nothing asked below
+     * 55 Hz, which it cannot play and which would only make it distort.
      */
     private val megaboom =
         listOf(
-            ParametricEqBand(45.0, 0.0, 0.7, FilterType.HPQ),
-            pk(120.0, -1.5, 1.0),
-            pk(1500.0, 1.5, 1.0),
-            pk(5000.0, -1.5, 2.0),
+            ParametricEqBand(55.0, 0.0, 0.7, FilterType.HPQ),
+            pk(250.0, -2.0, 1.0),
+            pk(2500.0, 2.0, 1.0),
+            pk(6000.0, -2.0, 2.5),
+        )
+
+    /**
+     * SoundPEATS Air3 Deluxe HS, toward the Harman in-ear target. Its AutoEQ measurement (Regan Cipher)
+     * was taken sealed on a coupler, where these half-in-ear buds show bass they lose in a real ear:
+     * that correction cut 6-7 dB from 100 to 250 Hz and added 6 dB from 1.5 to 4 kHz, a thin and nasal
+     * sound. Against Harman in-ear 2019 the measurement lacks 7 to 12 dB at 2-4 kHz (partly the
+     * coupler's own dip there) and has 9.5 dB too much at 8 kHz: here the bass is kept (a little of the
+     * target's shelf added), the presence lifted by 4 dB and the 8 kHz peak cut by 4 dB.
+     */
+    private val air3DeluxeHs =
+        listOf(
+            lowShelf(105.0, 2.0),
+            pk(3000.0, 4.0, 0.8),
+            pk(8000.0, -4.0, 1.5),
         )
 
     fun bands(id: String): List<ParametricEqBand>? =
         when (id) {
-            PHONE -> phone
+            PHONE -> phoneBands()
             IN_EAR -> inEar
             EARBUDS_OPEN -> earbudsOpen
             HEADPHONES_CLOSED -> headphonesClosed
@@ -218,6 +272,7 @@ object WakanDeviceProfiles {
             CAR -> car
             CAR_HIFI, CAR_BO -> carBangOlufsen
             MEGABOOM -> megaboom
+            AIR3_DELUXE_HS -> air3DeluxeHs
             NONE -> emptyList()
             else -> null
         }
@@ -229,6 +284,7 @@ object WakanDeviceProfiles {
         return when {
             name.isEmpty() -> PHONE
             "megaboom" in lower -> MEGABOOM
+            "air3 deluxe" in lower -> AIR3_DELUXE_HS
             "audi" in words -> CAR_BO
             words.any { it in CAR_WORDS } || lower.startsWith("my car") -> CAR
             words.any { it in PC_WORDS } || PC_PREFIXES.any { lower.startsWith(it) } -> SPEAKER_PC
@@ -250,14 +306,24 @@ object WakanDeviceProfiles {
         val lower = name.lowercase()
         val words = lower.split(NOT_WORD).filter { it.isNotEmpty() }
         return when (kind) {
-            WakanDeviceKind.CAR -> CAR
-            WakanDeviceKind.SPEAKER -> SPEAKER_SMALL
-            WakanDeviceKind.PHONE -> PHONE
-            else ->
+            WakanDeviceKind.CAR -> {
+                CAR
+            }
+
+            WakanDeviceKind.SPEAKER -> {
+                SPEAKER_SMALL
+            }
+
+            WakanDeviceKind.PHONE -> {
+                PHONE
+            }
+
+            else -> {
                 when {
                     words.any { it in OVER_EAR_WORDS } || lower.startsWith("wh-") -> HEADPHONES_CLOSED
                     else -> IN_EAR
                 }
+            }
         }
     }
 
@@ -288,9 +354,36 @@ object WakanDeviceProfiles {
 
     private val CAR_WORDS =
         setOf(
-            "vw", "volkswagen", "mmi", "car", "carplay", "peugeot", "renault", "citroen", "dacia", "toyota", "mercedes",
-            "bmw", "mini", "skoda", "seat", "cupra", "ford", "sync", "kia", "hyundai", "tesla", "volvo", "opel", "fiat",
-            "nissan", "mazda", "honda", "porsche", "uconnect", "mbux",
+            "vw",
+            "volkswagen",
+            "mmi",
+            "car",
+            "carplay",
+            "peugeot",
+            "renault",
+            "citroen",
+            "dacia",
+            "toyota",
+            "mercedes",
+            "bmw",
+            "mini",
+            "skoda",
+            "seat",
+            "cupra",
+            "ford",
+            "sync",
+            "kia",
+            "hyundai",
+            "tesla",
+            "volvo",
+            "opel",
+            "fiat",
+            "nissan",
+            "mazda",
+            "honda",
+            "porsche",
+            "uconnect",
+            "mbux",
         )
 
     private val SPEAKER_WORDS = listOf("boom", "speaker", "flip", "charge", "jbl go", "soundlink", "enceinte", "beosound", "sonos")
@@ -338,6 +431,7 @@ object WakanAudio {
         val volumeStep: Int,
         val immersion: String,
         val profiles: String,
+        val phoneModel: String,
     )
 
     private class Cached(
@@ -371,6 +465,7 @@ object WakanAudio {
                 volumeStep = (volume.coerceIn(0.0, 1.0) * 20).roundToInt(),
                 immersion = settings.wakanSoundImmersion,
                 profiles = settings.equalizerProfilesJson,
+                phoneModel = WakanDeviceProfiles.phoneModel,
             )
         cache[part.ordinal]?.let { if (it.key == key) return it }
         return build(key).also { cache = cache.copyOf().apply { this[part.ordinal] = it } }
@@ -420,7 +515,12 @@ object WakanAudio {
 
     fun correctionFor(output: String): String = devices()[output] ?: WakanDeviceProfiles.guess(output) ?: WakanDeviceProfiles.NONE
 
-    private fun correctionBands(id: String): List<ParametricEqBand> = WakanDeviceProfiles.bands(id) ?: profileBands(id) ?: emptyList()
+    private fun correctionBands(id: String): List<ParametricEqBand> {
+        WakanDeviceProfiles.bands(id)?.let { return it }
+        val measured = profileBands(id) ?: return emptyList()
+        // An AutoEQ in-ear correction, brought from AutoEQ's own target onto Harman in-ear 2019.
+        return if (id.startsWith("autoeq:") && "/in-ear/" in id) measured + WakanDeviceProfiles.harmanInEar else measured
+    }
 
     /**
      * Equal-loudness: the ear hears less bass (and a little less treble) as the volume goes down. Below
@@ -433,10 +533,8 @@ object WakanAudio {
     }
 
     /**
-     * Each step must be heard on every device. Speakers sit close together (a phone's a few
-     * centimetres apart), so they need a much wider image than headphones, where the crossfeed alone
-     * already moves the sound out of the head. A mono recording has no width to spread: the room's
-     * reflections are what it gains.
+     * Chosen by ear: a light crossfeed and no reflections in Natural (stronger crossfeed and
+     * reflections on headphones make the sound hollow and nasal), more only in Immersive.
      */
     fun spatialFor(
         kind: WakanDeviceKind,
@@ -451,19 +549,18 @@ object WakanAudio {
 
             WakanImmersion.NATURAL -> {
                 when (kind) {
-                    WakanDeviceKind.HEADPHONES -> Spatial(0.45, base * 1.15, 0.1)
-                    WakanDeviceKind.PHONE -> Spatial(0.0, base * 2.0, 0.08)
-                    WakanDeviceKind.SPEAKER -> Spatial(0.0, base * 1.7, 0.08)
-                    WakanDeviceKind.CAR -> Spatial(0.0, base * 1.4, 0.04)
+                    WakanDeviceKind.HEADPHONES -> Spatial(0.3, base, 0.0)
+                    WakanDeviceKind.PHONE -> Spatial(0.0, base * 1.25, 0.0)
+                    else -> Spatial(0.0, base * 1.1, 0.0)
                 }
             }
 
             WakanImmersion.IMMERSIVE -> {
                 when (kind) {
-                    WakanDeviceKind.HEADPHONES -> Spatial(0.35, base * 1.8, 0.35)
-                    WakanDeviceKind.PHONE -> Spatial(0.0, base * 2.8, 0.25)
-                    WakanDeviceKind.SPEAKER -> Spatial(0.0, base * 2.3, 0.22)
-                    WakanDeviceKind.CAR -> Spatial(0.0, base * 1.8, 0.1)
+                    WakanDeviceKind.HEADPHONES -> Spatial(0.4, base * 1.3, 0.16)
+                    WakanDeviceKind.PHONE -> Spatial(0.0, base * 1.5, 0.08)
+                    WakanDeviceKind.SPEAKER -> Spatial(0.0, base * 1.35, 0.1)
+                    WakanDeviceKind.CAR -> Spatial(0.0, base * 1.2, 0.0)
                 }
             }
         }
@@ -508,7 +605,8 @@ object WakanAudio {
         db: Double,
     ) {
         val rounded = ((db * 2).roundToInt() / 2.0).coerceIn(-TWEAK_RANGE, TWEAK_RANGE)
-        Settings.shared.wakanSoundTweaks = write(tweaks().mapKeys { it.key.name }.mapValues { it.value.toString() } + (tweak.name to rounded.toString()))
+        Settings.shared.wakanSoundTweaks =
+            write(tweaks().mapKeys { it.key.name }.mapValues { it.value.toString() } + (tweak.name to rounded.toString()))
     }
 
     fun resetTweaks() {

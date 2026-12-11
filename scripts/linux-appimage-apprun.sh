@@ -19,7 +19,7 @@ install_desktop_entry() {
     old_ifs="$IFS"
     IFS=:
     for directory in ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do
-        if [ -f "$directory/applications/Metrolist.desktop" ]; then
+        if [ -f "$directory/applications/Wakan.desktop" ]; then
             IFS="$old_ifs"
             return 0
         fi
@@ -30,18 +30,18 @@ install_desktop_entry() {
         *'
 '*|*"$cr"*) return 1 ;;
     esac
-    target="$data_home/applications/Metrolist.desktop"
+    target="$data_home/applications/Wakan.desktop"
     # Leave entries the user or another tool created alone.
-    if [ -f "$target" ] && ! grep -qx 'X-Metrolist-AppImage=true' "$target"; then
+    if [ -f "$target" ] && ! grep -qx 'X-Wakan-AppImage=true' "$target"; then
         return 0
     fi
-    icon="$data_home/icons/hicolor/512x512/apps/Metrolist.png"
+    icon="$data_home/icons/hicolor/512x512/apps/Wakan.png"
     mkdir -p "$data_home/applications" "$(dirname "$icon")" || return 1
-    cp "$APPDIR/Metrolist.png" "$icon" || return 1
+    cp "$APPDIR/Wakan.png" "$icon" || return 1
     # Desktop entries unescape strings before parsing quoted Exec arguments.
     launcher="$(printf '%s' "$APPIMAGE" | sed -e 's/\\/\\\\\\\\/g' -e 's/["`$]/\\\\&/g' -e 's/%/%%/g')"
     icon="$(printf '%s' "$icon" | sed 's/\\/\\\\/g')"
-    entry="$(mktemp "$data_home/applications/.Metrolist.XXXXXX")" || return 1
+    entry="$(mktemp "$data_home/applications/.Wakan.XXXXXX")" || return 1
     if ! {
         while IFS= read -r line || [ -n "$line" ]; do
             case "$line" in
@@ -49,13 +49,13 @@ install_desktop_entry() {
                 Icon=*) printf 'Icon=%s\n' "$icon" ;;
                 *) printf '%s\n' "$line" ;;
             esac
-        done < "$APPDIR/Metrolist.desktop" > "$entry" &&
-            printf '%s\n' 'X-Metrolist-AppImage=true' >> "$entry"
+        done < "$APPDIR/Wakan.desktop" > "$entry" &&
+            printf '%s\n' 'X-Wakan-AppImage=true' >> "$entry"
     } || ! chmod 644 "$entry" || ! mv -f "$entry" "$target"; then
         rm -f "$entry"
         return 1
     fi
 }
 
-install_desktop_entry || printf '%s\n' 'Metrolist could not install its AppImage desktop entry' >&2
-exec "$APPDIR/bin/Metrolist" "$@"
+install_desktop_entry || printf '%s\n' 'Wakan could not install its AppImage desktop entry' >&2
+exec "$APPDIR/bin/Wakan" "$@"
