@@ -1,12 +1,14 @@
-# Wakan: keeps the fork in step with Metrolist and publishes the app the phone installs.
+# Wakan: publishes the app the phone installs, and tells the owner when Metrolist has news.
 #
-# Every night (and on every push to `wakan`):
-#   1. merges Metrolist's latest `main`; a conflict in translated strings keeps Metrolist's text,
-#      any other conflict stops here (GitHub then emails a failure and nothing is published);
-#   2. puts "Wakan" back in the displayed texts (scripts/wakan_rebrand.py), merge or not;
-#   3. builds the optimized app, signed with the shared debug key (secret WAKAN_DEBUG_KEYSTORE);
-#   4. only once it built, pushes the merge to `wakan` (on this repository, never on Metrolist's);
-#   5. publishes it as a GitHub release, which Wakan's built-in updater offers on the phone.
+# Metrolist is never merged here any more: the owner wants each merge done by hand, on his go.
+# Every night, the "check" job only looks at Metrolist's `main`: when it moved and has commits Wakan
+# doesn't have yet, the job fails on purpose so that GitHub emails the owner.
+#
+# On every push to `wakan` (and on demand), the "update" job:
+#   1. puts "Wakan" back in the displayed texts (scripts/wakan_rebrand.py);
+#   2. builds the optimized app, signed with the shared debug key (secret WAKAN_DEBUG_KEYSTORE);
+#   3. pushes the rebrand commit, if any, to `wakan` once it built;
+#   4. publishes it as a GitHub release, which Wakan's built-in updater offers on the phone.
 name: Wakan update
 
 on:
@@ -26,7 +28,40 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out wakan
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: wakan
+          fetch-depth: 0
+
+      - name: Tell the owner when Metrolist has news
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Fetch only: nothing is ever pushed to this remote, and nothing is merged.
+          git remote add upstream https://github.com/MetrolistGroup/Metrolist.git
+          git fetch --no-tags upstream main
+          count=$(git rev-list --count HEAD..upstream/main)
+          if [[ "$count" == "0" ]]; then
+            echo "Already up to date with Metrolist."
+            exit 0
+          fi
+          git log --no-merges -n 30 --format='- %s' HEAD..upstream/main
+          # One alert per wave of news: only when Metrolist moved since the previous nightly check.
+          if (( $(date +%s) - $(git log -1 --format=%ct upstream/main) < 86400 )); then
+            # A failed run is what GitHub emails the owner about.
+            echo "::error::Metrolist a $count commits pas encore dans Wakan. Rien n'a été fusionné : à faire à la main."
+            exit 1
+          fi
+          echo "Metrolist has $count commits not in Wakan yet; already reported."
+
   update:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -36,11 +71,10 @@ jobs:
           ref: wakan
           fetch-depth: 0
           submodules: recursive
-          # GitHub forbids its own token to push workflow files; when Metrolist changes one, the merge
-          # push needs this key (fine-grained, this repository only: Contents and Workflows, write).
+          # Kept for the rebrand push (fine-grained, this repository only: Contents and Workflows, write).
           token: ${{ secrets.WAKAN_PUSH_TOKEN || github.token }}
 
-      - name: Merge Metrolist
+      - name: Prepare
         id: merge
         shell: bash
         run: |
@@ -48,31 +82,8 @@ jobs:
           git config user.name "Wakan update"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           start=$(git rev-parse HEAD)
-          # Fetch only: nothing is ever pushed to this remote.
-          git remote add upstream https://github.com/MetrolistGroup/Metrolist.git
-          git fetch --no-tags upstream main
-          if git merge-base --is-ancestor upstream/main HEAD; then
-            echo "Already up to date with Metrolist."
-          else
-            if ! git merge --no-edit upstream/main; then
-              # Translations: keep Metrolist's text, the rebrand step below restores the name.
-              git diff --name-only --diff-filter=U | while read -r f; do
-                case "$f" in
-                  shared/src/commonMain/composeResources/values*/strings.xml) git checkout --theirs -- "$f"; git add "$f" ;;
-                esac
-              done
-              remaining=$(git diff --name-only --diff-filter=U)
-              if [[ -n "$remaining" ]]; then
-                git merge --abort
-                echo "::error::Metrolist's update conflicts with Wakan's changes in: $remaining"
-                exit 1
-              fi
-              git commit --no-edit
-            fi
-          fi
-          # The merge only moves the submodule pointer (metroproto): check out what it now points to.
           git submodule update --init --recursive
-          # Every run, not only after a merge: a text added by hand can bring the old name back too.
+          # A text added by hand can bring the old name back.
           if ! python3 scripts/wakan_rebrand.py --check; then
             python3 scripts/wakan_rebrand.py
             python3 scripts/wakan_rebrand.py --check
@@ -138,8 +149,8 @@ jobs:
           scripts/wakan_build.sh --no-daemon --no-configuration-cache -x :androidApp:lintVitalIzzy \
             "-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8"
 
-      # Reached only when the build above succeeded (or was not needed): a broken merge never lands on `wakan`.
-      - name: Push the merge
+      # Reached only when the build above succeeded (or was not needed).
+      - name: Push the rebrand
         if: steps.merge.outputs.push == 'true'
         shell: bash
         run: |
@@ -160,7 +171,7 @@ jobs:
           previous=$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)
           changes=$(git log --first-parent --no-merges --invert-grep --grep='^Restore the Wakan name' \
             -n 12 --format='- %s' "${previous:+$previous..}HEAD" | sed -E 's/^- [a-z]+(\([^)]*\))?!?: /- /')
-          [[ -n "$changes" ]] || changes="- Mise à jour de Metrolist"
+          [[ -n "$changes" ]] || changes="- Mise à jour de Wakan"
           notes=$(printf 'Wakan %s\n\n%s' "$NAME" "$changes")
           # A draft first, published only once the app is attached: the updater never sees a release without it.
           gh release create -R "$GITHUB_REPOSITORY" "v$NAME" --draft \
