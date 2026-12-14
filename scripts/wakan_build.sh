@@ -22,5 +22,9 @@ if [[ "${1:-}" == "--print" ]]; then
   exit 0
 fi
 
-./gradlew :androidApp:assembleIzzy -PappVersion="$name" -PwakanVersionCode="$count" "$@"
+./gradlew :androidApp:assembleStandardIzzy -PappVersion="$name" -PwakanVersionCode="$count" "$@"
+# Since Metrolist's store flavors (12/2026) the APK lands in apk/standard/izzy; it is copied to the path
+# the release workflow and the phone installs have always used.
+mkdir -p androidApp/build/outputs/apk/izzy
+cp androidApp/build/outputs/apk/standard/izzy/androidApp-standard-izzy.apk androidApp/build/outputs/apk/izzy/androidApp-izzy.apk
 echo "Wakan $name (code $count)"

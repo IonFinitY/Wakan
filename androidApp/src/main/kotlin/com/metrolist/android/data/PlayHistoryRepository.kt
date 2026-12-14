@@ -15,6 +15,7 @@ import com.metrolist.shared.db.entities.RelatedSongMap
 import com.metrolist.shared.db.historyArtistStatistics
 import com.metrolist.shared.db.historySongStatistics
 import com.metrolist.shared.db.historyStatisticsSnapshot
+import com.metrolist.shared.db.localUtcOffsetMinutes
 import com.metrolist.shared.db.parseHistoryDate
 import com.metrolist.shared.db.recentVisibleHistory
 import com.metrolist.shared.db.refreshYouTubeHistory
@@ -177,15 +178,18 @@ class PlayHistoryRepository(
         if (song.isWakanVideo) WakanVideoHistory.markPlaying(song.id)
         if (WakanVideoHistory.recordWatch(song.id, playTimeMs)) return@withContext
         if (WakanLocalVideos.isLocalId(song.id)) return@withContext
+        val playedAt = System.currentTimeMillis()
+        val utcOffsetMinutes = localUtcOffsetMinutes(playedAt)
         database.withDatabaseTransaction {
             dao.upsertHistorySong(song)
             dao.incrementTotalPlayTime(song.id, playTimeMs)
             dao.insert(
                 Event(
                     songId = song.id,
-                    timestamp = Instant.fromEpochMilliseconds(System.currentTimeMillis()).toLocalDateTime(TimeZone.UTC),
+                    timestamp = Instant.fromEpochMilliseconds(playedAt).toLocalDateTime(TimeZone.UTC),
                     playTime = playTimeMs,
                     source = "LOCAL",
+                    utcOffsetMinutes = utcOffsetMinutes,
                 ),
             )
         }

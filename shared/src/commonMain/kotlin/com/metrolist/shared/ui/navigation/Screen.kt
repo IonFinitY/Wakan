@@ -123,6 +123,7 @@ sealed class Screen : NavKey {
     @Serializable
     data class SettingsPage(
         val page: SettingsPageId,
+        val launchId: Long = 0L,
     ) : Screen()
 
     @Serializable

@@ -18,11 +18,15 @@ Linux backup, restore and playlist-file imports keep FileKit when the XDG file-c
 
 ## Player state
 
+The main desktop window remembers separate preferred widths for the Queue and Lyrics side panels. Drag a panel's resize handle to change its preference or double-click the handle to reset that panel to 360 dp. When both panels are docked, each can use half the space beside the main content plus any unused space from the other panel. The window can temporarily display either panel at a smaller width and restores its preferred width as space becomes available. When the window can only fit one panel, the most recently opened panel stays visible. An overlay uses the panel's saved width up to the available window space.
+
 The desktop queue caches metadata, row labels and total duration until queue entries, metadata or artist aliases change. Like and download selectors publish only IDs in the queue or its suggestions. Flag updates reuse unchanged rows; skipping and selecting tracks reuse the cached presentation.
 
 `DesktopPlaybackController.position` exposes backend position samples separately from `presentationState`. The full `state` combines them only for active collectors, and its synchronous `value` and `replayCache` reads attach the latest position. Callers that need `positionMs` or `canSkipPrevious` must keep using the full state or the position flow. Wrapped uses presentation updates while its soundtrack is disabled and the full state while it needs to detect changes to paused playback. Player and lyrics cast selectors observe connection and buffering flags without observing cast position.
 
 ## Fullscreen player
+
+Player style offers Standard, Vintage and Classic. Classic uses the shared Repeat, Previous, Play/Pause, Next and Like row, Share and More beside the title, and Queue, Sleep timer and Lyrics below the desktop actions. Volume, Shuffle, Cast, video and fullscreen controls keep the desktop action group. Classic follows the same stacked and wide layouts, lyrics transition and artwork setting as the other styles. Its video controls also use the Classic transport row. Listen Together guests keep their playback restrictions and the title's Like action. A saved Classic selection stays selected in settings.
 
 The fullscreen player's exit button restores the previous window placement and closes the expanded player. F and Escape keep the expanded player open when leaving native fullscreen. Artwork and video use the same expanded-player state, so switching between them keeps the window fullscreen. The video controls include a video button to return to artwork.
 
@@ -36,11 +40,17 @@ Windows caption hit testing takes its own snapshot of Compose scene layers and r
 
 Connected action groups use the shared Material shapes and spacing, with fixed corners during press and selection. The fullscreen artwork player's action buttons are 40 dp tall, and its transport buttons share one height. Overflow sizing includes minimum touch targets and the gap before the overflow button so the last visible action has the trailing corners. The bottom volume button stays round beside overflow, with a 12 dp gap before the volume segment.
 
+Appearance > Player style > Player thumbnail style offers Compact rounded and Full screen. Compact rounded uses the shared player artwork shape and the selected crop setting. Full screen uses the shared mobile artwork backdrop in the expanded player, with a blurred continuation in stacked layouts and artwork beside the controls in wide layouts. Static stacked artwork supplies the title and artist contrast color from their measured bounds. Lyrics restores the compact cover. Bottom-bar and detached mini-player artwork keep their own compact presentation, and music-video playback keeps its aspect ratio and controls.
+
 ## Keyboard shortcuts
 
 On non-QWERTY layouts, mapped symbol shortcuts (backquote, minus, equals, numpad plus, comma and slash) match the physical key position while the app window is active; letter shortcuts match the character the layout produces. Windows captures scan codes with a low-level keyboard hook. macOS listens for key events through a listen-only event tap and requires Input Monitoring permission in System Settings > Privacy & Security. Linux captures physical keys only with the X11 toolkit, including XWayland, and requires the Xtst runtime library. Native Wayland has no physical-key capture. When capture is denied or unavailable, those symbol shortcuts fall back to AWT's key code and character; non-QWERTY layouts may then behave according to the produced character. A captured key without a mapped physical position does not match a physical-position shortcut.
 
 ## Miniplayer
+
+On Hyprland, enable **Settings → Appearance → Miniplayer → Keep miniplayer visible across workspaces**, then reopen the miniplayer. Hyprland pins the floating window to the workspaces on its monitor. The setting is off by default.
+
+On Linux, drag the bottom-right corner to resize the standard miniplayer. Focus mode keeps its fixed size. Both layouts include a volume button and slider; the button mutes and restores the previous volume, and the mouse wheel over either adjusts volume. Smaller windows hide secondary controls, starting with the volume slider. With lyrics enabled, taller windows show a scrollable list. Dragging the lyrics scrolls the list and leaves the window in place.
 
 The Linux miniplayer and player top bar use the main window's X11 drag handler, which avoids Compose's JBR window-move lookup. When Java does not export its X11 peer APIs, the handler falls back to pointer-based window positioning. The player top bar uses it with both system and custom window frames. Both JVM and native packages use this handler. Linux keeps the miniplayer window opaque, because some backends stop drawing transparent undecorated windows, so both layouts use square corners there.
 
@@ -92,7 +102,7 @@ At the end of a track, PipeWire drains the PCM ring and waits for the stream's d
 
 Music-video buffering follows audio-buffer changes and decoded frame timestamps, sampled at whole media seconds, without a polling timer. Hidden video clears the buffer indicator. The stall watchdog arms only while visible video expects frames and audio is playing, after loading or seeking completes. Pausing cancels its deadline; resuming or completing a seek starts a fresh deadline. It waits until the last frame's eight-second deadline, or sixteen seconds before the first frame, before checking for recovery.
 
-Crossfade starts the prepared next player muted while the outgoing track keeps playing. Both gains follow the outgoing playback clock, with user volume, normalization and sleep-timer gain applied to each track. Pausing stops both players and holds the fade. The next track becomes current when the fade completes or the outgoing track ends; promotion then closes the outgoing player. Cancelling the fade stops the incoming player and restores the outgoing gain. Skipping to the next track during an audible fade ramps the rest of it over 300 ms of playback and keeps the incoming track at its position; the track is promoted once the outgoing player's queued output has played. Same-album gapless playback skips the fade.
+For music, the incoming track becomes current when its prepared player starts playing. Next skips past it. The outgoing player fades on its own playback clock and closes after its queued audio plays. Pause, seek, a new track request or an output change stops the outgoing player. When either track is a podcast episode, the handoff waits until the fade ends so SponsorBlock can still seek within the episode. On that path, Next shortens the remaining fade to 300 ms and keeps the incoming position. Same-album gapless playback skips the fade.
 
 ## Linux login
 
@@ -348,6 +358,8 @@ Desktop playback installs FFmpeg's native log callback. Warnings and errors go t
 Each video decoder reuses three bitmap holders for drawing, the published frame and the next decode. Hardware downloads, seeking, resizing and BGRA fallback conversion share the same serial producer. Drawing copies the mutable planes under the holder lock, and recorded draws retain those images after holder reuse. Animated covers apply their first nonzero viewport size before playback preparation; later size changes wait 320 ms to avoid repeated reallocations during resizing.
 
 Animated covers keep one decoder at a time per artwork slot. Track changes wait for the previous load, decoder and draw to finish before creating the next cover player. Failed loads or ended playback clear the animated frame so static artwork remains visible. Cover cancellation aborts pending downloads and waits for native cleanup off the UI thread.
+
+Desktop downloads animated artwork before FFmpeg opens the local file. It combines consecutive ranges from the start of one file into a single request. For separate segments it downloads up to six at once and writes them in playlist order. Loops use the artwork cache or a temporary file that the player deletes on close. If preparation fails, the player retries the original URL unless the load was cancelled.
 
 Player artwork keeps its video drawing node mounted when switching between static and animated covers. With animated covers enabled, shared-element bounds and player fades still animate, but artwork draws in its owning tree rather than the shared transition overlay. Static artwork keeps the overlay when animated covers are disabled. Video paints and shader builders belong to each draw, so composition disposal cannot close them before a queued draw runs. The renderer copies mutable decoder bitmaps into Skia images under the frame lock; recorded draws retain those images after decoder reuse or teardown. Backend tests cover deferred shader replay and disposal ordering, not Windows GPU rendering. Retest rapid expansion, collapse and track changes with Canvas and music video enabled on Windows. Native packages write fatal diagnostics to `native_err_pid*.log` in the same log directory; see [Native Image diagnostics](desktop-native-image.md#test-and-inspect).
 

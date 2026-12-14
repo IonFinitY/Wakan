@@ -159,6 +159,7 @@ import com.metrolist.shared.ui.components.PopupContent
 import com.metrolist.shared.ui.components.PopupVisibility
 import com.metrolist.shared.ui.components.SongSelectionControls
 import com.metrolist.shared.ui.components.images.AsyncImage
+import com.metrolist.shared.ui.components.isHiddenByAiLabel
 import com.metrolist.shared.ui.components.isLikedAsState
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.navigationPopupSource
@@ -631,10 +632,13 @@ fun PlaylistScreen(
         viewModel.consumeOperationMessage()
     }
 
-    fun downloadSongs(targetSongs: List<SongItem>) {
+    fun downloadSongs(
+        targetSongs: List<SongItem>,
+        trackedPlaylistId: String? = null,
+    ) {
         requireDownloadNotifications {
             coroutineScope.launch {
-                val completed = downloadManager.downloadAll(targetSongs)
+                val completed = downloadManager.downloadAll(targetSongs, trackedPlaylistId)
                 val total = targetSongs.distinctBy { it.id }.size
                 Toast
                     .makeText(
@@ -764,14 +768,20 @@ fun PlaylistScreen(
                     onEdit = null,
                     previewThumbnail = thumbnailHint ?: preview?.thumbnail,
                     paginationContent =
-                        if (page?.hasMore == true) {
+                        if (page?.hasMore == true || (page == null && errorMessage != null)) {
                             {
                                 Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                                     if (isLoadingMore) {
                                         ContainedLoadingIndicator()
                                     } else if (errorMessage != null) {
                                         TextButton(
-                                            onClick = { viewModel.loadMore(Int.MAX_VALUE, retry = true) },
+                                            onClick = {
+                                                if (page == null) {
+                                                    viewModel.loadPlaylist(forceRefresh = true)
+                                                } else {
+                                                    viewModel.loadMore(Int.MAX_VALUE, retry = true)
+                                                }
+                                            },
                                             shapes = ButtonDefaults.shapes(),
                                         ) {
                                             Text(stringResource(Res.string.retry))
@@ -1059,6 +1069,7 @@ fun PlaylistScreen(
                                         sortDirection,
                                         listeningTimes = listeningTimes,
                                     ).filterForPlaylistSearch(searchQuery),
+                                trackedPlaylistId = playlist.id,
                             )
                         }
                     },
@@ -1356,6 +1367,7 @@ private fun AddSongResultRow(
     song: SongItem,
     onClick: () -> Unit,
 ) {
+    if (song.isHiddenByAiLabel()) return
     Surface(
         onClick = onClick,
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
