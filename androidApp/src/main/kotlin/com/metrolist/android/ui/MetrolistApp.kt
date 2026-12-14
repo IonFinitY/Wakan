@@ -253,6 +253,7 @@ import com.metrolist.android.wakan.WakanLocalVideos
 import com.metrolist.android.wakan.WakanPartTitle
 import com.metrolist.android.wakan.WakanParts
 import com.metrolist.android.wakan.WakanPartyHost
+import com.metrolist.android.wakan.WakanPartyRemoteHost
 import com.metrolist.android.wakan.WakanPcDialogs
 import com.metrolist.android.wakan.WakanPlaybackStart
 import com.metrolist.android.wakan.WakanSearch
@@ -261,6 +262,7 @@ import com.metrolist.android.wakan.WakanSleepTimer
 import com.metrolist.android.wakan.WakanSleepTimerHost
 import com.metrolist.android.wakan.WakanTopBarActions
 import com.metrolist.android.wakan.WakanTvBar
+import com.metrolist.android.wakan.WakanTvLinkScreen
 import com.metrolist.android.wakan.WakanTvOverlay
 import com.metrolist.android.wakan.WakanTvPlaying
 import com.metrolist.android.wakan.WakanTvTitle
@@ -736,6 +738,7 @@ fun MetrolistApp(
         val playerConnection = playbackViewModel.playerConnection
         WakanPcDialogs() // Wakan: what a computer asks (what follows playback is started in App)
         WakanPartyHost(playerConnection) // Wakan: party mode, over the whole app when open
+        WakanPartyRemoteHost() // Wakan: the remote of a party handed to a TV
         val playbackController = remember(playerConnection) { AndroidPlaybackController(playerConnection, coroutineScope) }
         var listenTogetherManager by remember(playerConnection) {
             mutableStateOf(AndroidListenTogetherManager.currentManager)
@@ -2804,10 +2807,18 @@ fun getEntryProvider(
         }
 
         entry<Screen.Login>(metadata = navTabMetadata) {
-            LoginScreen(
-                onNavigateBack = { navigator.goBack() },
-                onNavigateToTokenLogin = { navigator.navigate(Screen.TokenLogin) },
-            )
+            // Wakan: a TV is signed in from the phone; Google's page cannot be filled in with a remote.
+            if (LocalIsTv.current) {
+                WakanTvLinkScreen(
+                    onNavigateBack = { navigator.goBack() },
+                    onOtherWays = { navigator.navigate(Screen.TokenLogin) },
+                )
+            } else {
+                LoginScreen(
+                    onNavigateBack = { navigator.goBack() },
+                    onNavigateToTokenLogin = { navigator.navigate(Screen.TokenLogin) },
+                )
+            }
         }
 
         entry<Screen.SwitchChannel>(metadata = navTabMetadata) {

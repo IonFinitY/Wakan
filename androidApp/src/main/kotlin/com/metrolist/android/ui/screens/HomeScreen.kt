@@ -75,6 +75,7 @@ import com.metrolist.android.ui.components.handleItemClick
 import com.metrolist.android.ui.utils.playSong
 import com.metrolist.android.viewmodels.HomeViewModel
 import com.metrolist.android.wakan.WakanHomeActions
+import com.metrolist.android.wakan.openWakanParty
 import com.metrolist.android.wakan.wakanDaylistCard
 import com.metrolist.shared.auth.AuthManager
 import com.metrolist.shared.db.MusicDatabase
@@ -110,7 +111,6 @@ import com.metrolist.shared.ui.screens.homeContentText
 import com.metrolist.shared.ui.tv.RequestTvFocus
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.ui.wrapped.WrappedHomeCard
-import com.metrolist.shared.wakan.WakanParty
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -295,15 +295,13 @@ fun HomeScreen(
                     }
                 }
                 if (!isTv) wakanDaylistCard() // Wakan: playlist of the moment
-                // Wakan: shuffle and song recognition at the top, in place of buttons floating over the covers.
-                if (!isTv) {
-                    item(key = "wakan_home_actions") {
-                        WakanHomeActions(
-                            onShuffle = ::shuffleHomeContent,
-                            onRecognize = onNavigateToRecognition,
-                            onParty = WakanParty::enter,
-                        )
-                    }
+                // Wakan: shuffle, song recognition and party mode at the top, in place of buttons floating over the covers.
+                item(key = "wakan_home_actions") {
+                    WakanHomeActions(
+                        onShuffle = ::shuffleHomeContent,
+                        onRecognize = onNavigateToRecognition.takeUnless { isTv },
+                        onParty = ::openWakanParty,
+                    )
                 }
                 when {
                     uiState.showLoadingPlaceholder -> {

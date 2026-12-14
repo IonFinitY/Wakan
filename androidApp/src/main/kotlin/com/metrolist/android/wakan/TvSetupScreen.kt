@@ -18,26 +18,18 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
-import com.metrolist.shared.generated.resources.wakan_iptv_not_a_tv_code
 import com.metrolist.shared.generated.resources.wakan_iptv_page_done
 import com.metrolist.shared.generated.resources.wakan_iptv_page_hint
 import com.metrolist.shared.generated.resources.wakan_iptv_page_send
 import com.metrolist.shared.generated.resources.wakan_iptv_page_title
-import com.metrolist.shared.generated.resources.wakan_iptv_send_failed
-import com.metrolist.shared.generated.resources.wakan_iptv_send_to_tv
-import com.metrolist.shared.generated.resources.wakan_iptv_sent_to_tv
 import com.metrolist.shared.generated.resources.wakan_iptv_tv_qr
-import com.metrolist.shared.network.createHttpClient
+import com.metrolist.shared.generated.resources.wakan_link_entry
+import com.metrolist.shared.generated.resources.wakan_link_tv_entry
 import com.metrolist.shared.wakan.iptv.IptvPairingPage
 import com.metrolist.shared.wakan.iptv.IptvPairingServer
-import io.ktor.client.request.forms.submitForm
-import io.ktor.http.encodeURLParameter
-import io.ktor.http.isSuccess
-import io.ktor.http.parameters
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -133,6 +125,8 @@ import java.util.Date
 @Composable
 fun TvSetupScreen(
     onNavigateBack: () -> Unit,
+    /** The phone sends its subscription to a TV; a TV receives it from the phone. */
+    onOpenTvLink: () -> Unit,
     onConnected: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -232,8 +226,12 @@ fun TvSetupScreen(
                     fontWeight = FontWeight.Bold,
                 )
                 Text(current.base, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                // A TV has no camera to read another TV's code.
-                if (!LocalIsTv.current) SendToTvButton(current)
+                // Handed to a TV over the home network, with the code the TV shows: nothing to scan.
+                if (!LocalIsTv.current) {
+                    FilledTonalButton(onClick = onOpenTvLink, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp))) {
+                        Text(stringResource(Res.string.wakan_link_entry))
+                    }
+                }
                 val forget = remember { FocusRequester() }
                 RequestTvFocus(forget)
                 TextButton(
@@ -246,14 +244,19 @@ fun TvSetupScreen(
                 ) { Text(stringResource(Res.string.wakan_iptv_forget)) }
                 return@Column
             }
-            // On a TV the phone is the easy way: its code comes first.
+            // On a TV the phone is the easy way: it comes first, and the screen starts on it with a remote.
             val onTv = LocalIsTv.current
-            // What comes from the other phone or the clipboard holds the codes: used, never shown on screen.
-            if (onTv) PairingQrCode(onReceived = ::connect)
+            val first = remember { FocusRequester() }
+            RequestTvFocus(first)
+            if (onTv) {
+                Button(
+                    onClick = onOpenTvLink,
+                    modifier = Modifier.focusRequester(first).tvFocusHighlight(RoundedCornerShape(20.dp)),
+                ) { Text(stringResource(Res.string.wakan_link_tv_entry)) }
+                // What comes from another phone holds the codes: used, never shown on screen.
+                PairingQrCode(onReceived = ::connect)
+            }
             Text(stringResource(Res.string.wakan_iptv_setup_desc), style = MaterialTheme.typography.bodyMedium)
-            // With a remote, the screen starts on its first button.
-            val paste = remember { FocusRequester() }
-            RequestTvFocus(paste)
             FilledTonalButton(
                 onClick = {
                     val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
@@ -261,7 +264,7 @@ fun TvSetupScreen(
                     if (pasted.isNotBlank()) connect(pasted)
                 },
                 enabled = !busy,
-                modifier = Modifier.focusRequester(paste).tvFocusHighlight(RoundedCornerShape(20.dp)),
+                modifier = (if (onTv) Modifier else Modifier.focusRequester(first)).tvFocusHighlight(RoundedCornerShape(20.dp)),
             ) { Text(stringResource(Res.string.wakan_iptv_paste)) }
             FilledTonalButton(
                 onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
@@ -291,8 +294,6 @@ fun TvSetupScreen(
                     CircularProgressIndicator()
                 }
             }
-            // From another phone or a tablet.
-            if (!onTv) PairingQrCode(onReceived = ::connect)
         }
     }
 
@@ -327,7 +328,7 @@ fun TvSetupScreen(
 }
 
 /** The text on a picture (a screenshot of the provider's message), read on the device. */
-private suspend fun readTextFromImage(
+internal suspend fun readTextFromImage(
     context: Context,
     uri: Uri,
 ): String {
@@ -390,67 +391,3 @@ private fun qrBitmap(
     val pixels = IntArray(size * size) { if (matrix[it % size, it / size]) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
     return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
-
-/** On the phone: scans the TV's code and sends it the subscription over the home network. */
-@Composable
-private fun SendToTvButton(account: IptvAccount) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var message by remember { mutableStateOf<StringResource?>(null) }
-    // The codes go to the TV over the home network, which Android 17 lets an app reach only once allowed.
-    val scan =
-        rememberLocalNetworkGate {
-            message = null
-            GmsBarcodeScanning.getClient(context).startScan().addOnSuccessListener { barcode ->
-                val code = Uri.parse(barcode.rawValue.orEmpty())
-                val token = code.getQueryParameter("t").orEmpty()
-                val host = code.host
-                // The codes go only to a TV of the home network, as its own code gives it.
-                if (code.scheme != "http" || host == null || !isHomeNetworkAddress(host) || code.port <= 0 || token.isBlank()) {
-                    message = Res.string.wakan_iptv_not_a_tv_code
-                    return@addOnSuccessListener
-                }
-                scope.launch {
-                    message =
-                        if (sendAccount("http://$host:${code.port}", token, account)) Res.string.wakan_iptv_sent_to_tv else Res.string.wakan_iptv_send_failed
-                }
-            }
-        }
-    FilledTonalButton(onClick = scan, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp))) {
-        Text(stringResource(Res.string.wakan_iptv_send_to_tv))
-    }
-    message?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) }
-}
-
-/** A private IPv4 address (10.x, 172.16-31.x, 192.168.x), the kind the TV's pairing code carries. */
-private fun isHomeNetworkAddress(host: String): Boolean {
-    val parts = host.split('.')
-    if (parts.size != 4 || parts.any { part -> part.isEmpty() || part.length > 3 || !part.all(Char::isDigit) }) return false
-    val bytes = parts.map { it.toInt() }
-    if (bytes.any { it > 255 }) return false
-    val (a, b) = bytes
-    return a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168)
-}
-
-private suspend fun sendAccount(
-    origin: String,
-    token: String,
-    account: IptvAccount,
-): Boolean =
-    runCatching {
-        // The password is not last: the TV trims a final "." off a link (sentence punctuation), which a password may end with.
-        val link =
-            "${account.base}/get.php?username=${account.username.encodeURLParameter()}&password=${account.password.encodeURLParameter()}&type=m3u_plus"
-        val response =
-            pairingClient.submitForm(
-                url = "$origin/pair",
-                formParameters =
-                    parameters {
-                        append("t", token)
-                        append("text", link)
-                    },
-            )
-        response.status.isSuccess()
-    }.getOrDefault(false)
-
-private val pairingClient by lazy { createHttpClient() }

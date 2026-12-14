@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,9 +36,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -66,20 +70,31 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.close
@@ -99,6 +114,7 @@ import com.metrolist.shared.generated.resources.wakan_party_fits_desc
 import com.metrolist.shared.generated.resources.wakan_party_fits_desc_add
 import com.metrolist.shared.generated.resources.wakan_party_from_playing
 import com.metrolist.shared.generated.resources.wakan_party_from_playlists
+import com.metrolist.shared.generated.resources.wakan_party_guest_playlists
 import com.metrolist.shared.generated.resources.wakan_party_headphones_none
 import com.metrolist.shared.generated.resources.wakan_party_headphones_on
 import com.metrolist.shared.generated.resources.wakan_party_kind
@@ -111,6 +127,7 @@ import com.metrolist.shared.generated.resources.wakan_party_lock
 import com.metrolist.shared.generated.resources.wakan_party_moment
 import com.metrolist.shared.generated.resources.wakan_party_moment_hint
 import com.metrolist.shared.generated.resources.wakan_party_move
+import com.metrolist.shared.generated.resources.wakan_party_move_keys
 import com.metrolist.shared.generated.resources.wakan_party_next
 import com.metrolist.shared.generated.resources.wakan_party_no_results
 import com.metrolist.shared.generated.resources.wakan_party_now
@@ -140,20 +157,30 @@ import com.metrolist.shared.generated.resources.wakan_party_unlock
 import com.metrolist.shared.generated.resources.wakan_split_kind_usb
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.playback.MusicQueueEntry
+import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.icons.materialSymbol
+import com.metrolist.shared.ui.tv.RequestTvFocus
+import com.metrolist.shared.ui.tv.tvFocusHighlight
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import sh.calvin.reorderable.ReorderableColumn
 
-private val PartyBackground = Brush.verticalGradient(listOf(Color(0xFF1A0B2E), Color(0xFF0B0B14)))
-private val PartyAccent = Color(0xFFFFB627)
-private val PartyText = Color.White
-private val PartyDim = Color.White.copy(alpha = 0.65f)
-private val PartySurface = Color.White.copy(alpha = 0.08f)
+internal val PartyBackground = Brush.verticalGradient(listOf(Color(0xFF1A0B2E), Color(0xFF0B0B14)))
+internal val PartyAccent = Color(0xFFFFB627)
+internal val PartyText = Color.White
+internal val PartyDim = Color.White.copy(alpha = 0.65f)
+internal val PartySurface = Color.White.copy(alpha = 0.08f)
+
+// White, apart from the orange of what is chosen: the remote's place is never mistaken for a choice.
+private val PartyFocus = Color.White
 private val WIDE_LAYOUT = 840.dp
+
+/** Where the remote is, drawn in the party's colour: every control is reached with the arrows. */
+@Composable
+internal fun Modifier.partyFocus(shape: Shape = RoundedCornerShape(16.dp)): Modifier = tvFocusHighlight(shape, color = PartyFocus)
 
 /** Material Symbols "celebration": the party mode's own mark. */
 val WakanPartyIcon: ImageVector by lazy {
@@ -163,6 +190,9 @@ val WakanPartyIcon: ImageVector by lazy {
             "m80-80 200-560 360 360L80-80Zm132-132 282-100-182-182-100 282Zm370-246-42-42 224-224q32-32 77-32t77 32l24 24-42 42-24-24q-14-14-35-14t-35 14L582-458ZM422-618l-42-42 24-24q14-14 14-34t-14-34l-26-26 42-42 26 26q32 32 32 76t-32 76l-24 24Zm80 80-42-42 144-144q14-14 14-35t-14-35l-64-64 42-42 64 64q32 32 32 77t-32 77L502-538Zm160 160-42-42 64-64q32-32 77-32t77 32l64 64-42 42-64-64q-14-14-35-14t-35 14l-64 64ZM212-212Z",
     )
 }
+
+/** The platform's own buttons in the running party's top bar (a phone's "hand to the TV"). */
+val LocalWakanPartyActions = staticCompositionLocalOf<@Composable () -> Unit> { {} }
 
 /** The whole party mode: a screen of its own, apart from the rest of the app. */
 @Composable
@@ -202,8 +232,19 @@ private fun PartyContent() {
             onDismissRequest = { WakanParty.askLeave(false) },
             title = { Text(stringResource(Res.string.wakan_party_leave)) },
             text = { Text(stringResource(Res.string.wakan_party_leave_desc)) },
-            confirmButton = { TextButton(onClick = { WakanParty.leave() }) { Text(stringResource(Res.string.wakan_party_leave_confirm)) } },
-            dismissButton = { TextButton(onClick = { WakanParty.askLeave(false) }) { Text(stringResource(Res.string.wakan_party_stay)) } },
+            confirmButton = {
+                TextButton(onClick = { WakanParty.leave() }, modifier = Modifier.partyFocus(CircleShape)) {
+                    Text(stringResource(Res.string.wakan_party_leave_confirm))
+                }
+            },
+            dismissButton = {
+                // With a remote, OK on the dialog keeps the party: leaving takes a move to the other button.
+                val stay = remember { FocusRequester() }
+                RequestTvFocus(stay)
+                TextButton(onClick = { WakanParty.askLeave(false) }, modifier = Modifier.focusRequester(stay).partyFocus(CircleShape)) {
+                    Text(stringResource(Res.string.wakan_party_stay))
+                }
+            },
         )
     }
 }
@@ -223,15 +264,19 @@ private fun TopBar(locking: Boolean) {
             modifier = Modifier.weight(1f),
         )
         if (locking) {
-            IconButton(onClick = { WakanParty.editEvening(true) }) {
+            LocalWakanPartyActions.current()
+            IconButton(onClick = { WakanParty.editEvening(true) }, modifier = Modifier.partyFocus(CircleShape)) {
                 Icon(MetrolistIcons.Outlined.Tune, contentDescription = stringResource(Res.string.wakan_party_change), tint = PartyText)
             }
-            IconButton(onClick = { WakanParty.setLocked(true) }) {
+            IconButton(onClick = { WakanParty.setLocked(true) }, modifier = Modifier.partyFocus(CircleShape)) {
                 Icon(MetrolistIcons.Rounded.Lock, contentDescription = stringResource(Res.string.wakan_party_lock), tint = PartyText)
             }
         }
         // The evening's choices during the party close back to the party; otherwise the cross leaves it.
-        IconButton(onClick = { if (running && !locking) WakanParty.editEvening(false) else WakanParty.askLeave() }) {
+        IconButton(
+            onClick = { if (running && !locking) WakanParty.editEvening(false) else WakanParty.askLeave() },
+            modifier = Modifier.partyFocus(CircleShape),
+        ) {
             Icon(MetrolistIcons.Outlined.Close, contentDescription = stringResource(Res.string.wakan_party_leave), tint = PartyText)
         }
     }
@@ -268,7 +313,7 @@ private fun SetupView(wide: Boolean) {
         Button(
             onClick = { WakanParty.start(seed, kind, moment, playlist, mix) },
             enabled = (seed != null || playlist != null) && !busy && WakanParty.deck != null,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp).height(56.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp).height(56.dp).partyFocus(CircleShape),
         ) {
             if (busy) {
                 CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
@@ -280,10 +325,18 @@ private fun SetupView(wide: Boolean) {
             }
         }
     }
+    // With a remote, the screen starts on the evening's kind.
+    val firstChoice = remember { FocusRequester() }
+    RequestTvFocus(firstChoice)
     val evening: LazyListScope.() -> Unit = {
         item { SectionTitle(stringResource(Res.string.wakan_party_kind), stringResource(Res.string.wakan_party_kind_hint)) }
         items(WakanPartyKind.entries) { entry ->
-            ChoiceCard(stringResource(entry.label), stringResource(entry.description), selected = entry == kind) {
+            ChoiceCard(
+                stringResource(entry.label),
+                stringResource(entry.description),
+                selected = entry == kind,
+                modifier = if (entry == WakanPartyKind.entries.first()) Modifier.focusRequester(firstChoice) else Modifier,
+            ) {
                 kind = entry
                 moment = entry.moments.first()
             }
@@ -395,9 +448,13 @@ private fun WideRunningView() {
     Column(Modifier.fillMaxSize()) {
         TopBar(locking = true)
         Row(Modifier.weight(1f).fillMaxWidth()) {
-            Column(Modifier.weight(0.42f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
-                MomentChips(moment)
-                NowPlaying(song, isPlaying, progress, controls = true, large = true)
+            BoxWithConstraints(Modifier.weight(0.42f).fillMaxHeight()) {
+                // A TV is wide but not tall: the cover leaves room for the title and the buttons below it.
+                val cover = (maxHeight - 300.dp).coerceIn(120.dp, 460.dp)
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+                    MomentChips(moment)
+                    NowPlaying(song, isPlaying, progress, controls = true, large = true, coverMax = cover)
+                }
             }
             Box(Modifier.weight(0.58f).fillMaxHeight()) {
                 if (searchOpen) {
@@ -420,35 +477,94 @@ private fun LazyListScope.upcomingAndIdeas() {
     item(key = "avoid") { AvoidSection() }
 }
 
+private enum class PanelOpener { Find, Browse }
+
+/** The button that opened the search or the playlists, for the way back with a remote. */
+private var panelOpener: PanelOpener? = null
+
 @Composable
 private fun UpcomingBlock() {
     val session = WakanParty.deck?.session ?: return
     val queue by session.queueState.collectAsState()
     val ahead = queue.entries.drop(queue.currentIndex + 1).take(6)
+    // With a remote or a keyboard: OK on the handle picks the song up, the arrows move it, OK puts it down.
+    var moving by remember { mutableStateOf<Long?>(null) }
+    // A moved row is composed anew in its new place: the handle of the song held takes the focus back.
+    val handles = remember { mutableMapOf<Long, FocusRequester>() }
     Column {
-        SectionTitle(stringResource(Res.string.wakan_party_ahead), stringResource(Res.string.wakan_party_ahead_desc))
+        SectionTitle(
+            stringResource(Res.string.wakan_party_ahead),
+            stringResource(if (moving != null) Res.string.wakan_party_move_keys else Res.string.wakan_party_ahead_desc),
+        )
         // Held by its handle, a coming song is dragged to its new place.
         ReorderableColumn(
             list = ahead,
             onSettle = { from, to -> if (from != to) WakanParty.moveUpcoming(ahead[from].key, ahead[to].key) },
-        ) { _, entry, dragging ->
+        ) { index, entry, dragging ->
             key(entry.key) {
                 ReorderableItem {
-                    AheadRow(entry, dragging, Modifier.draggableHandle())
+                    AheadRow(
+                        entry = entry,
+                        dragging = dragging || moving == entry.key,
+                        handle =
+                            Modifier
+                                .draggableHandle()
+                                .focusRequester(handles.getOrPut(entry.key) { FocusRequester() })
+                                .moveWithKeys(
+                                    moving = moving == entry.key,
+                                    onToggle = { moving = if (moving == entry.key) null else entry.key },
+                                    onMove = { step -> ahead.getOrNull(index + step)?.let { WakanParty.moveUpcoming(entry.key, it.key) } },
+                                ),
+                    )
                 }
             }
         }
+        // A song picked up that plays now, or left the list, is put down.
+        LaunchedEffect(ahead) {
+            if (ahead.none { it.key == moving }) moving = null
+            moving?.let { held -> handles[held]?.let { val _ = runCatching { it.requestFocus() } } }
+        }
+        // Back from a panel, the remote lands on the button that opened it.
+        val find = remember { FocusRequester() }
+        val browse = remember { FocusRequester() }
+        LaunchedEffect(Unit) {
+            val opener = panelOpener
+            panelOpener = null
+            when (opener) {
+                PanelOpener.Find -> find
+                PanelOpener.Browse -> browse
+                null -> null
+            }?.let { val _ = runCatching { it.requestFocus() } }
+        }
         Button(
-            onClick = { WakanParty.openSearch(true) },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).height(52.dp),
+            onClick = {
+                panelOpener = PanelOpener.Find
+                WakanParty.openSearch(true)
+            },
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .height(52.dp)
+                    .focusRequester(find)
+                    .partyFocus(CircleShape),
         ) {
             Icon(MetrolistIcons.Outlined.Search, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text(stringResource(Res.string.wakan_party_find), style = MaterialTheme.typography.titleMedium)
         }
         FilledTonalButton(
-            onClick = { WakanParty.openBrowse(true) },
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp).height(52.dp),
+            onClick = {
+                panelOpener = PanelOpener.Browse
+                WakanParty.openBrowse(true)
+            },
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                    .height(52.dp)
+                    .focusRequester(browse)
+                    .partyFocus(CircleShape),
         ) {
             Icon(MetrolistIcons.Filled.LibraryMusic, contentDescription = null)
             Spacer(Modifier.width(8.dp))
@@ -480,7 +596,7 @@ private fun IdeasBlock() {
 private fun SearchPanel() {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { WakanParty.openSearch(false) }) {
+            IconButton(onClick = { WakanParty.openSearch(false) }, modifier = Modifier.partyFocus(CircleShape)) {
                 Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.close), tint = PartyText)
             }
             Text(
@@ -500,16 +616,40 @@ private fun SearchPanel() {
 /** The host's playlists, then the songs of the one opened: listen in the headphones, add with +. */
 @Composable
 private fun BrowsePanel() {
-    var opened by remember { mutableStateOf<WakanPlaylist?>(null) }
+    val opened by WakanParty.browsing.collectAsState()
+    val guest by WakanParty.guest.collectAsState()
     val playlists by produceState<List<WakanPlaylist>?>(null) { value = WakanParty.playlists() }
     val songs by produceState<List<SongItem>?>(null, opened) { value = opened?.let { WakanParty.playlistSongs(it.id) } }
+    // The button that opened the panel is gone: the remote starts on the way back.
+    val back = remember { FocusRequester() }
+    RequestTvFocus(back)
+    // With a remote, a playlist opens on the way back, and closes back on its own row.
+    val isTv = LocalIsTv.current
+    val rows = remember { mutableMapOf<String, FocusRequester>() }
+    var left by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(opened) {
+        if (!isTv) return@LaunchedEffect
+        val open = opened
+        withFrameNanos { }
+        if (open != null) {
+            left = open.id
+            val _ = runCatching { back.requestFocus() }
+        } else {
+            left?.let { id -> rows[id]?.let { val _ = runCatching { it.requestFocus() } } }
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { if (opened != null) opened = null else WakanParty.openBrowse(false) }) {
+            IconButton(
+                onClick = { if (opened != null) WakanParty.browse(null) else WakanParty.openBrowse(false) },
+                modifier = Modifier.focusRequester(back).partyFocus(CircleShape),
+            ) {
                 Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.close), tint = PartyText)
             }
             Text(
-                opened?.title ?: stringResource(Res.string.wakan_party_from_playlists),
+                opened?.title
+                    ?: guest?.let { stringResource(Res.string.wakan_party_guest_playlists, it) }
+                    ?: stringResource(Res.string.wakan_party_from_playlists),
                 color = PartyText,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
@@ -528,7 +668,10 @@ private fun BrowsePanel() {
                 opened == null -> {
                     val all = playlists.orEmpty()
                     if (all.isEmpty()) item { PartyNote(stringResource(Res.string.wakan_party_playlists_empty)) }
-                    items(all, key = { "playlist-" + it.id }) { entry -> PlaylistRow(entry, selected = false) { opened = entry } }
+                    items(all, key = { "playlist-" + it.id }) { entry ->
+                        val row = rows.getOrPut(entry.id) { FocusRequester() }
+                        PlaylistRow(entry, selected = false, modifier = Modifier.focusRequester(row)) { WakanParty.browse(entry) }
+                    }
                 }
 
                 else -> {
@@ -616,12 +759,14 @@ private fun PlaylistChoice(
 private fun PlaylistRow(
     playlist: WakanPlaylist,
     selected: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
+            .partyFocus(RoundedCornerShape(12.dp))
             .background(if (selected) PartyAccent.copy(alpha = 0.22f) else Color.Transparent, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(8.dp),
@@ -643,14 +788,14 @@ private fun PlaylistRow(
 }
 
 @Composable
-private fun PartyLoading() {
+internal fun PartyLoading() {
     Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
     }
 }
 
 @Composable
-private fun PartyNote(text: String) {
+internal fun PartyNote(text: String) {
     Text(
         text,
         color = PartyDim,
@@ -666,6 +811,9 @@ private fun LockedView() {
     val song by session.currentSong.collectAsState()
     val isPlaying by session.isPlaying.collectAsState()
     val progress by session.progress.collectAsState()
+    // With a remote, OK held on the button unlocks, as a long press does.
+    val unlock = remember { FocusRequester() }
+    RequestTvFocus(unlock)
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
         NowPlaying(song, isPlaying, progress, controls = false)
         Spacer(Modifier.height(32.dp))
@@ -676,6 +824,8 @@ private fun LockedView() {
             modifier =
                 Modifier
                     .align(Alignment.CenterHorizontally)
+                    .focusRequester(unlock)
+                    .partyFocus(RoundedCornerShape(24.dp))
                     .border(1.dp, PartyDim, RoundedCornerShape(24.dp))
                     .combinedClickable(onClick = {}, onLongClick = { WakanParty.setLocked(false) })
                     .padding(horizontal = 24.dp, vertical = 14.dp),
@@ -695,6 +845,7 @@ private fun MomentChips(moment: WakanPartyMoment) {
                 selected = entry == moment,
                 onClick = { WakanParty.setMoment(entry) },
                 label = { Text(stringResource(entry.label)) },
+                modifier = Modifier.partyFocus(RoundedCornerShape(8.dp)),
             )
         }
     }
@@ -707,6 +858,7 @@ private fun NowPlaying(
     progress: Float,
     controls: Boolean,
     large: Boolean = false,
+    coverMax: Dp = if (large) 460.dp else 320.dp,
 ) {
     val session = WakanParty.deck?.session
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -714,7 +866,7 @@ private fun NowPlaying(
             url = song?.thumbnail,
             contentDescription = song?.title,
             shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.fillMaxWidth(if (large) 0.7f else 0.5f).widthIn(max = if (large) 460.dp else 320.dp).aspectRatio(1f),
+            modifier = Modifier.fillMaxWidth(if (large) 0.7f else 0.5f).widthIn(max = coverMax).aspectRatio(1f),
         )
         Spacer(Modifier.height(16.dp))
         Text(
@@ -723,7 +875,8 @@ private fun NowPlaying(
             style = if (large) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
-            maxLines = 2,
+            // Beside the list on a TV or a computer, one line: a long title would push the buttons off the screen.
+            maxLines = if (large) 1 else 2,
             overflow = TextOverflow.Ellipsis,
         )
         Text(song?.artistNames().orEmpty(), color = PartyDim, style = MaterialTheme.typography.titleMedium, maxLines = 1)
@@ -735,22 +888,28 @@ private fun NowPlaying(
         )
         if (controls && session != null) {
             Spacer(Modifier.height(12.dp))
+            // With a remote, the party starts on play/pause.
+            val play = remember { FocusRequester() }
+            RequestTvFocus(play)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                FilledIconButton(onClick = session::togglePlayPause, modifier = Modifier.size(64.dp)) {
+                FilledIconButton(
+                    onClick = session::togglePlayPause,
+                    modifier = Modifier.size(64.dp).focusRequester(play).partyFocus(CircleShape),
+                ) {
                     Icon(
                         if (isPlaying) MetrolistIcons.Rounded.Pause else MetrolistIcons.Rounded.PlayArrow,
                         contentDescription = null,
                         modifier = Modifier.size(36.dp),
                     )
                 }
-                IconButton(onClick = { session.currentQueueEntry()?.let(WakanParty::dislike) }) {
+                IconButton(onClick = { session.currentQueueEntry()?.let(WakanParty::dislike) }, modifier = Modifier.partyFocus(CircleShape)) {
                     Icon(
                         MetrolistIcons.Outlined.ThumbDown,
                         contentDescription = stringResource(Res.string.wakan_party_dislike),
                         tint = PartyText,
                     )
                 }
-                FilledTonalButton(onClick = WakanParty::skip) {
+                FilledTonalButton(onClick = WakanParty::skip, modifier = Modifier.partyFocus(CircleShape)) {
                     Icon(MetrolistIcons.Rounded.SkipNext, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(Res.string.wakan_party_skip))
@@ -792,7 +951,7 @@ private fun PreviewDock() {
                 Spacer(Modifier.width(10.dp))
                 SongTexts(song, Modifier.weight(1f))
                 AddButton(song)
-                IconButton(onClick = preview::stop) {
+                IconButton(onClick = preview::stop, modifier = Modifier.partyFocus(CircleShape)) {
                     Icon(MetrolistIcons.Outlined.Close, contentDescription = stringResource(Res.string.close), tint = PartyText)
                 }
             }
@@ -815,7 +974,7 @@ private fun PreviewDock() {
 
                 else -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = preview::toggle) {
+                        IconButton(onClick = preview::toggle, modifier = Modifier.partyFocus(CircleShape)) {
                             Icon(
                                 if (state.playing) MetrolistIcons.Rounded.Pause else MetrolistIcons.Rounded.PlayArrow,
                                 contentDescription = null,
@@ -825,7 +984,7 @@ private fun PreviewDock() {
                         Slider(
                             value = if (state.durationMs > 0) state.positionMs.toFloat() / state.durationMs else 0f,
                             onValueChange = { preview.seekTo((it * state.durationMs).toLong()) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).partyFocus(RoundedCornerShape(12.dp)),
                         )
                         Text(
                             "${formatTime(state.positionMs)} / ${formatTime(state.durationMs)}",
@@ -850,12 +1009,13 @@ private fun formatTime(ms: Long): String {
 private fun AddButton(song: SongItem) {
     var open by remember { mutableStateOf(false) }
     Box {
-        FilledIconButton(onClick = { open = true }) {
+        FilledIconButton(onClick = { open = true }, modifier = Modifier.partyFocus(CircleShape)) {
             Icon(MetrolistIcons.Filled.Add, contentDescription = stringResource(Res.string.wakan_party_add))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
                 text = { Text(stringResource(Res.string.wakan_party_next)) },
+                modifier = Modifier.partyFocus(RoundedCornerShape(8.dp)),
                 onClick = {
                     open = false
                     WakanParty.playNext(song)
@@ -863,6 +1023,7 @@ private fun AddButton(song: SongItem) {
             )
             DropdownMenuItem(
                 text = { Text(stringResource(Res.string.wakan_party_add_end)) },
+                modifier = Modifier.partyFocus(RoundedCornerShape(8.dp)),
                 onClick = {
                     open = false
                     WakanParty.addToEnd(song)
@@ -870,6 +1031,7 @@ private fun AddButton(song: SongItem) {
             )
             DropdownMenuItem(
                 text = { Text(stringResource(Res.string.wakan_party_now)) },
+                modifier = Modifier.partyFocus(RoundedCornerShape(8.dp)),
                 onClick = {
                     open = false
                     WakanParty.preview?.stop()
@@ -909,7 +1071,7 @@ private fun AheadRow(
         Spacer(Modifier.width(12.dp))
         SongTexts(entry.song, Modifier.weight(1f))
         if (preview != null) {
-            IconButton(onClick = { preview.play(entry.song) }) {
+            IconButton(onClick = { preview.play(entry.song) }, modifier = Modifier.partyFocus(CircleShape)) {
                 Icon(
                     MetrolistIcons.Outlined.Headphones,
                     contentDescription = stringResource(Res.string.wakan_party_listen),
@@ -923,7 +1085,7 @@ private fun AheadRow(
                 CircularProgressIndicator(Modifier.size(22.dp), color = PartyAccent, strokeWidth = 2.dp)
             }
         } else {
-            IconButton(onClick = { WakanParty.remove(entry) }) {
+            IconButton(onClick = { WakanParty.remove(entry) }, modifier = Modifier.partyFocus(CircleShape)) {
                 Icon(
                     MetrolistIcons.Outlined.Refresh,
                     contentDescription = stringResource(Res.string.wakan_party_remove),
@@ -931,7 +1093,7 @@ private fun AheadRow(
                 )
             }
         }
-        IconButton(onClick = { WakanParty.dislike(entry) }) {
+        IconButton(onClick = { WakanParty.dislike(entry) }, modifier = Modifier.partyFocus(CircleShape)) {
             Icon(MetrolistIcons.Outlined.ThumbDown, contentDescription = stringResource(Res.string.wakan_party_dislike), tint = PartyDim)
         }
     }
@@ -965,7 +1127,7 @@ private fun HostSongRow(song: SongItem) {
             if (added) Text(stringResource(Res.string.wakan_party_added), color = PartyAccent, style = MaterialTheme.typography.labelMedium)
         }
         if (preview != null && previewState?.headphones != null) {
-            IconButton(onClick = { preview.play(song) }) {
+            IconButton(onClick = { preview.play(song) }, modifier = Modifier.partyFocus(CircleShape)) {
                 Icon(
                     MetrolistIcons.Outlined.Headphones,
                     contentDescription = stringResource(Res.string.wakan_party_listen),
@@ -1004,16 +1166,23 @@ private fun SearchBlock(
 ) {
     val scope = rememberCoroutineScope()
     // The search is kept while the host goes back to the party and returns to it.
-    var query by remember { mutableStateOf(if (autoFocus) WakanParty.lastQuery else "") }
+    // The field's own state: only it lets a remote pass over the field without the keyboard opening.
+    val field = rememberTextFieldState(if (autoFocus) WakanParty.lastQuery else "")
+    val query = field.text.toString()
     var results by remember { mutableStateOf(if (autoFocus) WakanParty.lastResults else null) }
     val focusRequester = remember { FocusRequester() }
     var searching by remember { mutableStateOf(false) }
     var searchJob by remember { mutableStateOf<Job?>(null) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
+    // With a remote the arrows go past the field; OK on it opens the keyboard.
+    val isTv = LocalIsTv.current
+    var fieldFocused by remember { mutableStateOf(false) }
+    var keyboardRequested by remember { mutableStateOf(false) }
 
     fun run() {
-        if (query.isBlank()) return
+        val typed = field.text.toString()
+        if (typed.isBlank()) return
         // The results are what matters now: the keyboard would hide them.
         keyboard?.hide()
         focus.clearFocus()
@@ -1021,10 +1190,10 @@ private fun SearchBlock(
         searchJob?.cancel()
         searchJob =
             scope.launch {
-                val found = WakanParty.search(query.trim()).take(12)
+                val found = WakanParty.search(typed.trim()).take(12)
                 results = found
                 if (autoFocus) {
-                    WakanParty.lastQuery = query
+                    WakanParty.lastQuery = typed
                     WakanParty.lastResults = found
                 }
                 searching = false
@@ -1041,26 +1210,58 @@ private fun SearchBlock(
                     FilterChip(
                         selected = query == label,
                         onClick = {
-                            query = label
+                            field.setTextAndPlaceCursorAtEnd(label)
                             run()
                         },
                         label = { Text(label) },
+                        modifier = Modifier.partyFocus(RoundedCornerShape(8.dp)),
                     )
                 }
             }
         }
         OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            singleLine = true,
+            state = field,
+            lineLimits = TextFieldLineLimits.SingleLine,
             placeholder = { Text(stringResource(Res.string.wakan_party_search)) },
             leadingIcon = { Icon(MetrolistIcons.Outlined.Search, contentDescription = null) },
             trailingIcon = {
                 if (searching) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { run() }),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).focusRequester(focusRequester),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, showKeyboardOnFocus = !isTv || keyboardRequested),
+            onKeyboardAction = { run() },
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .focusRequester(focusRequester)
+                    .partyFocus(RoundedCornerShape(4.dp))
+                    .onFocusChanged {
+                        fieldFocused = it.isFocused
+                        if (!it.hasFocus) keyboardRequested = false
+                    }.onPreviewKeyEvent { event ->
+                        if (!isTv || !fieldFocused) return@onPreviewKeyEvent false
+                        when (event.key) {
+                            Key.DirectionCenter, Key.Enter -> {
+                                if (event.type == KeyEventType.KeyUp) {
+                                    keyboardRequested = true
+                                    keyboard?.show()
+                                }
+                                true
+                            }
+
+                            Key.DirectionUp -> {
+                                event.type == KeyEventType.KeyDown && focus.moveFocus(FocusDirection.Up)
+                            }
+
+                            Key.DirectionDown -> {
+                                event.type == KeyEventType.KeyDown && focus.moveFocus(FocusDirection.Down)
+                            }
+
+                            else -> {
+                                false
+                            }
+                        }
+                    },
         )
         if (autoFocus && results == null) LaunchedEffect(Unit) { focusRequester.requestFocus() }
         results?.let { found ->
@@ -1088,6 +1289,7 @@ private fun AvoidSection() {
                 selected = off,
                 onClick = { WakanParty.setAvoided(genre, !off) },
                 label = { Text(stringResource(genre.label)) },
+                modifier = Modifier.partyFocus(RoundedCornerShape(8.dp)),
                 leadingIcon =
                     if (off) {
                         (
@@ -1112,12 +1314,14 @@ private fun ChoiceCard(
     title: String,
     description: String,
     selected: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 5.dp)
+            .partyFocus(RoundedCornerShape(16.dp))
             .background(if (selected) PartyAccent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f), RoundedCornerShape(16.dp))
             .border(if (selected) 2.dp else 0.dp, if (selected) PartyAccent else Color.Transparent, RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
@@ -1139,6 +1343,7 @@ private fun SongRow(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
+            .partyFocus(RoundedCornerShape(12.dp))
             .background(if (selected) PartyAccent.copy(alpha = 0.22f) else Color.Transparent, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(8.dp),
@@ -1154,7 +1359,7 @@ private fun SongRow(
 }
 
 @Composable
-private fun SongTexts(
+internal fun SongTexts(
     song: SongItem,
     modifier: Modifier,
 ) {
@@ -1171,7 +1376,7 @@ private fun SongTexts(
 }
 
 @Composable
-private fun SectionTitle(
+internal fun SectionTitle(
     title: String,
     description: String?,
 ) {
@@ -1181,4 +1386,44 @@ private fun SectionTitle(
     }
 }
 
-private fun SongItem.artistNames() = artists.joinToString { it.name }
+internal fun SongItem.artistNames() = artists.joinToString { it.name }
+
+/**
+ * A coming song's handle, for a remote or a keyboard: OK picks the song up ([moving]), up and down move it
+ * one place ([onMove] with -1 or 1), OK or Back puts it down. A finger drags the same handle.
+ */
+@Composable
+private fun Modifier.moveWithKeys(
+    moving: Boolean,
+    onToggle: () -> Unit,
+    onMove: (Int) -> Unit,
+): Modifier =
+    partyFocus(CircleShape).onPreviewKeyEvent { event ->
+        when (event.key) {
+            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                if (event.type == KeyEventType.KeyUp) onToggle()
+                true
+            }
+
+            Key.Back, Key.Escape -> {
+                if (!moving) return@onPreviewKeyEvent false
+                if (event.type == KeyEventType.KeyUp) onToggle()
+                true
+            }
+
+            Key.DirectionUp, Key.DirectionDown -> {
+                if (!moving) return@onPreviewKeyEvent false
+                if (event.type == KeyEventType.KeyDown) onMove(if (event.key == Key.DirectionUp) -1 else 1)
+                true
+            }
+
+            // A held song keeps the focus: it is put down before going elsewhere.
+            Key.DirectionLeft, Key.DirectionRight -> {
+                moving
+            }
+
+            else -> {
+                false
+            }
+        }
+    }.focusable()

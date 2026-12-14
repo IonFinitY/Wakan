@@ -91,6 +91,10 @@ sealed class Screen : NavKey {
     @Serializable
     data object WakanSettings : Screen()
 
+    // Wakan: a TV set up from the phone (Google account, IPTV); the TV waits, the phone sends.
+    @Serializable
+    data object WakanTvLink : Screen()
+
     @Serializable
     data class TvShow(
         val id: Long,

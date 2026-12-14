@@ -56,6 +56,7 @@ import com.metrolist.android.utils.createAppImageLoader
 import com.metrolist.android.utils.isAndroidTv
 import com.metrolist.android.wakan.WakanDefaults
 import com.metrolist.android.wakan.WakanPlaybackFollowers
+import com.metrolist.android.wakan.WakanTvLinkHost
 import com.metrolist.android.wakan.WakanVideoHistory
 import com.metrolist.android.wakan.eq.DeviceSoundOutputs
 import com.metrolist.android.wakan.installWakanDebugSink
@@ -222,6 +223,8 @@ class App :
                         WakanMusicSeparation.isVideoOnly = WakanVideoHistory::isWakanVideo
                         WakanMusicSeparation.isPlayedAsVideo = WakanVideoHistory::isQueuedVideo
                         infrastructureReady = true
+                        // Wakan: on a TV, the phones of the house find it and reach it while the app runs.
+                        WakanTvLinkHost.startOnTv(this@App)
                         withContext(Dispatchers.IO) {
                             Snapshot.withMutableSnapshot { SongLikeState.initialize() }
                             AuthManager().restorePersistedSession()

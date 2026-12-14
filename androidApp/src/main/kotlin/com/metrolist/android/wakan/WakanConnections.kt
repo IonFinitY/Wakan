@@ -64,6 +64,10 @@ import com.metrolist.shared.generated.resources.wakan_conn_lt_off
 import com.metrolist.shared.generated.resources.wakan_conn_lt_people
 import com.metrolist.shared.generated.resources.wakan_conn_lt_title
 import com.metrolist.shared.generated.resources.wakan_conn_open
+import com.metrolist.shared.generated.resources.wakan_link_entry
+import com.metrolist.shared.generated.resources.wakan_link_entry_desc
+import com.metrolist.shared.generated.resources.wakan_link_tv_entry
+import com.metrolist.shared.generated.resources.wakan_link_tv_entry_desc
 import com.metrolist.shared.generated.resources.wakan_conn_tv_choose
 import com.metrolist.shared.generated.resources.wakan_conn_tv_disconnect
 import com.metrolist.shared.generated.resources.wakan_conn_tv_iptv_on
@@ -88,6 +92,7 @@ import com.metrolist.shared.listentogether.ListenTogetherConnectionState
 import com.metrolist.shared.listentogether.ListenTogetherRoomRole
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.CastDeviceDialog
+import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.LocalNavigator
 import com.metrolist.shared.ui.navigation.Navigator
@@ -195,6 +200,7 @@ fun WakanConnectionsScreen(
     SettingsSubScreen(title = stringResource(Res.string.wakan_connections_title), onNavigateBack = onNavigateBack) {
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TvCard()
+            TvLinkCard(onNavigate)
             ConnectionCard(MetrolistIcons.Outlined.Computer, stringResource(Res.string.wakan_pc_entry)) {
                 WakanPcPanel()
             }
@@ -282,6 +288,21 @@ private fun TvCard() {
                 on = iptvTv != null,
             )
         }
+    }
+}
+
+/** A TV set up from the phone: the phone sends, the TV waits for it. */
+@Composable
+private fun TvLinkCard(onNavigate: (Screen) -> Unit) {
+    val onTv = LocalIsTv.current
+    ConnectionCard(
+        MetrolistIcons.Outlined.PhoneAndroid,
+        stringResource(if (onTv) Res.string.wakan_link_tv_entry else Res.string.wakan_link_entry),
+        actions = {
+            CardButton(stringResource(Res.string.wakan_conn_open), primary = true) { onNavigate(Screen.WakanTvLink) }
+        },
+    ) {
+        StateLine(stringResource(if (onTv) Res.string.wakan_link_tv_entry_desc else Res.string.wakan_link_entry_desc))
     }
 }
 

@@ -745,6 +745,14 @@ class Settings(
 
     // Wakan: the IPTV (Xtream) account, as JSON; kept encrypted with the other secrets.
     var wakanIptvAccount by preference("")
+
+    // Wakan: the phone-to-TV link. This device's id, and the devices it trusts with their keys (kept encrypted).
+    var wakanTvLinkId by preference("")
+    var wakanTvLinkPhones by preference("")
+    var wakanTvLinkTvs by preference("")
+
+    // Wakan: on a phone, the id of the TV it handed its party to, while that party runs there.
+    var wakanPartyRemoteTv by preference("")
     var wakanIptvFavorites by preference("")
     var wakanIptvRecents by preference("")
     var wakanIptvCountries by preference("")
@@ -1516,6 +1524,9 @@ class Settings(
                     "deviceConnectPairedDevices",
                     // Wakan: this phone's PC pairing stays with it. The IPTV account stays in backups (owner's choice).
                     "wakanPcToken",
+                    // Wakan: TV and phone pairings stay with the device they were made on.
+                    "wakanTvLinkPhones",
+                    "wakanTvLinkTvs",
                     "spotifySession",
                     LyricsOpenRouterOAuthSessionKey,
                     DiscordPendingAuthSessionKey,
@@ -1524,6 +1535,8 @@ class Settings(
             secureSettingsKeys +
                 setOf(
                     "lastFmSessionExpired",
+                    "wakanTvLinkId",
+                    "wakanPartyRemoteTv",
                     "aiSlopBlocklistCache",
                     "aiSlopBlocklistUpdatedAt",
                     SpeedDialArtworkRefreshTimesKey,

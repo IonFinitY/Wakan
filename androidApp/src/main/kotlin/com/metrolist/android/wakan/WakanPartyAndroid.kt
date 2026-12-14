@@ -17,17 +17,21 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.metrolist.android.playback.AudioCacheManager
 import com.metrolist.android.playback.PlayerConnection
+import com.metrolist.android.utils.isAndroidTv
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.playback.PlayerSession
+import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.wakan.WakanParty
 import com.metrolist.shared.wakan.WakanPartyDeck
 import com.metrolist.shared.wakan.WakanPartyPreview
@@ -319,14 +323,16 @@ fun WakanPartyHost(playerConnection: PlayerConnection?) {
     val open by WakanParty.open.collectAsState()
     if (!open || playerConnection == null) return
     val context = LocalContext.current.applicationContext
+    val isTv = remember(context) { context.isAndroidTv() }
     DisposableEffect(playerConnection) {
         val cache = GlobalContext.get().get<AudioCacheManager>()
         if (WakanParty.deck == null) WakanParty.deck = AndroidPartyDeck(context, playerConnection, cache)
-        val preview = AndroidPartyPreview(context, cache).also { it.attach() }
+        // A TV has no headphones to pre-listen in: no pre-listen, and nothing on the screen speaks of it.
+        val preview = if (isTv) null else AndroidPartyPreview(context, cache).also { it.attach() }
         WakanParty.preview = preview
         onDispose {
-            preview.detach()
-            if (WakanParty.preview === preview) WakanParty.preview = null
+            preview?.detach()
+            if (preview != null && WakanParty.preview === preview) WakanParty.preview = null
         }
     }
     Dialog(
@@ -338,6 +344,7 @@ fun WakanPartyHost(playerConnection: PlayerConnection?) {
             view.keepScreenOn = true
             onDispose { view.keepScreenOn = false }
         }
-        WakanPartyScreen()
+        // The dialog sits outside the app's frame: it is told itself whether it is on a TV, for the remote's focus.
+        CompositionLocalProvider(LocalIsTv provides isTv) { WakanPartyActionsProvider { WakanPartyScreen() } }
     }
 }
