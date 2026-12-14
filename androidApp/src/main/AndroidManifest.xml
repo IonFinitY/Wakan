@@ -253,6 +253,15 @@
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- Wakan: what a new audio device is, asked from its notification. -->
+        <!-- Wakan: a Google account signed in on the phone for a TV, in its own process and WebView storage. -->
+        <activity
+            android:name="com.metrolist.android.wakan.WakanTvGoogleLoginActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:process=":tvlogin"
+            android:theme="@style/Theme.Metrolist"
+            android:windowSoftInputMode="adjustResize" />
+
         <activity
             android:name="com.metrolist.android.wakan.eq.DeviceSoundTypeActivity"
             android:excludeFromRecents="true"

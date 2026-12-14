@@ -82,7 +82,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -286,6 +288,12 @@ object WakanParty {
     private val DANCING_BPM = 118.0..135.0
     private const val MIN_PLAY_MS = 75_000L
 
+    // What a handed-over party takes along of the phone's playlists, and what a phone's remote shows coming.
+    private const val HANDOFF_PLAYLISTS = 40
+    private const val HANDOFF_SONGS = 400
+    private const val HANDOFF_FETCHES = 4
+    private const val REMOTE_UPCOMING = 20
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private val mutableOpen = MutableStateFlow(false)
@@ -356,8 +364,11 @@ object WakanParty {
         mutableOpen.value = true
     }
 
-    /** Leaves the party screen: the DJ stops adding songs, the music goes on as a plain queue. */
-    fun leave() {
+    /**
+     * Leaves the party screen: the DJ stops adding songs, the music goes on as a plain queue. [musicPaused]: the
+     * party went on elsewhere, and the music of before comes back paused.
+     */
+    fun leave(musicPaused: Boolean = false) {
         startJob?.cancel()
         startJob = null
         mutableBusy.value = false
@@ -365,7 +376,8 @@ object WakanParty {
         stopDj()
         preview?.stop()
         mutableEditing.value = false
-        if (wasRunning) restoreMusic()
+        if (wasRunning) restoreMusic(musicPaused)
+        mutableGuest.value = null
         mutableLocked.value = false
         mutableLeaveAsked.value = false
         mutableSearchOpen.value = false
@@ -405,7 +417,7 @@ object WakanParty {
     }
 
     /** Back to the list of before, at the song and the place it was left; nothing before: the party's music stops. */
-    private fun restoreMusic() {
+    private fun restoreMusic(paused: Boolean = false) {
         val deck = deck ?: return
         val before = musicBefore
         musicBefore = null
@@ -415,6 +427,8 @@ object WakanParty {
             return
         }
         scope.launch {
+            // Back paused: not a note of it is heard while the player loads it and starts.
+            if (paused) deck.setGain(0f)
             deck.start(before.songs, before.title.orEmpty(), before.index)
             val back =
                 withTimeoutOrNull(15_000) {
@@ -429,10 +443,11 @@ object WakanParty {
                 }
             if (back != null && before.positionMs > 0) session.seekTo(before.positionMs)
             // Paused before the party, it comes back paused: the player asked to play while it was still loading.
-            if (!before.wasPlaying) {
+            if (!before.wasPlaying || paused) {
                 withTimeoutOrNull(5_000) { session.wantsPlaybackState.first { it } }
                 if (session.wantsPlaybackState.value) session.togglePlayPause()
             }
+            if (paused) deck.setGain(1f)
         }
     }
 
@@ -470,6 +485,7 @@ object WakanParty {
     fun askLeave(asked: Boolean = true) {
         // Back from the search, or from the evening's choices, returns to the party first.
         if (asked && mutableSearchOpen.value) return openSearch(false)
+        if (asked && mutableBrowsing.value != null) return browse(null)
         if (asked && mutableBrowseOpen.value) return openBrowse(false)
         if (asked && mutableEditing.value) return editEvening(false)
         mutableLeaveAsked.value = asked && !mutableLocked.value
@@ -493,6 +509,16 @@ object WakanParty {
 
     fun openBrowse(open: Boolean) {
         mutableBrowseOpen.value = open
+        mutableBrowsing.value = null
+    }
+
+    private val mutableBrowsing = MutableStateFlow<WakanPlaylist?>(null)
+
+    /** The playlist open in "From my playlists": back closes it before the panel. */
+    val browsing: StateFlow<WakanPlaylist?> = mutableBrowsing.asStateFlow()
+
+    fun browse(playlist: WakanPlaylist?) {
+        mutableBrowsing.value = playlist
     }
 
     fun setLocked(locked: Boolean) {
@@ -608,6 +634,173 @@ object WakanParty {
                     }
                 }
             }
+    }
+
+    private val mutableGuest = MutableStateFlow<String?>(null)
+
+    /**
+     * On a TV running a party a phone handed over: the phone's name. "From my playlists" then shows the phone's
+     * playlists, which came with the party, not the TV account's.
+     */
+    val guest: StateFlow<String?> = mutableGuest.asStateFlow()
+
+    /** On the phone: the party as it is now, with the phone's playlists and their songs, for a TV to carry on alone. */
+    suspend fun handoff(phone: String): WakanPartyHandoff? {
+        val session = deck?.session ?: return null
+        if (!mutableRunning.value) return null
+        val queue = session.queueState.value
+        val current = queue.entries.getOrNull(queue.currentIndex)?.song ?: return null
+        val chosen = mutablePlaylist.value
+        val gate = Semaphore(HANDOFF_FETCHES)
+        val lists =
+            coroutineScope {
+                playlists().take(HANDOFF_PLAYLISTS).map { list ->
+                    async {
+                        val songs = gate.withPermit { playlistSongs(list.id) }
+                        WakanPartyHandoffPlaylist(list.id, list.title, list.thumbnail, songs.take(HANDOFF_SONGS).map { it.forTransfer() })
+                    }
+                }.awaitAll()
+            }
+        return WakanPartyHandoff(
+            kind = mutableKind.value.name,
+            moment = mutableMoment.value.name,
+            mix = mutableMix.value.name,
+            playlist = chosen?.let { WakanPartyHandoffPlaylist(it.id, it.title) },
+            mine = mine.map { it.forTransfer() },
+            played = played.toList(),
+            playedTitles = playedTitles.toList(),
+            dropped = dropped.toList(),
+            chosenByDj = chosenByDj.toList(),
+            avoidedGenres = mutableAvoidedGenres.value.toList(),
+            current = current.forTransfer(),
+            positionMs = session.currentPositionMs(),
+            playing = session.wantsPlaybackState.value,
+            upcoming = queue.entries.drop(queue.currentIndex + 1).map { it.song.forTransfer() },
+            playlists = lists.filter { it.songs.isNotEmpty() },
+            phone = phone,
+        )
+    }
+
+    /**
+     * Carries on a party handed over by another device, from where it was, without reading any playlist with this
+     * device's account. [guest]: the playlists are another device's, named so on the screen. False when this
+     * device's player is not there to play it.
+     */
+    suspend fun receive(
+        handoff: WakanPartyHandoff,
+        guest: Boolean = true,
+    ): Boolean {
+        val songs = listOfNotNull(handoff.current) + handoff.upcoming
+        if (songs.isEmpty()) return false
+        enter()
+        // The party's screen gives the player: it comes as soon as the screen is shown.
+        val deck =
+            withTimeoutOrNull(10_000) {
+                var found = this@WakanParty.deck
+                while (found == null) {
+                    delay(100)
+                    found = this@WakanParty.deck
+                }
+                found
+            } ?: return false
+        startJob?.cancel()
+        startJob = null
+        val session = deck.session
+        if (!mutableRunning.value) keepMusicBefore(session)
+        stopDj()
+        mutableEditing.value = false
+        mutableLeaveAsked.value = false
+        mutableSearchOpen.value = false
+        mutableBrowseOpen.value = false
+        played.clear()
+        played += handoff.played
+        playedTitles.clear()
+        playedTitles += handoff.playedTitles
+        dropped.clear()
+        dropped += handoff.dropped
+        chosenByDj.clear()
+        chosenByDj += handoff.chosenByDj
+        mine = handoff.mine
+        mineIds = mine.mapTo(mutableSetOf()) { it.id }
+        lastWasMine = handoff.current?.id in mineIds
+        // Kept for this party only: the next one starts from this device's own choices.
+        mutablePlaylist.value = handoff.playlist?.let { WakanPartyPlaylist(it.id, it.title) }
+        WakanPartyMix.entries.firstOrNull { it.name == handoff.mix }?.let { mutableMix.value = it }
+        WakanPartyMoment.entries.firstOrNull { it.name == handoff.moment }?.let { mutableMoment.value = it }
+        val kind = WakanPartyKind.entries.firstOrNull { it.name == handoff.kind } ?: mutableKind.value
+        mutableKind.value = kind
+        mutableAvoidedGenres.value = handoff.avoidedGenres.toSet()
+        playlistCache.clear()
+        handoff.playlists.forEach { playlistCache[it.id] = it.songs }
+        handoff.playlist?.let { playlistCache[it.id] = handoff.mine }
+        playlistsCache =
+            if (guest) handoff.playlists.map { WakanPlaylist(it.id, it.title, it.thumbnail, countText = null, metadata = null) } else null
+        mutableGuest.value = handoff.phone.takeIf { guest }
+        mutableSeed.value = handoff.current
+        if (Settings.shared.wakanPartySavedCrossfade.isEmpty()) {
+            Settings.shared.wakanPartySavedCrossfade = "${Settings.shared.crossfadeEnabled},${Settings.shared.crossfadeDuration}"
+        }
+        Settings.shared.crossfadeEnabled = true
+        Settings.shared.crossfadeDuration = kind.crossfadeSeconds
+        deck.onActiveChanged(true)
+        mutableRunning.value = true
+        deck.start(songs, getString(Res.string.wakan_party_title))
+        val first = songs.first().id
+        val loaded =
+            withTimeoutOrNull(15_000) {
+                session.queueState.first { queue -> queue.entries.getOrNull(queue.currentIndex)?.song?.id == first }
+                session.duration.first { it > 0 }
+            }
+        if (loaded != null && handoff.positionMs > 0) session.seekTo(handoff.positionMs)
+        if (!handoff.playing) {
+            withTimeoutOrNull(5_000) { session.wantsPlaybackState.first { it } }
+            if (session.wantsPlaybackState.value) session.togglePlayPause()
+        }
+        runDj(deck)
+        return true
+    }
+
+    /** On a TV: the party as a phone's remote shows it; not running when there is none. */
+    fun remoteState(): WakanPartyRemoteState {
+        val session = deck?.session
+        if (!mutableRunning.value || session == null) return WakanPartyRemoteState(running = false)
+        val queue = session.queueState.value
+        return WakanPartyRemoteState(
+            running = true,
+            kind = mutableKind.value.name,
+            moment = mutableMoment.value.name,
+            current = queue.entries.getOrNull(queue.currentIndex)?.let { WakanPartyRemoteEntry(it.key, it.song.forTransfer()) },
+            positionMs = session.currentPositionMs(),
+            durationMs = session.duration.value,
+            playing = session.wantsPlaybackState.value,
+            upcoming =
+                queue.entries
+                    .drop(queue.currentIndex + 1)
+                    .take(REMOTE_UPCOMING)
+                    .map { WakanPartyRemoteEntry(it.key, it.song.forTransfer()) },
+        )
+    }
+
+    /** On a TV: a phone's remote acts as the TV's own buttons would. False when there is no party to act on. */
+    fun control(control: WakanPartyControl): Boolean {
+        val session = deck?.session ?: return false
+        if (!mutableRunning.value) return false
+        val entry = control.key?.let { key -> session.queueState.value.entries.firstOrNull { it.key == key } }
+        when (control.action) {
+            WakanPartyControl.Actions.SKIP -> skip()
+            WakanPartyControl.Actions.PLAY_NOW -> playNow(control.song ?: return false)
+            WakanPartyControl.Actions.PLAY_NEXT -> playNext(control.song ?: return false)
+            WakanPartyControl.Actions.ADD_TO_END -> addToEnd(control.song ?: return false)
+            WakanPartyControl.Actions.MOVE -> moveUpcoming(control.key ?: return false, control.toKey ?: return false)
+            WakanPartyControl.Actions.MOMENT -> setMoment(WakanPartyMoment.entries.firstOrNull { it.name == control.moment } ?: return false)
+            WakanPartyControl.Actions.PAUSE -> if (session.wantsPlaybackState.value) session.togglePlayPause()
+            WakanPartyControl.Actions.RESUME -> if (!session.wantsPlaybackState.value) session.togglePlayPause()
+            WakanPartyControl.Actions.DISLIKE -> dislike(entry ?: return false)
+            WakanPartyControl.Actions.REMOVE -> remove(entry ?: return false)
+            WakanPartyControl.Actions.STOP -> leave()
+            else -> return false
+        }
+        return true
     }
 
     /** Changes the moment: the songs the DJ had lined up make way for ones of the new moment. */

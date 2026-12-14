@@ -39,6 +39,10 @@ import com.metrolist.shared.generated.resources.wakan_iptv_updating_movies
 import com.metrolist.shared.generated.resources.wakan_iptv_updating_series
 import com.metrolist.shared.generated.resources.wakan_local_videos_desc
 import com.metrolist.shared.generated.resources.wakan_local_videos_title
+import com.metrolist.shared.generated.resources.wakan_link_entry
+import com.metrolist.shared.generated.resources.wakan_link_entry_desc
+import com.metrolist.shared.generated.resources.wakan_link_tv_entry
+import com.metrolist.shared.generated.resources.wakan_link_tv_entry_desc
 import com.metrolist.shared.generated.resources.wakan_pc_entry
 import com.metrolist.shared.generated.resources.wakan_pc_entry_desc
 import com.metrolist.shared.generated.resources.wakan_settings_hidden_desc
@@ -57,6 +61,7 @@ import com.metrolist.shared.generated.resources.wakan_tv
 import com.metrolist.shared.generated.resources.wakan_videos
 import com.metrolist.shared.settings.MusicVideoQuality
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.LocalNavigator
 import com.metrolist.shared.ui.navigation.Screen
@@ -110,6 +115,13 @@ fun WakanSettingsScreen(
                         description = stringResource(Res.string.wakan_connections_menu_desc),
                         icon = MetrolistIcons.Outlined.Devices,
                         onClick = { navigator.openOrReturnTo(Screen.WakanConnections) },
+                    ),
+                    SettingsSubScreenItem(
+                        title = stringResource(if (LocalIsTv.current) Res.string.wakan_link_tv_entry else Res.string.wakan_link_entry),
+                        description =
+                            stringResource(if (LocalIsTv.current) Res.string.wakan_link_tv_entry_desc else Res.string.wakan_link_entry_desc),
+                        icon = MetrolistIcons.Outlined.PhoneAndroid,
+                        onClick = { navigator.navigate(Screen.WakanTvLink) },
                     ),
                     SettingsSubScreenItem(
                         title = stringResource(Res.string.wakan_pc_entry),

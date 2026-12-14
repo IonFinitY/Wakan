@@ -176,7 +176,7 @@ internal fun loginNavigationAction(
 }
 
 @SuppressLint("SetJavaScriptEnabled")
-private fun WebSettings.configureForLogin(userAgent: String) {
+internal fun WebSettings.configureForLogin(userAgent: String) {
     javaScriptEnabled = true
     domStorageEnabled = true
     mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW

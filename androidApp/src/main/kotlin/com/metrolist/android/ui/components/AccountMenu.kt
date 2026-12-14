@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
+import com.metrolist.android.wakan.WakanAccountMenuTvLink
 import com.metrolist.shared.auth.AuthManager
 import com.metrolist.shared.ui.components.AccountPopupDialog
 import com.metrolist.shared.ui.tv.RequestTvFocus
@@ -54,5 +55,7 @@ fun AccountMenu(
         },
         initialFocusRequester = initialFocusRequester,
         focusModifier = { shape -> Modifier.tvFocusHighlight(shape) },
+        // Wakan: a TV set up from the phone, with nothing to type on the TV.
+        afterMenuContent = { dismiss -> WakanAccountMenuTvLink(dismiss) },
     )
 }

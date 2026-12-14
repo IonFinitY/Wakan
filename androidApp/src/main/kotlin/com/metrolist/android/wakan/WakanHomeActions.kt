@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -21,6 +22,7 @@ import com.metrolist.shared.generated.resources.recognize_music
 import com.metrolist.shared.generated.resources.shuffle
 import com.metrolist.shared.generated.resources.wakan_party_entry
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.wakan.WakanPartyIcon
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -29,7 +31,8 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun WakanHomeActions(
     onShuffle: () -> Unit,
-    onRecognize: () -> Unit,
+    /** Null on a TV, which has no microphone to listen with. */
+    onRecognize: (() -> Unit)?,
     onParty: () -> Unit,
 ) {
     Row(
@@ -37,9 +40,9 @@ fun WakanHomeActions(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         Action(MetrolistIcons.Rounded.Shuffle, Res.string.shuffle, onShuffle, Modifier.weight(1f))
-        Action(MetrolistIcons.Outlined.AudioCapture, Res.string.recognize_music, onRecognize, Modifier.weight(1f))
+        onRecognize?.let { Action(MetrolistIcons.Outlined.AudioCapture, Res.string.recognize_music, it, Modifier.weight(1f)) }
         // Party mode's only way in: it opens a screen of its own and leaves the rest of the app as it is.
-        FilledTonalIconButton(onClick = onParty) {
+        FilledTonalIconButton(onClick = onParty, modifier = Modifier.tvFocusHighlight(CircleShape)) {
             Icon(WakanPartyIcon, contentDescription = stringResource(Res.string.wakan_party_entry))
         }
     }
@@ -52,7 +55,11 @@ private fun Action(
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
-    FilledTonalButton(onClick = onClick, contentPadding = ButtonDefaults.ButtonWithIconContentPadding, modifier = modifier) {
+    FilledTonalButton(
+        onClick = onClick,
+        contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+        modifier = modifier.tvFocusHighlight(CircleShape),
+    ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
         Spacer(Modifier.width(ButtonDefaults.IconSpacing))
         Text(stringResource(label), maxLines = 1)

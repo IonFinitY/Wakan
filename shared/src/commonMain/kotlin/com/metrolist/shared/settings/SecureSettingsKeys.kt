@@ -41,4 +41,6 @@ internal val secureSettingsKeys =
         "spotifySession",
         "wakanIptvAccount",
         "wakanPcToken",
+        "wakanTvLinkPhones",
+        "wakanTvLinkTvs",
     )

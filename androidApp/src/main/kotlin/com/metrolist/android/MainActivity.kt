@@ -1,5 +1,6 @@
 package com.metrolist.android
 
+import com.metrolist.android.wakan.consumeWakanPartyRemoteIntent
 import com.metrolist.android.wakan.requestHighestRefreshRate
 import android.annotation.SuppressLint
 import android.content.Context
@@ -206,6 +207,7 @@ class MainActivity : ComponentActivity() {
                 intent
             }
         incomingIntentState.value = pendingIntent
+        consumeWakanPartyRemoteIntent(pendingIntent) // Wakan: the "party on the TV" notification
         setIntent(pendingIntent ?: Intent(this, MainActivity::class.java))
         isInPipModeState.value = isInPictureInPictureMode
         WindowCompat.enableEdgeToEdge(window)
@@ -402,6 +404,7 @@ class MainActivity : ComponentActivity() {
         incomingPlaybackSong?.cancel()
         incomingPlaybackSong = null
         setIntent(intent)
+        consumeWakanPartyRemoteIntent(intent) // Wakan: the "party on the TV" notification
         incomingIntentState.value = intent
         lifecycleScope.launch {
             if (!awaitStartup()) return@launch
