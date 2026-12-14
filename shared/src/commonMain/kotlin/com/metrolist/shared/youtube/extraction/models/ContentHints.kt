@@ -59,15 +59,16 @@ fun automaticVideoMaxHeight(
     bandwidthBps: Long = PlaybackBandwidthMeter.estimatedBandwidthBps,
     deviceMaxHeight: Int = getDeviceDisplayMaxVideoHeight(),
 ): Int {
+    // Wakan: never below 1080p while online. The estimate comes from paced SABR chunks (and is a flat
+    // 3 Mbps on mobile data before the first one), so it understates the link and used to hold videos at
+    // 720p with 1080p on offer; a real stall still steps the SABR video down.
     val bandwidthCap =
         when {
             bandwidthBps >= 15_000_000L -> 2160
             bandwidthBps >= 8_000_000L -> 1440
-            bandwidthBps >= 4_000_000L -> 1080
-            bandwidthBps >= 2_000_000L -> 720
-            else -> 480
+            else -> 1080
         }
-    // Wakan: no 720p ceiling on mobile data; the measured bandwidth alone decides.
+    // Wakan: no 720p ceiling on mobile data; the measured bandwidth alone decides above 1080p.
     val effectiveCap = if (!networkState.connected) minOf(720, bandwidthCap) else bandwidthCap
     return minOf(effectiveCap, deviceMaxHeight)
 }

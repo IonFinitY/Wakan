@@ -315,6 +315,7 @@ class App :
         LastFM.initialize(SharedBuildConfig.LASTFM_API_KEY, SharedBuildConfig.LASTFM_SECRET)
         LastFM.renderedPageLoader = LastFmGalleryBrowser::load
         playbackNetworkMonitor.start()
+        Settings.shared.applyWakanFrench()
         AppLocale.sync(this)
         legacyInstallMigration = LegacyInstallMigration(this)
         hadLegacyInstallationAtStartup = legacyInstallMigration.hasLegacyInstallation()

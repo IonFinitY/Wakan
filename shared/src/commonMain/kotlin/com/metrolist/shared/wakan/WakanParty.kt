@@ -56,6 +56,7 @@ import com.metrolist.shared.model.isNonMusicalVideo
 import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.network.createHttpClient
 import com.metrolist.shared.playback.MusicQueueEntry
+import com.metrolist.shared.playback.MusicQueueState
 import com.metrolist.shared.playback.PlayerSession
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.GlobalYouTubeRepository
@@ -70,6 +71,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -254,7 +256,23 @@ data class WakanPreviewState(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val failed: Boolean = false,
+    /** Why it failed, to say it in a few words. */
+    val problem: WakanPreviewProblem? = null,
+    /** It plays, but the headphones' volume is at zero. */
+    val headphonesSilent: Boolean = false,
 )
+
+/** Why the pre-listen cannot be heard. */
+enum class WakanPreviewProblem {
+    /** The song could not be fetched. */
+    NO_FILE,
+
+    /** The song's file would not play. */
+    CANNOT_PLAY,
+
+    /** The phone would not send the pre-listen to the headphones. */
+    NOT_IN_HEADPHONES,
+}
 
 /** The headphones pre-listen: a second player that only ever plays in the headphones. */
 interface WakanPartyPreview {
@@ -277,6 +295,11 @@ object WakanParty {
     /** Songs the DJ keeps queued after the one playing. */
     private const val AHEAD = 3
     private const val FADE_OUT_MS = 2_500L
+    private const val RESTORE_SEEK_TRIES = 4
+    private const val RESTORE_SEEK_CHECK_MS = 700L
+    private const val RESTORE_SEEK_SLACK_MS = 3_000L
+    private const val NEXT_WAIT_MS = 10_000L
+    private const val RESTORE_PAUSE_SETTLE_MS = 300L
     private const val SHORTLIST = 8
     private const val SUGGESTIONS = 12
     private const val MIN_SECONDS = 90L
@@ -350,6 +373,14 @@ object WakanParty {
     private val playedTitles = mutableSetOf<String>()
     private val dropped = mutableSetOf<String>()
 
+    // « Je n'aime pas » during a party, by id and by title: the same song comes back under other ids and artists
+    // (« James Brown » and « James Brown & The Famous Flames »), and the app's own dislikes only know the id.
+    private val refusedIds = mutableSetOf<String>()
+    private val refusedTitles = mutableSetOf<String>()
+
+    private fun refused(song: SongItem) =
+        song.id in refusedIds || titleKey(song) in refusedTitles || SongLikeState.isDisliked(song.id)
+
     /** Songs the DJ chose itself: it may swap them for others; the host's own songs stay. */
     private val chosenByDj = mutableSetOf<String>()
     private val radioCache = mutableMapOf<String, List<SongItem>>()
@@ -369,6 +400,7 @@ object WakanParty {
      * party went on elsewhere, and the music of before comes back paused.
      */
     fun leave(musicPaused: Boolean = false) {
+        stopRestore()
         startJob?.cancel()
         startJob = null
         mutableBusy.value = false
@@ -401,14 +433,17 @@ object WakanParty {
 
     private fun keepMusicBefore(session: PlayerSession) {
         val queue = session.queueState.value
-        val songs = queue.entries.map { it.song }
+        // Just after the app opened, the list of last time is only shown, not loaded in the player yet: it is kept as shown.
+        val loaded = queue.entries.isNotEmpty()
+        val songs = if (loaded) queue.entries.map { it.song } else session.queueSongs.value
+        val index = if (loaded) queue.currentIndex else session.currentMediaItemIndex.value
         musicBefore =
             if (songs.isEmpty()) {
                 null
             } else {
                 MusicBefore(
                     songs,
-                    queue.currentIndex.coerceIn(songs.indices),
+                    index.coerceIn(songs.indices),
                     session.queueTitle.value,
                     session.currentPositionMs(),
                     session.wantsPlaybackState.value,
@@ -426,29 +461,69 @@ object WakanParty {
             if (session.isPlaying.value) session.togglePlayPause()
             return
         }
-        scope.launch {
-            // Back paused: not a note of it is heard while the player loads it and starts.
-            if (paused) deck.setGain(0f)
-            deck.start(before.songs, before.title.orEmpty(), before.index)
-            val back =
-                withTimeoutOrNull(15_000) {
-                    session.queueState.first { queue ->
-                        queue.entries
-                            .getOrNull(queue.currentIndex)
-                            ?.song
-                            ?.id ==
-                            before.songs[before.index].id
+        restoreJob?.cancel()
+        restoreJob =
+            scope.launch {
+                // Back paused: the player plays what it is given, so not a note of it may be heard until it is paused.
+                val silent = paused || !before.wasPlaying
+                val songId = before.songs[before.index].id
+
+                fun stillOurs() = session.queueState.value.let { it.entries.getOrNull(it.currentIndex)?.song?.id == songId }
+                try {
+                    if (silent) deck.setGain(0f)
+                    val partyQueue = session.queueState.value
+                    deck.start(before.songs, before.title.orEmpty(), before.index)
+                    // The party's list is still the one shown for a moment, and when the party played that same song
+                    // its length already reads: a seek sent then lands on the party's player, and the song of before
+                    // starts over from 0:00. So it waits for the list of before to be in, and its song to be loaded.
+                    withTimeoutOrNull(5_000) { session.queueState.first { it != partyQueue } }
+                    withTimeoutOrNull(15_000) { session.queueState.first { stillOurs() } } ?: return@launch
+                    coroutineScope {
+                        // Another song or list played meanwhile, from anywhere in the app, is left alone.
+                        val watch =
+                            launch {
+                                while (true) {
+                                    session.queueState.first { !stillOurs() }
+                                    delay(RESTORE_PAUSE_SETTLE_MS)
+                                    if (!stillOurs()) this@coroutineScope.cancel()
+                                }
+                            }
+                        withTimeoutOrNull(15_000) {
+                            if (before.positionMs <= 0) return@withTimeoutOrNull
+                            // A seek made while the song still loads can be dropped: made again until the place holds.
+                            repeat(RESTORE_SEEK_TRIES) {
+                                session.isPlaybackLoading.first { !it }
+                                session.duration.first { it > 0 }
+                                session.seekTo(before.positionMs)
+                                delay(RESTORE_SEEK_CHECK_MS)
+                                if (session.currentPositionMs() >= before.positionMs - RESTORE_SEEK_SLACK_MS) return@withTimeoutOrNull
+                            }
+                        }
+                        if (silent) {
+                            // Paused before the party, it comes back paused: the player asked to play while it loaded.
+                            withTimeoutOrNull(5_000) { session.wantsPlaybackState.first { it } }
+                            if (session.wantsPlaybackState.value) session.togglePlayPause()
+                            // The volume comes back only once nothing plays any more, and the place played meanwhile
+                            // is undone.
+                            withTimeoutOrNull(5_000) { session.isPlaying.first { !it } }
+                            delay(RESTORE_PAUSE_SETTLE_MS)
+                            if (before.positionMs > 0 && !session.isPlaying.value) session.seekTo(before.positionMs)
+                        }
+                        watch.cancel()
                     }
-                    session.duration.first { it > 0 }
+                } finally {
+                    if (silent) deck.setGain(1f)
+                    if (restoreJob === coroutineContext[Job]) restoreJob = null
                 }
-            if (back != null && before.positionMs > 0) session.seekTo(before.positionMs)
-            // Paused before the party, it comes back paused: the player asked to play while it was still loading.
-            if (!before.wasPlaying || paused) {
-                withTimeoutOrNull(5_000) { session.wantsPlaybackState.first { it } }
-                if (session.wantsPlaybackState.value) session.togglePlayPause()
             }
-            if (paused) deck.setGain(1f)
-        }
+    }
+
+    /** The music of before coming back after a party; stopped by any new party or song played from it. */
+    private var restoreJob: Job? = null
+
+    private fun stopRestore() {
+        restoreJob?.cancel()
+        restoreJob = null
     }
 
     private val mutableEditing = MutableStateFlow(false)
@@ -538,6 +613,7 @@ object WakanParty {
         mix: WakanPartyMix = WakanPartyMix.MINE_AND_NEW,
     ) {
         val deck = deck ?: return
+        stopRestore()
         startJob?.cancel()
         mutableBusy.value = true
         startJob =
@@ -568,7 +644,9 @@ object WakanParty {
                     Settings.shared.wakanPartyMix = mix.name
                     mutableMoment.value = moment
                     if (!restarting) keepMusicBefore(session)
-                    stopDj()
+                    // The party's speaker is kept: giving it up and back built the song's track twice (a gap, and
+                    // a moment on the phone's own choice, the host's headphones).
+                    stopDj(keepOutput = true)
                     // Changed during the party: the songs already played are still not played again.
                     if (!restarting) {
                         played.clear()
@@ -703,6 +781,7 @@ object WakanParty {
                 }
                 found
             } ?: return false
+        stopRestore()
         startJob?.cancel()
         startJob = null
         val session = deck.session
@@ -830,6 +909,7 @@ object WakanParty {
     /** "Play now": the host's song comes in after a fade, never a hard cut. */
     fun playNow(song: SongItem) {
         val deck = deck ?: return
+        stopRestore()
         scope.launch {
             if (putNext(deck.session, song)) transition { fadeToNext(deck) }
         }
@@ -843,13 +923,48 @@ object WakanParty {
         val deck = deck ?: return
         val session = deck.session
         if (!SongLikeState.isDisliked(entry.song.id)) session.toggleDislike(entry.song)
+        refusedIds += entry.song.id
+        refusedTitles += titleKey(entry.song)
         if (entry.key == session.currentQueueEntry()?.key) skip() else remove(entry)
+        // Another version of it already lined up goes too.
+        val queue = session.queueState.value
+        val again =
+            queue.entries
+                .drop(queue.currentIndex + 1)
+                .filter { it.key != entry.key && it.song.id in chosenByDj && refused(it.song) }
+                .map { it.key }
+                .toSet()
+        if (again.isNotEmpty()) session.removeQueueEntries(again)
     }
 
-    /** Skips the song playing, with a fade. */
+    private val mutableSkipPending = MutableStateFlow(false)
+
+    /** « Passer » pressed before the DJ had a next song: it is kept, and the song changes as soon as one is there. */
+    val skipPending: StateFlow<Boolean> = mutableSkipPending.asStateFlow()
+
+    private var pendingSkipJob: Job? = null
+
+    /** Skips the song playing, with a fade; with nothing lined up yet, as soon as the DJ has the next one. */
     fun skip() {
         val deck = deck ?: return
-        transition { fadeToNext(deck) }
+        val session = deck.session
+        if (hasNext(session)) {
+            transition { fadeToNext(deck) }
+            return
+        }
+        if (pendingSkipJob?.isActive == true) return
+        val leaving = session.currentQueueEntry()?.key
+        mutableSkipPending.value = true
+        pendingSkipJob =
+            scope.launch {
+                try {
+                    // The song plays on at its volume meanwhile; once it has changed by itself, the press is done.
+                    val queue = session.queueState.first { hasNext(it) || it.entries.getOrNull(it.currentIndex)?.key != leaving }
+                    if (queue.entries.getOrNull(queue.currentIndex)?.key == leaving) transition { fadeToNext(deck) }
+                } finally {
+                    mutableSkipPending.value = false
+                }
+            }
     }
 
     /** One song change at a time: a skip during a fade-out would skip the song coming in too. */
@@ -953,7 +1068,7 @@ object WakanParty {
             emptyList()
         }
 
-    private fun stopDj() {
+    private fun stopDj(keepOutput: Boolean = false) {
         loopJob?.cancel()
         loopJob = null
         suggestionsJob?.cancel()
@@ -962,8 +1077,11 @@ object WakanParty {
         mixJob = null
         transitionJob?.cancel()
         transitionJob = null
+        pendingSkipJob?.cancel()
+        pendingSkipJob = null
+        mutableSkipPending.value = false
         mutableSuggestions.value = emptyList()
-        if (mutableRunning.value) deck?.onActiveChanged(false)
+        if (mutableRunning.value && !keepOutput) deck?.onActiveChanged(false)
         mutableRunning.value = false
         deck?.setGain(1f)
         restoreCrossfade()
@@ -999,6 +1117,9 @@ object WakanParty {
                     .collect { (position, duration) ->
                         val entry = session.currentQueueEntry() ?: return@collect
                         if (entry.key == leftEntry || !session.isPlaying.value) return@collect
+                        // Nothing lined up yet (the DJ is still choosing, as just after the start): leaving now would
+                        // run off the end of the list and stop the music. It leaves once a next song is there.
+                        if (!hasNext(session)) return@collect
                         val point = mixOutPoint(entry.song, duration) ?: return@collect
                         if (position < point) return@collect
                         val blend = mutableKind.value.blendMs
@@ -1014,6 +1135,9 @@ object WakanParty {
                     .distinctUntilChanged { old, new -> old.first?.id == new.first?.id && old.second == new.second }
                     .collectLatest { (song, _) ->
                         if (song == null) return@collectLatest
+                        // Every song that plays counts as played, also one skipped while the DJ was still choosing.
+                        played += song.id
+                        playedTitles += titleKey(song)
                         mutableSuggestions.value = emptyList()
                         val lined = session.queueState.value.entries
                         val queued = lined.mapTo(mutableSetOf()) { it.song.id }
@@ -1103,6 +1227,9 @@ object WakanParty {
     }
 
     private suspend fun fadeToNext(deck: WakanPartyDeck) {
+        // Nothing lined up yet (the DJ is still choosing): the song plays on at its volume until a next one is there,
+        // and nothing changes when none comes.
+        withTimeoutOrNull(NEXT_WAIT_MS) { deck.session.queueState.first { hasNext(it) } } ?: return
         // A real blend of the two songs when the next one is loaded (it loads in a moment after a change).
         val blend = mutableKind.value.blendMs
         if (deck.blends) {
@@ -1114,6 +1241,10 @@ object WakanParty {
         fadeOut(deck, FADE_OUT_MS)
     }
 
+    private fun hasNext(queue: MusicQueueState) = queue.currentIndex in 0 until queue.entries.lastIndex
+
+    private fun hasNext(session: PlayerSession) = hasNext(session.queueState.value)
+
     private suspend fun fadeOut(
         deck: WakanPartyDeck,
         fadeMs: Long,
@@ -1124,6 +1255,9 @@ object WakanParty {
                 deck.setGain(1f - step.toFloat() / steps)
                 delay(fadeMs / steps)
             }
+            // The next song may have been taken off during the fade: a skip past the last one would stop the music,
+            // so the song comes back instead of a long silence.
+            if (!hasNext(deck.session)) return
             deck.session.skipToNext()
             delay(400)
         } finally {
@@ -1192,8 +1326,9 @@ object WakanParty {
         val candidates =
             scores.entries
                 .asSequence()
-                .filter { it.key !in exclude && !SongLikeState.isDisliked(it.key) }
+                .filter { it.key !in exclude }
                 .mapNotNull { songs[it.key]?.let { song -> song to it.value } }
+                .filterNot { (song, _) -> refused(song) }
                 .filter { (song, _) -> titleKey(song) !in avoidTitles }
                 .filter { (song, _) -> song.artists.none { it.name.lowercase() in recentArtists } }
                 .sortedByDescending { it.second }
@@ -1218,7 +1353,7 @@ object WakanParty {
         val candidates =
             from
                 .asSequence()
-                .filter { it.id !in exclude && it.id != previous?.id && !SongLikeState.isDisliked(it.id) }
+                .filter { it.id !in exclude && it.id != previous?.id && !refused(it) }
                 .filter { titleKey(it) !in avoidTitles }
                 .filter { song -> song.artists.none { it.name.lowercase() in recentArtists } }
                 .map { it to Random.nextDouble(0.5, 1.0) }

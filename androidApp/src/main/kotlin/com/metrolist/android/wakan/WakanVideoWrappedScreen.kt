@@ -119,6 +119,7 @@ fun WakanVideoWrappedCard(
 fun WakanVideoWrappedScreen(
     onNavigateBack: () -> Unit,
     onOpenVideo: (WakanVideo) -> Unit,
+    onOpenChannel: (String) -> Unit,
 ) {
     val year = currentYear()
     val wrapped by produceState<WakanVideoWrapped?>(null, year) {
@@ -160,6 +161,7 @@ fun WakanVideoWrappedScreen(
                                 subtitle =
                                     formatWatchTime(channel.watchedMs) + " • " +
                                         pluralStringResource(Res.plurals.wakan_video_wrapped_channel_videos, channel.videoCount, channel.videoCount),
+                                onClick = channel.id?.let { id -> { onOpenChannel(id) } },
                             )
                         }
                     }

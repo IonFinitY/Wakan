@@ -60,7 +60,11 @@ fun EntryProviderScope<NavKey>.wakanVideoEntries(
                 title,
                 subtitles,
                 ->
-                navigator.navigate(Screen.TvVodPlayer(id, episode, extension, title, subtitles))
+                val target = Screen.TvVodPlayer(id, episode, extension, title, subtitles)
+                // The same film, left playing or paused out of sight: it plays on, without a second tap.
+                val reopening = WakanTvPlaying.route == target
+                navigator.navigate(target)
+                if (reopening) WakanTvPlaying.resume()
             },
         )
     }
@@ -149,6 +153,7 @@ fun EntryProviderScope<NavKey>.wakanVideoEntries(
                 playerConnection?.playVideos(listOf(video))
                 navigator.navigate(Screen.VideoWatch(video.id))
             },
+            onOpenChannel = { navigator.navigate(Screen.VideoChannel(it)) },
         )
     }
 }

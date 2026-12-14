@@ -15,6 +15,8 @@
     <string name="wakan_empty">Nothing to show here yet.</string>
     <string name="wakan_subscribe">Subscribe</string>
     <string name="wakan_subscribed">Subscribed</string>
+    <string name="wakan_unsubscribe_confirm">Unsubscribe from %1$s?</string>
+    <string name="wakan_unsubscribe_confirm_channel">Unsubscribe from this channel?</string>
     <string name="wakan_like">Like</string>
     <string name="wakan_dislike">Dislike</string>
     <string name="wakan_up_next">Up next</string>
@@ -127,6 +129,7 @@
     <string name="wakan_iptv_recently_added">Recently added</string>
     <string name="wakan_iptv_no_results">Nothing found</string>
     <string name="wakan_iptv_play">Play</string>
+    <string name="wakan_iptv_resume_at">Resume at %1$s</string>
     <string name="wakan_iptv_season">Season %1$d</string>
     <string name="wakan_iptv_director">Directed by %1$s</string>
     <string name="wakan_iptv_episode">%1$d. %2$s</string>
@@ -185,7 +188,7 @@
         <item quantity="other">Your subscription allows %1$d screens at a time, and they are all in use elsewhere.</item>
     </plurals>
     <string name="wakan_radio_started">Radio started: songs like “%1$s” come next.</string>
-    <string name="wakan_continue_watching_remove">Remove from Continue</string>
+    <string name="wakan_continue_watching_remove">Remove from Continue watching</string>
     <string name="wakan_iptv_subtitle_label">French %1$d (internet)</string>
     <string name="wakan_eq_line">Headphones: %1$s</string>
     <string name="wakan_eq_line_applied">Headphones: %1$s — AutoEQ profile applied</string>
@@ -206,6 +209,9 @@
     <string name="wakan_send_remote_title">On %1$s</string>
     <string name="wakan_send_search_off">Looking for TVs is turned off.</string>
     <string name="wakan_sub_sync_title">Subtitle timing</string>
+    <string name="wakan_subtitles_off">Off</string>
+    <string name="wakan_backup_saved_in">Saved as “%1$s” in the %2$s folder of the phone.</string>
+    <string name="wakan_backup_saved">Saved as “%1$s”.</string>
     <string name="wakan_sub_sync_desc">Text shows before the voice: choose Later. Text shows after the voice: choose Earlier.</string>
     <string name="wakan_sub_sync_earlier">Earlier</string>
     <string name="wakan_sub_sync_later">Later</string>
@@ -259,6 +265,8 @@
     <string name="wakan_search_hint">Search music</string>
     <string name="wakan_search_hint_videos">Search videos</string>
     <string name="wakan_search_hint_tv">Search channels, films, series</string>
+    <string name="wakan_search_hint_all">Search music, videos and TV</string>
+    <string name="wakan_search_hint_all_no_tv">Search music and videos</string>
     <string name="wakan_search_all">All</string>
     <string name="wakan_search_music">Music</string>
     <string name="wakan_search_videos">Videos</string>
@@ -280,7 +288,7 @@
     <string name="wakan_type_tv_series">TV · series</string>
     <string name="wakan_type_tv_episode">TV · episode</string>
     <string name="wakan_type_phone">Phone</string>
-    <string name="wakan_resume">Continue</string>
+    <string name="wakan_resume">Continue watching</string>
     <string name="wakan_resume_left_minutes">%1$s min left</string>
     <string name="wakan_resume_left_hours">%1$s h %2$s left</string>
     <string name="wakan_search_filter_all_music">All music</string>
@@ -335,7 +343,7 @@
     <string name="wakan_party_listen">Listen in the headphones</string>
     <string name="wakan_party_remove">Change it</string>
     <string name="wakan_party_headphones_on">Pre-listen in %1$s</string>
-    <string name="wakan_party_headphones_none">Plug in your headphones (USB-C) to listen to a song before the guests.</string>
+    <string name="wakan_party_headphones_none">Plug in wired or USB-C headphones to listen to a song before the guests. Bluetooth earbuds can’t: Android would send the party to them too.</string>
     <string name="wakan_party_preview_loading">Getting the song ready…</string>
     <string name="wakan_party_preview_failed">This song cannot be pre-listened to. Choose another one or put it next.</string>
     <string name="wakan_party_lock">Lock</string>
@@ -438,6 +446,10 @@
     <!-- Wakan: the equalizer per device's own screen (step 4). -->
     <string name="wakan_eq_screen_on">Equalizer per device</string>
     <string name="wakan_eq_screen_on_desc">Each pair of headphones, speaker or car gets its own sound, set up by itself.</string>
+    <string name="wakan_remaster_on">Remaster auto</string>
+    <string name="wakan_remaster_on_desc">Listens to each song and brings its tone toward a modern, full sound, at the same loudness. Works on every device.</string>
+    <string name="wakan_remaster_intensity">Intensity: %1$d%</string>
+    <string name="wakan_remaster_intensity_desc">100% is the setting you chose by ear. Higher pushes the correction further.</string>
     <string name="wakan_eq_screen_waiting">Waiting for the audio output…</string>
     <string name="wakan_eq_screen_playing">Playing on</string>
     <string name="wakan_eq_screen_type_note">The settings of the chosen type replace the current curve.</string>
@@ -531,4 +543,10 @@
     <string name="wakan_party_remote_channel_desc">While the TV plays a party handed over by this phone.</string>
     <string name="wakan_party_remote_notice">Tap to control it: skip, add a song, pause.</string>
     <string name="wakan_party_remote_add">Add a song</string>
+    <string name="wakan_party_preview_no_file">This song could not be fetched. Check the connection, or choose another one.</string>
+    <string name="wakan_party_preview_not_routed">The phone would not play the pre-listen in the headphones. The party goes on as before.</string>
+    <string name="wakan_party_preview_volume_zero">The headphones volume is at zero: pause the party for a moment and turn it up with the volume buttons.</string>
+    <string name="wakan_updates_pc_not_published">No PC updates are published</string>
+    <string name="wakan_updates_pc_not_published_desc">Wakan releases only carry the phone app. To update this computer, install the new version by hand.</string>
+    <string name="wakan_party_skip_pending">DJ is picking…</string>
 </resources>

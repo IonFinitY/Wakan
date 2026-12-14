@@ -927,7 +927,7 @@ private fun FullscreenVideoControls(
                             if (!isListenTogetherGuest) {
                                 {
                                     onUserInteract()
-                                    PlayerState.toggleShuffle()
+                                    PlayerState.tapShuffle()
                                 }
                             } else {
                                 null

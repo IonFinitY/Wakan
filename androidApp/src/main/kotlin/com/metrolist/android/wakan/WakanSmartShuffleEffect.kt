@@ -30,6 +30,9 @@ import org.jetbrains.compose.resources.getString
 private const val OWN_SONGS_PER_SUGGESTION = 3
 private const val RADIO_CANDIDATES = 15
 
+/** Songs remembered as just played: enough for a few Previous, never a whole pass of a looping queue. */
+private const val RECENT_SONGS = 10
+
 /**
  * Runs smart shuffle for as long as playback lives (see [WakanPlaybackFollowers]): while shuffle and
  * smart shuffle are both on, puts a song recommended from what is playing right after every few of the
@@ -51,6 +54,10 @@ internal suspend fun followSmartShuffle(
         // Songs this session slipped in, so they never count as the user's own and are not suggested twice.
         val suggested = mutableSetOf<String>()
         val radioCache = mutableMapOf<String, List<SongItem>>()
+        // Songs just counted: going back with Previous replays them, and a replay must neither count again nor
+        // bring a suggestion, or suggestions bunch up. Only the last few: once the queue loops (repeat-all, a short
+        // list), its songs count again and suggestions keep coming.
+        val recentlyPlayed = ArrayDeque<String>()
         var ownSinceSuggestion = 0
         combine(
             WakanSmartShuffle.enabled,
@@ -62,9 +69,18 @@ internal suspend fun followSmartShuffle(
                 if (!active || song == null) {
                     // Shuffle turned off by any means ends smart shuffle too.
                     if (smart && !playerConnection.shuffleModeEnabled.value) WakanSmartShuffle.onShuffleTap(shuffleOn = false)
-                    ownSinceSuggestion = OWN_SONGS_PER_SUGGESTION
+                    // A gap between two songs (song briefly null) must not bring the next suggestion forward.
+                    if (!active) {
+                        ownSinceSuggestion = OWN_SONGS_PER_SUGGESTION
+                        recentlyPlayed.clear()
+                    }
                     return@collect
                 }
+                // Shorter than the queue, so a song comes back as new on the next pass of the loop.
+                val window = (playerConnection.queueSnapshot.value.displayedItems.size - 1).coerceIn(1, RECENT_SONGS)
+                if (song.id in recentlyPlayed.takeLast(window)) return@collect
+                recentlyPlayed.addLast(song.id)
+                if (recentlyPlayed.size > RECENT_SONGS) recentlyPlayed.removeFirst()
                 // The phone's own songs have nothing YouTube can suggest from, and their address must never reach it.
                 if (WakanLocalIds.isLocal(song.id)) {
                     ownSinceSuggestion = 0

@@ -8,6 +8,8 @@
 package com.metrolist.android.ui.screens
 
 import com.metrolist.android.wakan.WakanPlaybackStart
+import com.metrolist.android.wakan.WakanSearch
+import com.metrolist.android.wakan.WakanSearchType
 import com.metrolist.android.wakan.WakanSearchFrame
 import com.metrolist.android.wakan.wakanSearchText
 import android.app.Activity
@@ -48,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -286,6 +289,12 @@ fun SearchScreen(
         searchViewModel.shared.resetSearch()
     }
 
+    // Wakan: Back on the results leaves the search in one press, not through its empty page first.
+    val leaveSearch = {
+        returnToMainSearch()
+        WakanSearch.leave(navigator)
+    }
+
     LaunchedEffect(Unit) {
         searchViewModel.shared.refreshSearchHistory()
     }
@@ -338,12 +347,16 @@ fun SearchScreen(
         }
     }
 
+    // Wakan: the TV part's searches are kept apart from the music's history.
+    SideEffect { searchViewModel.shared.keepsHistory = WakanSearch.part != WakanSearchType.TV }
+
     val submitSearch: (String) -> Unit = { searchText ->
         val normalized = searchText.trim()
         if (normalized.isNotEmpty()) {
             keyboardController?.hide()
             focusManager.clearFocus(force = true)
             if (!routeYouTubeUrl(normalized)) {
+                WakanSearch.submitted(normalized)
                 isResultsPage = true
                 searchViewModel.shared.onQueryChange(normalized)
                 searchViewModel.shared.searchQuery(normalized)
@@ -426,7 +439,7 @@ fun SearchScreen(
                 targetState = isResultsPage,
                 previousState = false,
                 backEnabled = isResultsPage,
-                onBack = returnToMainSearch,
+                onBack = leaveSearch,
                 modifier = Modifier.fillMaxSize(),
             ) { submitted ->
                 Column(
@@ -446,7 +459,7 @@ fun SearchScreen(
                     SearchScreen(
                         uiState =
                             if (submitted || !isResultsPage) {
-                                searchUiState
+                                WakanSearch.recentFor(searchUiState) // Wakan: from the TV part, its own searches
                             } else {
                                 searchUiState.copy(
                                     query = "",
@@ -458,7 +471,7 @@ fun SearchScreen(
                         text = wakanSearchText(searchScreenText()),
                         onQueryChange = searchViewModel.shared::onQueryChange,
                         onSearch = submitSearch,
-                        onBack = returnToMainSearch,
+                        onBack = leaveSearch,
                         onVideoItemClick = { item ->
                             dismissKeyboardAndFocus()
                             if (item is SongItem) {
@@ -520,8 +533,8 @@ fun SearchScreen(
                             focusRequester.requestFocus()
                             keyboardController?.show()
                         },
-                        onRemoveHistoryItem = searchViewModel.shared::removeSearchHistoryItem,
-                        onClearHistory = searchViewModel.shared::clearSearchHistory,
+                        onRemoveHistoryItem = { if (!WakanSearch.forgot(it)) searchViewModel.shared.removeSearchHistoryItem(it) },
+                        onClearHistory = { if (!WakanSearch.forgot(null)) searchViewModel.shared.clearSearchHistory() },
                         onRemoveRecentItem = searchViewModel.shared::removeRecentPlayedSearchSong,
                         onClearRecentItems = searchViewModel.shared::clearRecentPlayedSearchSongs,
                         onFilterSelected = { filter ->

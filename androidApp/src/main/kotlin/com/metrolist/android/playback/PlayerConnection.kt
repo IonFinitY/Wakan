@@ -1262,6 +1262,8 @@ class PlayerConnection(
 
     /** Wakan party mode: keeps the party on the speaker while headphones pre-listen; null gives the choice back to Android. */
     fun setWakanPartyOutput(device: AudioDeviceInfo?) {
+        // A party started just after the app opens comes before the player: dropped, it played in the host's headphones.
+        if (deferUntilConnected { setWakanPartyOutput(device) }) return
         musicService?.player?.setPreferredDevice(device)
     }
 

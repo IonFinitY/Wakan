@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -78,6 +80,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -88,6 +91,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -95,6 +100,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.close
@@ -144,12 +150,16 @@ import com.metrolist.shared.generated.resources.wakan_party_preset_french
 import com.metrolist.shared.generated.resources.wakan_party_preset_hits
 import com.metrolist.shared.generated.resources.wakan_party_preview_failed
 import com.metrolist.shared.generated.resources.wakan_party_preview_loading
+import com.metrolist.shared.generated.resources.wakan_party_preview_no_file
+import com.metrolist.shared.generated.resources.wakan_party_preview_not_routed
+import com.metrolist.shared.generated.resources.wakan_party_preview_volume_zero
 import com.metrolist.shared.generated.resources.wakan_party_remove
 import com.metrolist.shared.generated.resources.wakan_party_search
 import com.metrolist.shared.generated.resources.wakan_party_seed
 import com.metrolist.shared.generated.resources.wakan_party_seed_desc
 import com.metrolist.shared.generated.resources.wakan_party_seed_optional
 import com.metrolist.shared.generated.resources.wakan_party_skip
+import com.metrolist.shared.generated.resources.wakan_party_skip_pending
 import com.metrolist.shared.generated.resources.wakan_party_start
 import com.metrolist.shared.generated.resources.wakan_party_stay
 import com.metrolist.shared.generated.resources.wakan_party_title
@@ -180,7 +190,24 @@ private val WIDE_LAYOUT = 840.dp
 
 /** Where the remote is, drawn in the party's colour: every control is reached with the arrows. */
 @Composable
-internal fun Modifier.partyFocus(shape: Shape = RoundedCornerShape(16.dp)): Modifier = tvFocusHighlight(shape, color = PartyFocus)
+internal fun Modifier.partyFocus(shape: Shape = RoundedCornerShape(16.dp)): Modifier {
+    // The ring is drawn around the control: a list scrolls the control into view with room for the ring,
+    // or the ring is cut at the list's edge (the last chips of a list, reached with the keyboard).
+    val requester = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    val room = with(LocalDensity.current) { FocusRingRoom.toPx() }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    return this
+        .onSizeChanged { size = it }
+        .bringIntoViewRequester(requester)
+        .onFocusChanged { state ->
+            if (state.isFocused) {
+                scope.launch { requester.bringIntoView(Rect(-room, -room, size.width + room, size.height + room)) }
+            }
+        }.tvFocusHighlight(shape, color = PartyFocus)
+}
+
+private val FocusRingRoom = 12.dp
 
 /** Material Symbols "celebration": the party mode's own mark. */
 val WakanPartyIcon: ImageVector by lazy {
@@ -909,10 +936,16 @@ private fun NowPlaying(
                         tint = PartyText,
                     )
                 }
+                // Pressed before the DJ has the next song: kept, and said so until the song changes.
+                val skipPending by WakanParty.skipPending.collectAsState()
                 FilledTonalButton(onClick = WakanParty::skip, modifier = Modifier.partyFocus(CircleShape)) {
-                    Icon(MetrolistIcons.Rounded.SkipNext, contentDescription = null)
+                    if (skipPending) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(MetrolistIcons.Rounded.SkipNext, contentDescription = null)
+                    }
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(Res.string.wakan_party_skip))
+                    Text(stringResource(if (skipPending) Res.string.wakan_party_skip_pending else Res.string.wakan_party_skip), maxLines = 1)
                 }
             }
         }
@@ -958,7 +991,13 @@ private fun PreviewDock() {
             when {
                 state.failed -> {
                     Text(
-                        stringResource(Res.string.wakan_party_preview_failed),
+                        stringResource(
+                            when (state.problem) {
+                                WakanPreviewProblem.NO_FILE -> Res.string.wakan_party_preview_no_file
+                                WakanPreviewProblem.NOT_IN_HEADPHONES -> Res.string.wakan_party_preview_not_routed
+                                WakanPreviewProblem.CANNOT_PLAY, null -> Res.string.wakan_party_preview_failed
+                            },
+                        ),
                         color = PartyAccent,
                         modifier = Modifier.padding(vertical = 8.dp),
                     )
@@ -991,6 +1030,13 @@ private fun PreviewDock() {
                             color = PartyDim,
                             style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier.padding(start = 8.dp, end = 8.dp),
+                        )
+                    }
+                    if (state.headphonesSilent) {
+                        Text(
+                            stringResource(Res.string.wakan_party_preview_volume_zero),
+                            color = PartyAccent,
+                            modifier = Modifier.padding(bottom = 6.dp),
                         )
                     }
                 }
@@ -1158,6 +1204,7 @@ private val SearchPresets =
         Res.string.wakan_party_preset_hits,
     )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SearchBlock(
     autoFocus: Boolean,
@@ -1202,8 +1249,9 @@ private fun SearchBlock(
     Column {
         if (presets) {
             val labels = SearchPresets.map { stringResource(it) }
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            // On lines of their own when they do not fit: a row scrolled sideways hides the last ones from a mouse.
+            FlowRow(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 labels.forEach { label ->

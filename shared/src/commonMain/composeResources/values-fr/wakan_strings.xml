@@ -14,6 +14,8 @@
     <string name="wakan_empty">Rien à afficher pour l'instant.</string>
     <string name="wakan_subscribe">S'abonner</string>
     <string name="wakan_subscribed">Abonné</string>
+    <string name="wakan_unsubscribe_confirm">Se désabonner de %1$s ?</string>
+    <string name="wakan_unsubscribe_confirm_channel">Se désabonner de cette chaîne ?</string>
     <string name="wakan_like">J'aime</string>
     <string name="wakan_dislike">Je n'aime pas</string>
     <string name="wakan_up_next">À suivre</string>
@@ -126,6 +128,7 @@
     <string name="wakan_iptv_recently_added">Ajoutés récemment</string>
     <string name="wakan_iptv_no_results">Rien trouvé</string>
     <string name="wakan_iptv_play">Lecture</string>
+    <string name="wakan_iptv_resume_at">Reprendre à %1$s</string>
     <string name="wakan_iptv_season">Saison %1$d</string>
     <string name="wakan_iptv_director">Réalisé par %1$s</string>
     <string name="wakan_iptv_episode">%1$d. %2$s</string>
@@ -205,6 +208,9 @@
     <string name="wakan_send_remote_title">Sur %1$s</string>
     <string name="wakan_send_search_off">La recherche des télés est désactivée.</string>
     <string name="wakan_sub_sync_title">Synchro des sous-titres</string>
+    <string name="wakan_subtitles_off">Désactivés</string>
+    <string name="wakan_backup_saved_in">Enregistrée sous « %1$s » dans le dossier %2$s du téléphone.</string>
+    <string name="wakan_backup_saved">Enregistrée sous « %1$s ».</string>
     <string name="wakan_sub_sync_desc">Le texte arrive avant la voix : choisis Plus tard. Il arrive après la voix : choisis Plus tôt.</string>
     <string name="wakan_sub_sync_earlier">Plus tôt</string>
     <string name="wakan_sub_sync_later">Plus tard</string>
@@ -258,6 +264,8 @@
     <string name="wakan_search_hint">Chercher de la musique</string>
     <string name="wakan_search_hint_videos">Chercher des vidéos</string>
     <string name="wakan_search_hint_tv">Chercher chaînes, films, séries</string>
+    <string name="wakan_search_hint_all">Chercher musique, vidéos et TV</string>
+    <string name="wakan_search_hint_all_no_tv">Chercher musique et vidéos</string>
     <string name="wakan_search_all">Tout</string>
     <string name="wakan_search_music">Musique</string>
     <string name="wakan_search_videos">Vidéos</string>
@@ -334,7 +342,7 @@
     <string name="wakan_party_listen">Écouter dans le casque</string>
     <string name="wakan_party_remove">En mettre un autre</string>
     <string name="wakan_party_headphones_on">Pré-écoute dans %1$s</string>
-    <string name="wakan_party_headphones_none">Branche ton casque (USB-C) pour écouter un morceau avant les invités.</string>
+    <string name="wakan_party_headphones_none">Branche un casque filaire ou USB-C pour écouter un morceau avant les invités. Pas d’écouteurs Bluetooth : Android y enverrait aussi la soirée.</string>
     <string name="wakan_party_preview_loading">Préparation du morceau…</string>
     <string name="wakan_party_preview_failed">Ce morceau ne peut pas être pré-écouté. Choisis-en un autre, ou mets-le ensuite.</string>
     <string name="wakan_party_lock">Verrouiller</string>
@@ -437,6 +445,10 @@
     <!-- Wakan : l'écran de l'égaliseur par appareil (étape 4). -->
     <string name="wakan_eq_screen_on">Égaliseur par appareil</string>
     <string name="wakan_eq_screen_on_desc">Chaque casque, enceinte ou voiture a son propre son, réglé tout seul.</string>
+    <string name="wakan_remaster_on">Remaster auto</string>
+    <string name="wakan_remaster_on_desc">Écoute chaque morceau et rapproche sa couleur d'un son moderne et plein, au même volume. Marche sur tous les appareils.</string>
+    <string name="wakan_remaster_intensity">Intensité : %1$d %</string>
+    <string name="wakan_remaster_intensity_desc">100 % est le réglage que tu as choisi à l'oreille. Plus haut, la correction va plus loin.</string>
     <string name="wakan_eq_screen_waiting">En attente de la sortie audio…</string>
     <string name="wakan_eq_screen_playing">Lecture sur</string>
     <string name="wakan_eq_screen_type_note">Les réglages du type choisi remplacent la courbe actuelle.</string>
@@ -530,4 +542,10 @@
     <string name="wakan_party_remote_channel_desc">Pendant que la télé joue une soirée confiée par ce téléphone.</string>
     <string name="wakan_party_remote_notice">Touche pour la piloter : passer, ajouter un morceau, pause.</string>
     <string name="wakan_party_remote_add">Ajouter un morceau</string>
+    <string name="wakan_party_preview_no_file">Ce morceau n'a pas pu être chargé. Vérifie la connexion, ou choisis-en un autre.</string>
+    <string name="wakan_party_preview_not_routed">Le téléphone n'a pas voulu jouer la pré-écoute dans le casque. La soirée continue comme avant.</string>
+    <string name="wakan_party_preview_volume_zero">Le volume du casque est à zéro : mets la soirée en pause un instant et monte-le avec les boutons de volume.</string>
+    <string name="wakan_updates_pc_not_published">Aucune mise à jour publiée pour le PC</string>
+    <string name="wakan_updates_pc_not_published_desc">Les versions de Wakan ne contiennent que l’application du téléphone. Pour mettre à jour cet ordinateur, installez la nouvelle version à la main.</string>
+    <string name="wakan_party_skip_pending">Le DJ choisit…</string>
 </resources>

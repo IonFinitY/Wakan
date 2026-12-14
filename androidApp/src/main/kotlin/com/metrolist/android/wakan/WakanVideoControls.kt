@@ -16,7 +16,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -58,6 +62,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
@@ -77,8 +82,11 @@ import com.metrolist.shared.generated.resources.play
 import com.metrolist.shared.generated.resources.playback_speed
 import com.metrolist.shared.generated.resources.previous
 import com.metrolist.shared.generated.resources.settings
+import com.metrolist.shared.generated.resources.subtitles
 import com.metrolist.shared.generated.resources.wakan_seek_seconds
+import com.metrolist.shared.generated.resources.wakan_subtitles_off
 import com.metrolist.shared.settings.MusicVideoQuality
+import com.metrolist.shared.settings.targetHeight
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.tv.tvFocusHighlight
@@ -93,15 +101,16 @@ import java.text.NumberFormat
 private const val SEEK_STEP_MS = 10_000L
 private const val DOUBLE_TAP_MS = 300L
 private const val SEEK_CHAIN_MS = 900L
-private const val CONTROLS_SHOWN_MS = 3_000L
+private const val CONTROLS_SHOWN_MS = 5_000L
 private const val FOCUS_TRIES = 10
 private const val FOCUS_TRY_MS = 100L
 
 /**
- * Wakan's video controls, the same over every video (YouTube, the phone's own, IPTV films): a tap
- * pauses or resumes and shows them (they fade out while playing), a double tap on the left or right
- * skips 10 s, and further quick taps on that side skip faster (20 s, then 30 s a tap). Swipes move
- * through the video (sideways), set the sound (right half) or the brightness (left half).
+ * Wakan's video controls, the same over every video (YouTube, the phone's own, IPTV films): a tap shows
+ * them (they fade out after 5 s while playing) or, when shown, hides them; only their centre button pauses, so a tap
+ * aimed at a hidden button never stops the video. A double tap on the left or right skips 10 s, and further
+ * quick taps on that side skip faster (20 s, then 30 s a tap). Swipes move through the video (sideways),
+ * set the sound (right edge) or the brightness (left edge).
  *
  * With a remote: OK pauses or resumes, left/right skip, up/down show the controls then go into them,
  * back leaves them; [onTimingShortcut] (subtitle timing) answers the menu or subtitles key, or OK held.
@@ -118,6 +127,8 @@ fun WakanVideoControls(
     /** Shown with the controls, before the title (players that are always full screen). */
     onBack: (() -> Unit)? = null,
     onTimingShortcut: (() -> Unit)? = null,
+    /** A YouTube video: its subtitles are offered in the settings and shown over the picture. */
+    captionsVideoId: String? = null,
     /** More buttons at the top right, before the settings; [onUse] keeps the controls shown. */
     actions: @Composable RowScope.(onUse: () -> Unit) -> Unit = {},
 ) {
@@ -166,6 +177,7 @@ fun WakanVideoControls(
     }
 
     val seekSwipe = remember(target) { WakanSideSwipe.Seek(target) }
+    val captions = rememberWakanCaptions(captionsVideoId)
 
     // The remote: on the picture itself, or on one of the buttons once inside the controls.
     val pictureFocus = remember { FocusRequester() }
@@ -311,9 +323,8 @@ fun WakanVideoControls(
                                 tap.pendingTap =
                                     scope.launch {
                                         delay(DOUBLE_TAP_MS)
-                                        // A plain tap on the picture pauses or resumes, and shows where the video is.
-                                        target.togglePlayPause()
-                                        showControls(true)
+                                        // A plain tap shows the controls (or hides them): pausing is their centre button's.
+                                        showControls(!controlsVisible)
                                     }
                             }
                         }
@@ -339,6 +350,16 @@ fun WakanVideoControls(
             }
         }
 
+        WakanCaptionText(
+            captions = captions,
+            target = target,
+            large = isFullscreen,
+            modifier =
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 24.dp, end = 24.dp, bottom = if (controlsVisible) 56.dp else 16.dp),
+        )
+
         // A thin always-visible progress line, as on YouTube, while the full controls are hidden.
         if (!controlsVisible && duration > 0) {
             LinearProgressIndicator(
@@ -357,17 +378,32 @@ fun WakanVideoControls(
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize(),
         ) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .pointerInput(controlsVisible) {
+                        if (controlsVisible) return@pointerInput
+                        // Fading out, they are already hidden: a tap only brings them back, never lands on a button.
+                        awaitEachGesture {
+                            awaitFirstDown(pass = PointerEventPass.Initial).consume()
+                            val up = waitForUpOrCancellation(pass = PointerEventPass.Initial) ?: return@awaitEachGesture
+                            up.consume()
+                            showControls(true)
+                        }
+                    },
+            ) {
                 WakanControlsTopBar(
                     title = title.takeIf { isFullscreen },
                     subtitle = channelName,
                     onBack = onBack,
-                    modifier = Modifier.align(Alignment.TopStart),
+                    modifier = Modifier.align(Alignment.TopStart).wakanSwipeExclusion(swipes),
                 ) {
                     actions { showControls(true) }
                     WakanSleepTimerButton { showControls(true) }
                     VideoSettingsButton(
                         target = target,
+                        captions = captions,
                         onUse = { showControls(true) },
                     )
                 }
@@ -376,7 +412,7 @@ fun WakanVideoControls(
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(32.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.align(Alignment.Center),
+                    modifier = Modifier.align(Alignment.Center).wakanSwipeExclusion(swipes),
                 ) {
                     if (target.hasSkipButtons) {
                         WakanControlButton(
@@ -422,6 +458,7 @@ fun WakanVideoControls(
                         Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
+                            .wakanSwipeExclusion(swipes)
                             .padding(horizontal = 12.dp),
                 ) {
                     Text(
@@ -532,14 +569,17 @@ fun WakanControlsTopBar(
 
 private val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 
-/** The equalizer, speed and picture quality, as behind YouTube's gear button. */
+/** The equalizer, subtitles, speed and picture quality, as behind YouTube's gear button. */
 @Composable
 private fun VideoSettingsButton(
     target: WakanVideoTarget,
+    captions: WakanCaptionsState,
     onUse: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var open by remember { mutableStateOf(false) }
+    // The subtitles have a page of their own in the menu: a video can have a dozen tracks.
+    var subtitlesPage by remember { mutableStateOf(false) }
     var equalizer by remember { mutableStateOf(false) }
     if (equalizer) {
         DeviceSoundDialog(onDismiss = { equalizer = false })
@@ -553,10 +593,15 @@ private fun VideoSettingsButton(
             contentDescription = stringResource(Res.string.settings),
             onClick = {
                 open = true
+                subtitlesPage = false
                 onUse()
             },
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (subtitlesPage) {
+                WakanCaptionChoices(captions) { open = false }
+                return@DropdownMenu
+            }
             // First, so the remote reaches it at once: the video plays on under it.
             DropdownMenuItem(
                 text = { Text(stringResource(Res.string.equalizer)) },
@@ -566,6 +611,22 @@ private fun VideoSettingsButton(
                     equalizer = true
                 },
             )
+            if (captions.tracks.isNotEmpty()) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.subtitles)) },
+                    leadingIcon = { Icon(MetrolistIcons.Filled.ClosedCaption, contentDescription = null) },
+                    trailingIcon = {
+                        Text(
+                            captions.chosen?.name ?: stringResource(Res.string.wakan_subtitles_off),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 120.dp),
+                        )
+                    },
+                    onClick = { subtitlesPage = true },
+                )
+            }
             HorizontalDivider()
             Text(
                 stringResource(Res.string.playback_speed),
@@ -590,16 +651,25 @@ private fun VideoSettingsButton(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
             val selected = Settings.shared.musicVideoQuality
-            MusicVideoQuality.entries.forEach { quality ->
-                DropdownMenuItem(
-                    text = { Text(quality.displayName()) },
-                    onClick = {
-                        target.changeQuality(quality)
-                        open = false
-                    },
-                    trailingIcon = { if (selected == quality) Icon(MetrolistIcons.Filled.Check, contentDescription = null) },
-                )
-            }
+            val resource by target.playbackResource.collectAsState()
+            // Only the heights this video really has (a 1080p video offers no 4K), as in the music player's menu.
+            val heights = resource?.availableVideoHeights.orEmpty()
+            MusicVideoQuality.entries
+                .filter { quality ->
+                    heights.isEmpty() ||
+                        quality.targetHeight == null ||
+                        quality.targetHeight in heights ||
+                        quality.targetHeight == resource?.videoHeight
+                }.forEach { quality ->
+                    DropdownMenuItem(
+                        text = { Text(quality.displayName()) },
+                        onClick = {
+                            target.changeQuality(quality)
+                            open = false
+                        },
+                        trailingIcon = { if (selected == quality) Icon(MetrolistIcons.Filled.Check, contentDescription = null) },
+                    )
+                }
         }
     }
 }

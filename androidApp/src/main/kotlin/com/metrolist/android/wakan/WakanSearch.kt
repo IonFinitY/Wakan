@@ -9,6 +9,7 @@ package com.metrolist.android.wakan
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,9 +26,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -66,6 +69,8 @@ import com.metrolist.shared.generated.resources.wakan_search_all
 import com.metrolist.shared.generated.resources.wakan_search_filter_all_music
 import com.metrolist.shared.generated.resources.wakan_search_filter_music_videos
 import com.metrolist.shared.generated.resources.wakan_search_hint
+import com.metrolist.shared.generated.resources.wakan_search_hint_all
+import com.metrolist.shared.generated.resources.wakan_search_hint_all_no_tv
 import com.metrolist.shared.generated.resources.wakan_search_hint_tv
 import com.metrolist.shared.generated.resources.wakan_search_hint_videos
 import com.metrolist.shared.generated.resources.wakan_search_music
@@ -109,10 +114,12 @@ import com.metrolist.shared.ui.screens.SearchScreenText
 import com.metrolist.shared.ui.tv.RequestTvFocus
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.viewmodels.SearchViewModel
+import com.metrolist.shared.viewmodels.SearchViewModel.SearchUiState
 import com.metrolist.shared.wakan.WakanVideo
 import com.metrolist.shared.wakan.WakanVideoRepository
 import com.metrolist.shared.wakan.iptv.IptvAccounts
 import com.metrolist.shared.wakan.iptv.IptvChannel
+import com.metrolist.shared.wakan.iptv.IptvNames
 import com.metrolist.shared.wakan.iptv.IptvSearch
 import com.metrolist.shared.wakan.iptv.IptvSearchResults
 import com.metrolist.shared.wakan.iptv.IptvShow
@@ -126,18 +133,20 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.androidx.compose.koinViewModel
 
 /**
- * The search field says which part it looks through; and under music, Metrolist's own "All" and
- * "Videos" say they are music.
+ * The search field says what it looks through (everything, unless a chip narrowed it); and under music,
+ * Metrolist's own "All" and "Videos" say they are music.
  */
 @Composable
 fun wakanSearchText(text: SearchScreenText): SearchScreenText =
     text.copy(
         searchPlaceholder =
             stringResource(
-                when (WakanSearch.part) {
+                when (WakanSearch.filter) {
+                    WakanSearchType.ALL ->
+                        if (IptvAccounts.current() != null) Res.string.wakan_search_hint_all else Res.string.wakan_search_hint_all_no_tv
                     WakanSearchType.VIDEOS -> Res.string.wakan_search_hint_videos
                     WakanSearchType.TV -> Res.string.wakan_search_hint_tv
-                    else -> Res.string.wakan_search_hint
+                    WakanSearchType.MUSIC -> Res.string.wakan_search_hint
                 },
             ),
         contentText =
@@ -147,7 +156,7 @@ fun wakanSearchText(text: SearchScreenText): SearchScreenText =
             ),
     )
 
-/** What a search looks through: each part's own. */
+/** What a search looks through: everything, or the one kind a chip narrowed it to. */
 enum class WakanSearchType(
     val label: StringResource,
 ) {
@@ -158,19 +167,23 @@ enum class WakanSearchType(
 }
 
 object WakanSearch {
-    /** The part the search looks through: the one whose button opened it. */
+    /** The part whose button opened the search: its colour and its bottom button stay lit. */
     var part by mutableStateOf(WakanSearchType.MUSIC)
         private set
+
+    /** What the search looks through: one search for everything, each result labelled, chips to narrow it down. */
+    var filter by mutableStateOf(WakanSearchType.ALL)
 
     /** The part that opened the search: Back on the search's first page returns there, not to the start tab. */
     private var origin: Screen? = null
 
-    /** Opens the search of [type], the part the user is in: each part has its own. */
+    /** Opens the one search from [type], the part the user is in: it looks through everything. */
     fun open(
         navigator: Navigator,
         type: WakanSearchType,
     ) {
         part = type
+        filter = WakanSearchType.ALL
         origin = navigator.state.topLevelRoute.takeIf { it != Screen.Search }
         navigator.navigateToRoot(Screen.Search)
     }
@@ -178,6 +191,7 @@ object WakanSearch {
     /** A search asked from outside the app (the assistant, a "play" that found nothing): music's. */
     fun askedFromOutside(type: WakanSearchType) {
         part = if (type == WakanSearchType.ALL) WakanSearchType.MUSIC else type
+        filter = type
     }
 
     /** Back on the search's own page, when a part opened it: returns there. False leaves Back as it is. */
@@ -189,12 +203,56 @@ object WakanSearch {
         return true
     }
 
-    /** Forgets the part once the user leaves the search another way. */
+    /**
+     * Back on the results leaves the search at once (not first its empty page, then the part): to the part
+     * that opened it, or the part it was lit as.
+     */
+    fun leave(navigator: Navigator) {
+        if (!backToOrigin(navigator)) navigator.navigate(WakanParts.screenOf(part))
+    }
+
+    /** Remembered as one of the TV part's searches when the TV part opened the search. */
+    fun submitted(query: String) {
+        if (part != WakanSearchType.TV || Settings.shared.pauseSearchHistory) return
+        tvSearches = (listOf(query) + tvSearches.filterNot { it.equals(query, ignoreCase = true) }).take(TV_SEARCHES_KEPT)
+    }
+
+    /** Opened from the TV part, its recent searches are the TV's own: no music played from the search. */
+    fun recentFor(state: SearchUiState): SearchUiState {
+        if (part != WakanSearchType.TV) return state
+        return state.copy(searchHistory = tvSearches, recentSearchItems = emptyList())
+    }
+
+    /**
+     * Taken off the recent searches (all of them when [query] is null). From the TV part, only off the TV's
+     * own, the music's staying as they are: true then.
+     */
+    fun forgot(query: String?): Boolean {
+        if (part != WakanSearchType.TV) return false
+        tvSearches = if (query == null) emptyList() else tvSearches.filterNot { it.equals(query, ignoreCase = true) }
+        return true
+    }
+
+    // Kept on the device, one per line, and shown as soon as it changes.
+    private val tvSearchesShown by lazy { mutableStateOf(Settings.shared.wakanTvSearches.lines().filter { it.isNotBlank() }) }
+    private var tvSearches: List<String>
+        get() = tvSearchesShown.value
+        set(value) {
+            tvSearchesShown.value = value
+            Settings.shared.wakanTvSearches = value.joinToString("\n")
+        }
+
+    private const val TV_SEARCHES_KEPT = 20
+
+    /** Forgets the part, and the chip, once the user leaves the search another way. */
     @Composable
     fun OriginEffect(navigator: Navigator) {
         val tab = navigator.state.topLevelRoute
         LaunchedEffect(tab) {
-            if (tab != Screen.Search) origin = null
+            if (tab != Screen.Search) {
+                origin = null
+                filter = WakanSearchType.ALL
+            }
         }
     }
 }
@@ -277,8 +335,8 @@ class WakanSearchViewModel : ViewModel() {
 }
 
 /**
- * Around Metrolist's search: chips to look through everything, music, videos or TV. Music shows
- * Metrolist's own results (with its own filters); the rest is Wakan's, each line saying what it is.
+ * Around Metrolist's search: one search through everything, each line saying what it is (music, video,
+ * TV), and chips to narrow it to one kind. Music alone shows Metrolist's own results (with its own filters).
  */
 @Composable
 fun WakanSearchFrame(
@@ -292,36 +350,61 @@ fun WakanSearchFrame(
     val viewModel = viewModel { WakanSearchViewModel() }
     // Metrolist's own search, the one this frame is around.
     val musicSearch: MusicSearchViewModel = koinViewModel()
-    // Each part has its own search: no chips to go through the others.
-    val shown = WakanSearch.part
+    val hasTv = IptvAccounts.current() != null
+    // A TV chip left on from before the TV account was removed.
+    val shown = WakanSearch.filter.takeIf { hasTv || it != WakanSearchType.TV } ?: WakanSearchType.ALL
     val submitted = uiState.isQuerySubmitted && uiState.query.isNotBlank()
     val tvListsVersion by IptvUpdater.version.collectAsState()
     val tvOnly = shown == WakanSearchType.TV
     SideEffect {
-        musicSearch.shared.holdOnlineSearch = shown != WakanSearchType.MUSIC
+        musicSearch.shared.holdOnlineSearch = shown == WakanSearchType.VIDEOS || tvOnly
         musicSearch.shared.holdSuggestions = tvOnly
     }
     LaunchedEffect(submitted, uiState.query, shown, tvListsVersion) {
         if (!submitted) return@LaunchedEffect
-        if (shown == WakanSearchType.MUSIC) {
-            musicSearch.shared.searchHeldBack()
-        } else {
-            viewModel.search(uiState.query.trim(), withVideos = !tvOnly)
+        if (shown == WakanSearchType.MUSIC || shown == WakanSearchType.ALL) musicSearch.shared.searchHeldBack()
+        if (shown != WakanSearchType.MUSIC) viewModel.search(uiState.query.trim(), withVideos = !tvOnly)
+    }
+    Column(Modifier.fillMaxSize()) {
+        if (submitted) {
+            SearchFilterChips(shown, hasTv) { WakanSearch.filter = it }
+        }
+        Box(Modifier.fillMaxSize()) {
+            if (!submitted || shown == WakanSearchType.MUSIC || viewModel.query != uiState.query.trim()) {
+                musicContent()
+            } else {
+                WakanSearchResults(
+                    type = shown,
+                    uiState = uiState,
+                    viewModel = viewModel,
+                    onMusicClick = onMusicClick,
+                    onMusicVideoClick = onMusicVideoClick,
+                    onMusicLongClick = onMusicLongClick,
+                    onSeeAll = { WakanSearch.filter = it },
+                    navigator = navigator,
+                )
+            }
         }
     }
-    Box(Modifier.fillMaxSize()) {
-        if (!submitted || shown == WakanSearchType.MUSIC || viewModel.query != uiState.query.trim()) {
-            musicContent()
-        } else {
-            WakanSearchResults(
-                type = shown,
-                uiState = uiState,
-                viewModel = viewModel,
-                onMusicClick = onMusicClick,
-                onMusicVideoClick = onMusicVideoClick,
-                onMusicLongClick = onMusicLongClick,
-                onSeeAll = {},
-                navigator = navigator,
+}
+
+/** Everything, or one kind: TV only with a TV account. */
+@Composable
+private fun SearchFilterChips(
+    selected: WakanSearchType,
+    hasTv: Boolean,
+    onSelect: (WakanSearchType) -> Unit,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+    ) {
+        WakanSearchType.entries.filter { hasTv || it != WakanSearchType.TV }.forEach { type ->
+            FilterChip(
+                selected = type == selected,
+                onClick = { onSelect(type) },
+                label = { Text(stringResource(type.label)) },
+                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(8.dp)),
             )
         }
     }
@@ -393,6 +476,13 @@ private fun WakanSearchResults(
             return@LazyColumn
         }
         val videos = viewModel.videos ?: return@LazyColumn
+        val showTv = IptvAccounts.current() != null
+        // The words are a channel's name ("tf1"): the channel comes first, not under the songs and videos.
+        val folded = IptvNames.fold(query)
+        val channelFirst = showTv && tv != null && tv.channels.any { IptvNames.fold(it.name) == folded }
+        if (channelFirst) {
+            tvResults(tvState, query, limit = ALL_TV, onSeeAll = { onSeeAll(WakanSearchType.TV) }, onChannel, onShow, onActor)
+        }
         // Everything: a few of each, and "See all" opens that kind. Without what the user blocked, as under "Music".
         val music =
             uiState.searchSummary
@@ -425,7 +515,7 @@ private fun WakanSearchResults(
         if (videos.hasError && videos.videos.isEmpty()) {
             item(key = "video-error") { WakanRetry(stringResource(Res.string.wakan_load_error), onRetry = videos::retry) }
         }
-        if (IptvAccounts.current() != null) {
+        if (showTv && !channelFirst) {
             tvResults(tvState, query, limit = ALL_TV, onSeeAll = { onSeeAll(WakanSearchType.TV) }, onChannel, onShow, onActor)
         }
         // Only once every kind has answered, and none of them failed (those offer to try again).

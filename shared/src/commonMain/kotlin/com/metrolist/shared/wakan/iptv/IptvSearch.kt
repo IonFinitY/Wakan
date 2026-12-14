@@ -64,9 +64,12 @@ object IptvSearch {
             channels = IptvLive.search(channels, query),
             films = foundFilms,
             series = foundSeries,
+            // Someone's name in a cast, or after the title the way providers add the star ("Le Gendarme de
+            // St-Tropez (1964) - LOUIS DE FUNES"): their page finds the films the titles alone miss.
             actorFound =
                 (foundFilms + foundSeries).any { show ->
-                    show.cast != null && IptvNames.fold(show.cast).contains(folded) && !IptvNames.fold(show.title).contains(folded)
+                    (show.cast != null && IptvNames.fold(show.cast).contains(folded) && !IptvNames.fold(show.title).contains(folded)) ||
+                        show.title.split(" - ").drop(1).any { IptvNames.fold(it).contains(folded) }
                 },
         )
     }

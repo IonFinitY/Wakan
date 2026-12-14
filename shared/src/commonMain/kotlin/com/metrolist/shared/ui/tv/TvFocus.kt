@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.focusOutline
+import com.metrolist.shared.wakan.LocalWakanTvFocusMemory
+import com.metrolist.shared.wakan.WakanTvFocusMemory
 import kotlinx.coroutines.launch
 
 @Composable
@@ -68,7 +70,10 @@ fun RequestTvFocus(
 ) {
     val isTv = LocalIsTv.current
     var focusRequested by remember(isTv, focusRequester) { mutableStateOf(false) }
+    val focusMemory = LocalWakanTvFocusMemory.current
     LaunchedEffect(isTv, enabled, focusRequester) {
+        // Wakan: back on the screen, the element that was left takes the focus, not the first one.
+        if (focusMemory?.restoring == true || WakanTvFocusMemory.topBarKeepsFocus) focusRequested = true
         if (isTv && enabled && !focusRequested) {
             withFrameNanos { }
             focusRequested = runCatching { focusRequester.requestFocus() }.getOrDefault(false)

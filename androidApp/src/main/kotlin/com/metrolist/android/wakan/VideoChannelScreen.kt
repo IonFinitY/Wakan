@@ -165,6 +165,7 @@ fun VideoChannelScreen(
                                 subscribed = subscribed,
                                 subscribeLabel = stringResource(Res.string.wakan_subscribe),
                                 subscribedLabel = stringResource(Res.string.wakan_subscribed),
+                                channelName = header.title,
                                 onClick = {
                                     viewModel.setSubscribed(!subscribed) {
                                         Toast.makeText(context, actionFailed, Toast.LENGTH_SHORT).show()

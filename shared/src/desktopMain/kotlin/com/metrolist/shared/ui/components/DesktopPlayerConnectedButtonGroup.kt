@@ -84,6 +84,7 @@ import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.navigationPopupSource
 import com.metrolist.shared.ui.theme.currentAppLocaleList
+import com.metrolist.shared.wakan.wakanShuffleIcon
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 import java.text.NumberFormat
@@ -143,7 +144,7 @@ fun DesktopPlayerConnectedButtonGroup(
             },
             onShuffleClick?.let {
                 PlayerControlAction(
-                    MetrolistIcons.Rounded.Shuffle,
+                    wakanShuffleIcon(isShuffled),
                     stringResource(Res.string.shuffle),
                     it,
                     isShuffled,

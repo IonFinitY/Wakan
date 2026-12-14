@@ -377,6 +377,8 @@ data class QueueScreenState(
     val currentEntryKey: Long? = null,
     val isPlaying: Boolean = false,
     val currentDuration: Long? = null,
+    /** The sleep timer, given by a host without a [LocalPlayerSession]; null reads the session's. */
+    val sleepTimer: SleepTimerState? = null,
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -920,6 +922,7 @@ fun QueueScreen(
             QueueBottomToolbar(
                 isShuffleOn = state.isShuffleOn,
                 repeatMode = state.repeatMode,
+                sleepTimer = state.sleepTimer,
                 collapseIcon =
                     if (isDesktopPanel) MetrolistIcons.AutoMirrored.Filled.KeyboardArrowRight else MetrolistIcons.Rounded.KeyboardArrowDown,
                 selectionActions = queueSelectionActions.takeIf { hasSelection },
@@ -960,13 +963,15 @@ internal fun QueueSheetDragHandle(modifier: Modifier = Modifier) {
 private fun QueueBottomToolbar(
     isShuffleOn: Boolean,
     repeatMode: Int,
+    sleepTimer: SleepTimerState?,
     collapseIcon: ImageVector,
     selectionActions: List<PlayerMenuAction>? = null,
     onEvent: (QueueEvent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val sleepTimerState by LocalPlayerSession.current?.sleepTimerState?.collectWhilePlayerActive()
+    val sessionSleepTimer by LocalPlayerSession.current?.sleepTimerState?.collectWhilePlayerActive()
         ?: remember { mutableStateOf(SleepTimerState()) }
+    val sleepTimerState = sleepTimer ?: sessionSleepTimer
     val hapticManager = rememberMetrolistHaptics()
     Row(
         modifier = modifier.width(240.dp).height(72.dp),
@@ -1008,7 +1013,8 @@ private fun QueueBottomToolbar(
                         Icon(
                             imageVector = MetrolistIcons.Outlined.Bedtime,
                             contentDescription = sleepTimerContentDescription(sleepTimerState),
-                            tint = MaterialTheme.colorScheme.onSurface,
+                            // Lit while a timer runs, as shuffle is while it is on.
+                            tint = if (sleepTimerState.isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                         )
                     }
                     IconButton(

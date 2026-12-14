@@ -70,10 +70,15 @@ import com.metrolist.shared.wakan.WakanPlaylist
 import com.metrolist.shared.wakan.WakanVideo
 import com.metrolist.shared.wakan.WakanVideoPage
 import com.metrolist.shared.wakan.WakanVideoRepository
+import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
@@ -200,6 +205,18 @@ class VideosViewModel : ViewModel() {
     val home = WakanFeedLoader(viewModelScope) { WakanVideoRepository.home(it) }
     val subscriptions = WakanFeedLoader(viewModelScope) { WakanVideoRepository.subscriptions(it) }
     val playlists = WakanFeedLoader(viewModelScope) { WakanVideoRepository.playlists(it) }
+
+    init {
+        // Back online after a failed load: what showed "Retry" loads again by itself.
+        viewModelScope.launch {
+            PlaybackNetworkStateStore.state
+                .map { it.connected }
+                .distinctUntilChanged()
+                .drop(1)
+                .filter { it }
+                .collect { listOf(home, subscriptions, playlists).filter { it.hasError }.forEach(WakanFeedLoader::retry) }
+        }
+    }
 }
 
 @Composable

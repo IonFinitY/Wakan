@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -219,16 +220,27 @@ fun TvScreen(
     }
 }
 
-/** The line over the list: its filters, and the lists' update while it runs. */
+/**
+ * The line over the list: its filters, and the lists' update while it runs. With [nothingBelow] (an empty
+ * list), Down stays here rather than jumping to the side menu.
+ */
 @Composable
-internal fun TvFilterBar(filters: @Composable (Modifier) -> Unit) {
+internal fun TvFilterBar(
+    nothingBelow: Boolean = false,
+    filters: @Composable (Modifier) -> Unit,
+) {
     DisposableEffect(Unit) {
         WakanTvSession.contentFocusAttached = true
         onDispose { WakanTvSession.contentFocusAttached = false }
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.focusRequester(WakanTvSession.contentFocus).focusGroup(),
+        modifier =
+            Modifier
+                .focusRequester(WakanTvSession.contentFocus)
+                .focusProperties {
+                    onExit = { if (nothingBelow && requestedFocusDirection == FocusDirection.Down) cancelFocusChange() }
+                }.focusGroup(),
     ) {
         filters(Modifier.weight(1f))
         // The lists update on their own once a day; updating by hand and the subscription are in Wakan's
@@ -288,7 +300,8 @@ private fun TvLiveContent(onOpenChannel: (IptvChannel) -> Unit) {
                     else -> favorites
                 }
             }
-        TvFilterBar { modifier ->
+        val resume = rememberWakanResume(WakanResumePart.TV)
+        TvFilterBar(nothingBelow = list.isEmpty() && resume.items.isEmpty()) { modifier ->
             ChipShelf(
                 options = filters,
                 selectedOption = filter,
@@ -303,7 +316,6 @@ private fun TvLiveContent(onOpenChannel: (IptvChannel) -> Unit) {
                 modifier = modifier,
             )
         }
-        val resume = rememberWakanResume(WakanResumePart.TV)
         val columns = if (LocalConfiguration.current.screenWidthDp >= 600 && !LocalIsTv.current) 2 else 1
         LazyColumn(
             modifier = Modifier.fillMaxSize(),

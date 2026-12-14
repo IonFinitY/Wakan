@@ -24,6 +24,7 @@ import coil3.decode.BlackholeDecoder
 import coil3.imageLoader
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
+import com.metrolist.android.wakan.wakanIptvLog
 import com.metrolist.innertubex.extraction.AudioQuality
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.db.entities.CachedAudioEntity
@@ -59,6 +60,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -978,18 +980,43 @@ class AudioCacheManager(
      */
     suspend fun prepareForParty(song: SongItem): String? =
         withContext(Dispatchers.IO) {
-            getCachedPlaybackResource(song)?.url?.takeIf { it.startsWith("file:") || isContentUri(it) }?.let { return@withContext it }
-            val resolver = GlobalYouTubeRepository.streamResolver ?: return@withContext null
-            val hints = song.toContentHints().forAudioDownload()
-            downloadWithResourceRefresh(
-                resolve = { refresh ->
-                    resolver.resolveRemote(song.id, hints, playbackAudioQuality(), sourceSong = song, refresh = refresh)
-                },
-            ) { resource ->
-                requireDownloadableAudioResource(resource)
-                storageLock.song(song.id) { storeAudioFile(song, resource, KIND_CACHE, fetchAhead = true) }
+            suspend fun cachedFile() = getCachedPlaybackResource(song)?.url?.takeIf { it.startsWith("file:") || isContentUri(it) }
+            cachedFile()?.let { return@withContext it }
+            val resolver =
+                GlobalYouTubeRepository.streamResolver ?: run {
+                    wakanIptvLog(context, "party prepare ${song.id}: no stream resolver")
+                    return@withContext null
+                }
+            // One fetch of a song at a time: the party's, the pre-listen's and playback's own capture share one file.
+            // Playback's capture can hold it for a whole song: after a few seconds the party tries again later.
+            var waits = 0
+            while (!synchronized(activeDownloads) { activeDownloads.add(song.id) }) {
+                if (++waits > PARTY_FETCH_WAITS) {
+                    wakanIptvLog(context, "party prepare ${song.id}: already being fetched, later")
+                    return@withContext null
+                }
+                delay(500)
+                cachedFile()?.let { return@withContext it }
             }
-            getCachedPlaybackResource(song, touch = false)?.url
+            try {
+                cachedFile()?.let { return@withContext it }
+                val hints = song.toContentHints().forAudioDownload()
+                // Not under storageLock.song: storeAudioFile takes every storage lock to publish a cache entry, and
+                // a Mutex does not re-enter, so holding the song's lock here blocked every party song for good (12/12).
+                downloadWithResourceRefresh(
+                    resolve = { refresh ->
+                        resolver.resolveRemote(song.id, hints, playbackAudioQuality(), sourceSong = song, refresh = refresh)
+                    },
+                ) { resource ->
+                    requireDownloadableAudioResource(resource)
+                    storeAudioFile(song, resource, KIND_CACHE, fetchAhead = true)
+                }
+            } finally {
+                synchronized(activeDownloads) { activeDownloads.remove(song.id) }
+            }
+            val url = getCachedPlaybackResource(song, touch = false)?.url
+            if (url == null) wakanIptvLog(context, "party prepare ${song.id}: not in the song cache after fetching it")
+            url
         }
 
     // Saves a complete song-cache entry as the download without resolving a stream, so it also works offline.
@@ -1884,6 +1911,7 @@ class AudioCacheManager(
         // Wakan: own folder, so downloads never mix with an installed Metrolist.
         private const val SHARED_DOWNLOAD_RELATIVE_DIR = "Wakan/Downloads"
         private const val DOWNLOAD_BUFFER_BYTES = 64 * 1024
+        private const val PARTY_FETCH_WAITS = 10
         private const val MIN_RANGE_CHUNK_BYTES = 1024 * 1024L
         private const val PARALLEL_RANGE_DOWNLOADS = 4
         private const val MAX_RANGE_ATTEMPTS = 3

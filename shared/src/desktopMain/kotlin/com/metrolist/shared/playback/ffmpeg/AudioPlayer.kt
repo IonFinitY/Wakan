@@ -25,6 +25,10 @@ class AudioPlayer(
     @Volatile
     private var renderer: AudioRenderer? = null
 
+    /** The song prepared next (its id), for Wakan's « Remaster auto » memory of songs. */
+    @Volatile
+    var songId: String? = null
+
     private val workerSignal = PlaybackWorkerSignal()
 
     private fun signalStateChanged() {
@@ -231,6 +235,7 @@ class AudioPlayer(
 
     private fun createRenderer(decoder: AudioDecoder): AudioRenderer =
         rendererFactory(decoder.sampleRate, decoder.audioChannels, synchronized(preparationLock) { preferredDevice }).also {
+            it.newSong(songId)
             synchronized(preparationLock) {
                 it.setVolume(effectiveVolume())
                 it.normalizationGain = normalizationGain

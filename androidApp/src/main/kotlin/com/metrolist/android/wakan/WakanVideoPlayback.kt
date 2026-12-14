@@ -28,7 +28,8 @@ fun WakanVideo.toSongItem(): SongItem {
     return SongItem(
         id = id,
         title = title,
-        thumbnail = thumbnail ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg",
+        // mqdefault, not hqdefault: no black bars, and the artwork loader swaps it for maxresdefault when shown large.
+        thumbnail = thumbnail ?: "https://i.ytimg.com/vi/$id/mqdefault.jpg",
         artists = listOfNotNull(channelName?.let { ArtistTiny(id = channelId, name = it, thumbnail = channelAvatar) }),
         album = null,
         duration = durationSeconds,

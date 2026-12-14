@@ -163,6 +163,7 @@ import com.metrolist.desktop.utils.isOmarchy
 import com.metrolist.desktop.utils.openStopOmarchy
 import com.metrolist.desktop.utils.prepareDesktopRelaunch
 import com.metrolist.desktop.wakan.WakanPartyDesktopHost
+import com.metrolist.desktop.wakan.followSmartShuffle
 import com.metrolist.desktop.window.DesktopContentVisibility
 import com.metrolist.desktop.window.DesktopWindow
 import com.metrolist.desktop.window.DesktopWindowScope
@@ -256,6 +257,7 @@ import com.metrolist.shared.utils.OsUtil
 import com.metrolist.shared.utils.PortableMode
 import com.metrolist.shared.utils.XdgUtils
 import com.metrolist.shared.utils.isCrashReportingAvailable
+import com.metrolist.shared.wakan.WakanParty
 import com.metrolist.shared.youtube.di.sharedModule
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -317,6 +319,7 @@ fun DesktopWindowScope.App(
         onDispose { AppState.unbindClipboard(clipboard) }
     }
     val playbackController = remember { DesktopPlaybackController(AppState.scope) }
+    LaunchedEffect(playbackController) { followSmartShuffle(playbackController) }
     val downloadStates = LibraryState.downloadStates
     val downloadedSongIds = remember(downloadStates) { downloadStates.filterValues { it == DownloadState.DOWNLOADED }.keys }
     NavigationContentProvider(
@@ -708,7 +711,7 @@ private fun DesktopWindowScope.AppContent(
             PopupVisibility(visible = UiState.showSettings, onFullyVisible = { settingsFullyVisible = it }) {
                 SettingsOverlay(colorScheme)
             }
-            WakanPartyDesktopHost(LocalPlaybackController.current)
+            WakanPartyDesktopHost(LocalPlaybackController.current, onMaximized)
             YouTubeSyncSnackbar(AppState.snackbarHostState)
             val snackbarScheme = rememberUpdatedState(colorScheme)
             SnackbarHost(AppState.snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter)) { data ->
@@ -1136,6 +1139,7 @@ private fun runDesktopApp(args: Array<String>) {
             settings.desktopPendingOnboardingSentryConsent = ""
         }
     }
+    settings.applyWakanFrench()
     DesktopLocaleManager.apply(settings.appLanguage)
 
     if (isLinux) {
@@ -1940,10 +1944,12 @@ private fun runDesktopApp(args: Array<String>) {
                                 PlayerState.setVideoWindowVisible(false)
                             }
                         }
+                        // The party mode is always dark: the window's buttons drawn over it take light colours.
+                        val partyOpen by WakanParty.open.collectAsState()
                         WindowFrame(
                             onCloseRequest = { onClose() },
                             lastNormalPlacement = lastNormalPlacement.value,
-                            darkTheme = areWeInDarkMode.value,
+                            darkTheme = areWeInDarkMode.value || partyOpen,
                             state = windowState,
                         ) { _, contentInset, onMaximized, toggleFullscreen ->
                             CompositionLocalProvider(LocalCaptionBarInsets provides contentInset) {

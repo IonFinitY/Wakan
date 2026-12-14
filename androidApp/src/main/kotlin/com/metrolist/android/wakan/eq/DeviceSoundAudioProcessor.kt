@@ -19,6 +19,7 @@ import com.metrolist.shared.wakan.eq.SoundCurve
 import com.metrolist.shared.wakan.eq.SoundSettings
 import com.metrolist.shared.wakan.eq.sound
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Wakan's equalizer per device for one player, right after the normalization: it applies the
@@ -28,12 +29,16 @@ import java.nio.ByteBuffer
  * [boost] is the stream's normalization boost (1 or more), read from the normalization processor
  * placed before this one, which then leaves the PCM alone. The cut part of the normalization stays
  * in the player volume, an attenuation after the limiter.
+ *
+ * [remaster] is the « Remaster auto » intensity (1 = 100 %, 0 = off): above 0 the chain runs even
+ * without a profile, the remaster right after the normalization gain, the limiter holding -1 dBTP.
  */
 @OptIn(UnstableApi::class)
 internal class DeviceSoundAudioProcessor(
     private val boost: () -> Float,
     private val profile: () -> DeviceSoundProfile? = { DeviceSoundProfiles.active.value },
     private val comparing: () -> Boolean = { DeviceSoundProfiles.comparing.value },
+    private val remaster: () -> Double = { 0.0 },
 ) : BaseAudioProcessor() {
     private var chain: DeviceSoundChain? = null
     private var samples = ShortArray(0)
@@ -45,8 +50,15 @@ internal class DeviceSoundAudioProcessor(
     private var pendingInput = AudioProcessor.EMPTY_BUFFER
     private var pendingOutput = AudioProcessor.EMPTY_BUFFER
 
+    // A song change told by the player, applied by the audio thread before its next buffer.
+    private val songChange = AtomicReference<SongChange?>(null)
+    private var songId: String? = null
+
     @Volatile var gainReductionDb = 0.0
         private set
+
+    /** The remaster's band gains playing now, in dB (empty while it is off): for the bench. */
+    internal val remasterGainsDb: DoubleArray get() = chain?.remasterGainsDb ?: DoubleArray(0)
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         // Like the normalization: other encodings pass by.
@@ -62,15 +74,20 @@ internal class DeviceSoundAudioProcessor(
             pendingOutput = AudioProcessor.EMPTY_BUFFER
         }
         if (!inputBuffer.hasRemaining()) return
+        songChange.getAndSet(null)?.let { change ->
+            songId = change.id
+            chain?.newSong(change.id)
+        }
         val gain = boost()
         val playing = profile()
         val sound = soundOf(playing)
         val chain = chain
+        val intensity = remaster()
         if (DeviceSoundCapture.armed) {
-            measured(inputBuffer, gain, playing)
+            measured(inputBuffer, gain, playing, intensity)
             return
         }
-        if (chain == null || (sound == null && chain.isIdle)) {
+        if (chain == null || (sound == null && intensity <= 0.0 && chain.isIdle)) {
             if (gain == 1f) {
                 pendingInput = inputBuffer
                 pendingOutput = inputBuffer.duplicate().order(inputBuffer.order())
@@ -80,7 +97,7 @@ internal class DeviceSoundAudioProcessor(
             gainReductionDb = 0.0
             return
         }
-        process(inputBuffer, gain, sound, chain)
+        process(inputBuffer, gain, sound, chain, intensity)
     }
 
     /** The same work, with the PCM in and out handed to [DeviceSoundCapture]. */
@@ -88,6 +105,7 @@ internal class DeviceSoundAudioProcessor(
         inputBuffer: ByteBuffer,
         gain: Float,
         playing: DeviceSoundProfile?,
+        intensity: Double,
     ) {
         val count = inputBuffer.remaining() / 2
         val before = ShortArray(count)
@@ -99,10 +117,10 @@ internal class DeviceSoundAudioProcessor(
         val chain = chain
         val sound = soundOf(playing)
         val output =
-            if (chain == null || (sound == null && chain.isIdle)) {
+            if (chain == null || (sound == null && intensity <= 0.0 && chain.isIdle)) {
                 legacy(inputBuffer, gain)
             } else {
-                process(inputBuffer, gain, sound, chain)
+                process(inputBuffer, gain, sound, chain, intensity)
             }
         val format = outputAudioFormat
         val after = ShortArray(count)
@@ -119,6 +137,7 @@ internal class DeviceSoundAudioProcessor(
         gain: Float,
         sound: SoundSettings?,
         chain: DeviceSoundChain,
+        intensity: Double,
     ): ByteBuffer {
         val count = inputBuffer.remaining() / 2
         val frames = count / outputAudioFormat.channelCount
@@ -135,7 +154,7 @@ internal class DeviceSoundAudioProcessor(
             raw[i] = sample / 32768.0
             dry[i] = normalizationBoostPcm16(sample, gain) / 32768.0
         }
-        chain.process(raw, dry, frames, gain.toDouble(), sound, samples)
+        chain.process(raw, dry, frames, gain.toDouble(), sound, samples, intensity)
         gainReductionDb = chain.gainReductionDb
         val output = replaceOutputBuffer(count * 2)
         output.asShortBuffer().put(samples, 0, count)
@@ -203,11 +222,20 @@ internal class DeviceSoundAudioProcessor(
         if (format == AudioProcessor.AudioFormat.NOT_SET) {
             chain = null
         } else if (chain?.let { it.sampleRate != format.sampleRate || it.channels != format.channelCount } != false) {
-            chain = DeviceSoundChain(format.sampleRate, format.channelCount)
+            chain = DeviceSoundChain(format.sampleRate, format.channelCount, truePeak = true).apply { newSong(songId) }
         } else {
             chain?.reset()
         }
     }
+
+    /** The player moved to another song ([id] its media id): the remaster learns it again, or recalls it. */
+    fun newSong(id: String?) {
+        songChange.set(SongChange(id))
+    }
+
+    private class SongChange(
+        val id: String?,
+    )
 
     override fun onReset() {
         pendingInput = AudioProcessor.EMPTY_BUFFER

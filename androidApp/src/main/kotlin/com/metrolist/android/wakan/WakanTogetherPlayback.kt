@@ -116,7 +116,7 @@ class WakanTogetherPlayback(
     // video it shows (a fragment: the address, and the picture, stay the same) and a Wakan guest shows it too.
     private fun SongItem.forRoom(): SongItem =
         if (isWakanVideo && thumbnail?.endsWith(VIDEO_MARK) != true) {
-            copy(thumbnail = (thumbnail ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg").substringBefore('#') + VIDEO_MARK)
+            copy(thumbnail = (thumbnail ?: "https://i.ytimg.com/vi/$id/mqdefault.jpg").substringBefore('#') + VIDEO_MARK)
         } else {
             this
         }

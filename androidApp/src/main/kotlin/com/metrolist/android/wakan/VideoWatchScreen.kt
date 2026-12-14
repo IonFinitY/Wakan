@@ -10,9 +10,10 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,7 +28,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -191,6 +191,7 @@ fun VideoWatchScreen(
                     title = details?.title ?: currentSong?.title,
                     channelName = details?.channelName,
                     modifier = Modifier.fillMaxSize(),
+                    captionsVideoId = shownId,
                 )
             }
         }
@@ -329,12 +330,14 @@ private fun VideoInfo(
                     subscribed = subscribed,
                     subscribeLabel = stringResource(Res.string.wakan_subscribe),
                     subscribedLabel = stringResource(Res.string.wakan_subscribed),
+                    channelName = details.channelName,
                     onClick = { onSubscribe(!subscribed) },
                 )
             }
         }
 
-        Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState())) {
+        // Wrapped onto a second line when the screen is narrow: a chip cut at the edge looked broken.
+        FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // Like and dislike need a signed-in account; sharing and hiding a channel do not.
             if (details.likeStatus != null) {
                 val liked = details.likeStatus == WakanLikeStatus.LIKE
@@ -355,7 +358,6 @@ private fun VideoInfo(
                         )
                     },
                 )
-                Spacer(Modifier.width(8.dp))
                 FilterChip(
                     selected = disliked,
                     onClick = { onLike(if (disliked) WakanLikeStatus.INDIFFERENT else WakanLikeStatus.DISLIKE) },
@@ -367,7 +369,6 @@ private fun VideoInfo(
                         )
                     },
                 )
-                Spacer(Modifier.width(8.dp))
             }
             val context = LocalContext.current
             FilterChip(
@@ -379,7 +380,6 @@ private fun VideoInfo(
             val channelId = details.channelId
             if (channelId != null) {
                 val hiddenMessage = stringResource(Res.string.wakan_channel_hidden)
-                Spacer(Modifier.width(8.dp))
                 FilterChip(
                     selected = false,
                     onClick = {

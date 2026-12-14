@@ -38,6 +38,7 @@ import com.metrolist.shared.model.RepeatMode
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.previewAspectRatio
 import com.metrolist.shared.playback.QueueRemoval
+import com.metrolist.shared.playback.SleepTimerState
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.settings.displayName
 import com.metrolist.shared.state.SongLikeState
@@ -194,6 +195,11 @@ internal fun DesktopQueueContent(
                         tracks = tracks,
                         suggestedTracks = suggestedTracks,
                         isShuffleOn = PlayerState.shuffleEnabled,
+                        sleepTimer =
+                            SleepTimerState(
+                                isActive = PlayerState.sleepTimerEnabled || PlayerState.sleepTimerStopAfterCurrentSong,
+                                stopAfterCurrentSong = PlayerState.sleepTimerStopAfterCurrentSong,
+                            ),
                         repeatMode =
                             when (PlayerState.repeatMode) {
                                 RepeatMode.OFF -> 0
@@ -296,7 +302,7 @@ internal fun DesktopQueueContent(
                         }
 
                         QueueEvent.ToggleShuffle -> {
-                            PlayerState.toggleShuffle()
+                            PlayerState.tapShuffle()
                         }
 
                         QueueEvent.CycleRepeat -> {

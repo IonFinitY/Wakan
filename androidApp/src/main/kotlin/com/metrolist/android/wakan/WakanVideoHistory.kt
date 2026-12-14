@@ -397,7 +397,7 @@ object WakanVideoHistory {
             db
                 .rawQuery(
                     """
-                    SELECT v.channel_name, MAX(v.channel_avatar), SUM(w.watched_ms) AS t, COUNT(DISTINCT w.video_id)
+                    SELECT v.channel_name, MAX(v.channel_avatar), SUM(w.watched_ms) AS t, COUNT(DISTINCT w.video_id), MAX(v.channel_id)
                     FROM watch w JOIN video v ON v.id = w.video_id
                     WHERE w.watched_at >= ? AND w.watched_at < ? AND v.channel_name IS NOT NULL
                     GROUP BY COALESCE(v.channel_id, v.channel_name)
@@ -405,7 +405,9 @@ object WakanVideoHistory {
                     """.trimIndent(),
                     range,
                 ).use { c ->
-                    buildList { while (c.moveToNext()) add(WakanWrappedChannel(c.getString(0), c.getString(1), c.getLong(2), c.getInt(3))) }
+                    buildList {
+                        while (c.moveToNext()) add(WakanWrappedChannel(c.getString(0), c.getString(1), c.getLong(2), c.getInt(3), c.getString(4)))
+                    }
                 }
         val topVideos =
             db
@@ -527,6 +529,8 @@ data class WakanWrappedChannel(
     val avatar: String?,
     val watchedMs: Long,
     val videoCount: Int,
+    /** Null for a channel only known by its name (older history): its row then opens nothing. */
+    val id: String?,
 )
 
 data class WakanWrappedVideo(

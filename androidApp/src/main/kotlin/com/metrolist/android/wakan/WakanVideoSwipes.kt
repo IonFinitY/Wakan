@@ -39,10 +39,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -73,8 +75,9 @@ sealed interface WakanSideSwipe {
 }
 
 /**
- * The swipes over a playing picture, as in most video players: up and down on the right half set the
- * sound, on the left half the screen's brightness (given back when the screen closes).
+ * The swipes over a playing picture, as in most video players: up and down along the right edge set the
+ * sound, along the left edge the screen's brightness (given back when the screen closes). Only from the
+ * outer strips and after a clear drag, never from a button: a sound change must never happen by accident.
  */
 @Stable
 class WakanSwipes internal constructor(
@@ -113,6 +116,14 @@ class WakanSwipes internal constructor(
     internal var zoneBottom = 0
     internal var origin = Offset.Zero
     internal var rootSize = IntSize.Zero
+
+    // The controls shown over the picture, in root coordinates: a swipe starting on one is not followed.
+    internal val controls = mutableMapOf<Any, Rect>()
+
+    internal fun onControl(local: Offset): Boolean {
+        val point = origin + local
+        return controls.values.any { it.contains(point) }
+    }
 
     private var brightnessBefore: Float? = null
 
@@ -157,14 +168,15 @@ class WakanSwipes internal constructor(
     }
 }
 
+/** Without [volume], up and down on the right edge do nothing: the phone's own keys set the sound. */
 @Composable
-fun rememberWakanSwipes(): WakanSwipes {
+fun rememberWakanSwipes(volume: Boolean = true): WakanSwipes {
     val context = LocalContext.current
     val window = LocalActivity.current?.window
     val swipes =
-        remember(window) {
+        remember(window, volume) {
             WakanSwipes(
-                audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager,
+                audio = if (volume) context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager else null,
                 window = window,
                 systemBrightness = {
                     runCatching { Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f }.getOrNull()
@@ -183,10 +195,19 @@ fun rememberWakanSwipes(): WakanSwipes {
 
 private enum class SwipeKind { SIDE, VOLUME, BRIGHTNESS }
 
+/** Marks a control over the picture: a swipe that starts on it stays the control's (see [wakanSwipes]). */
+@Composable
+fun Modifier.wakanSwipeExclusion(swipes: WakanSwipes): Modifier {
+    val key = remember { Any() }
+    DisposableEffect(swipes, key) { onDispose { swipes.controls.remove(key) } }
+    return onGloballyPositioned { swipes.controls[key] = it.boundsInRoot() }
+}
+
 /**
- * Swipes over the picture: sideways as [side] says (nothing when null), up and down for brightness (left
- * half) and sound (right half). A tap stays a tap, a swipe started where the system has its own
- * (back, bars) is left to it, and one a child already took (the progress bar) is not followed.
+ * Swipes over the picture: sideways as [side] says (nothing when null), up and down for brightness (outer
+ * left strip) and sound (outer right strip), only once the finger has clearly moved. A tap stays a tap, a
+ * swipe started where the system has its own (back, bars) or on a control is left to it, and one a child
+ * already took (the progress bar) is not followed.
  */
 fun Modifier.wakanSwipes(
     swipes: WakanSwipes,
@@ -198,12 +219,14 @@ fun Modifier.wakanSwipes(
     }.pointerInput(swipes, side) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
-            if (swipes.inSystemZone(down.position)) return@awaitEachGesture
+            if (swipes.inSystemZone(down.position) || swipes.onControl(down.position)) return@awaitEachGesture
             // A little more than the usual slop: a tap with a wobbly finger must stay a tap.
             val slop = viewConfiguration.touchSlop * 2
             var kind: SwipeKind? = null
             var moved = Offset.Zero
             var startLevel = 0f
+            // Where the finger was when the swipe was recognised: the level moves from there, not with a jump.
+            var startY = 0f
             var startPosition = 0L
             var seekTo = -1L
             while (true) {
@@ -215,12 +238,17 @@ fun Modifier.wakanSwipes(
                 moved += change.positionChange()
                 if (kind == null) {
                     if (moved.getDistance() < slop) continue
+                    val sideways = abs(moved.x) > abs(moved.y)
+                    // Up and down: only along the edges, and only after a deliberate drag.
+                    if (!sideways && abs(moved.y) < LEVEL_THRESHOLD_DP.dp.toPx()) continue
                     kind =
                         when {
-                            abs(moved.x) > abs(moved.y) -> SwipeKind.SIDE.takeIf { side != null }
-                            down.position.x < size.width / 2f -> SwipeKind.BRIGHTNESS
-                            else -> SwipeKind.VOLUME
+                            sideways -> SwipeKind.SIDE.takeIf { side != null }
+                            down.position.x < size.width * LEVEL_EDGE -> SwipeKind.BRIGHTNESS
+                            down.position.x > size.width * (1f - LEVEL_EDGE) -> SwipeKind.VOLUME
+                            else -> null
                         }
+                    startY = moved.y
                     when (kind) {
                         SwipeKind.VOLUME -> {
                             startLevel = swipes.volume() ?: break
@@ -246,11 +274,11 @@ fun Modifier.wakanSwipes(
                 change.consume()
                 when (kind) {
                     SwipeKind.VOLUME -> {
-                        swipes.setVolume(startLevel - moved.y / (size.height * LEVEL_SPAN))
+                        swipes.setVolume(startLevel - (moved.y - startY) / (size.height * LEVEL_SPAN))
                     }
 
                     SwipeKind.BRIGHTNESS -> {
-                        swipes.setBrightness(startLevel - moved.y / (size.height * LEVEL_SPAN))
+                        swipes.setBrightness(startLevel - (moved.y - startY) / (size.height * LEVEL_SPAN))
                     }
 
                     SwipeKind.SIDE -> {
@@ -339,6 +367,10 @@ private fun LevelIndicator(
 }
 
 private const val LEVEL_SPAN = 0.8f
+
+// The outer share of the width where up and down set the brightness (left) or the sound (right).
+private const val LEVEL_EDGE = 0.3f
+private const val LEVEL_THRESHOLD_DP = 48
 private const val MIN_BRIGHTNESS = 0.01f
 private const val SEEK_SPAN_DIVIDER = 8
 private const val SEEK_SPAN_MIN_MS = 60_000L

@@ -3954,7 +3954,10 @@ class MusicService :
         ) {
             automotiveRootBrowsableOnly.remove(controller)
             automotiveRootChildrenLimit.remove(controller)
-            if (session.connectedControllers.none { it != controller && it.packageName == controller.packageName }) {
+            // Media3 drops legacy controllers such as Android Auto after five idle minutes while they still show the cover.
+            if (controller.controllerVersion != MediaSession.ControllerInfo.LEGACY_CONTROLLER_VERSION &&
+                session.connectedControllers.none { it != controller && it.packageName == controller.packageName }
+            ) {
                 MediaArtworkProvider.allowedPackages -= controller.packageName
             }
             Timber.tag(TAG).d("Media controller disconnected")

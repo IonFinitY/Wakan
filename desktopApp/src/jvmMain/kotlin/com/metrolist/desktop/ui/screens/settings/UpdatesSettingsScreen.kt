@@ -61,6 +61,8 @@ import com.metrolist.shared.generated.resources.updates_notifications
 import com.metrolist.shared.generated.resources.updates_release_notes_title
 import com.metrolist.shared.generated.resources.updates_retry
 import com.metrolist.shared.generated.resources.updates_size
+import com.metrolist.shared.generated.resources.wakan_updates_pc_not_published
+import com.metrolist.shared.generated.resources.wakan_updates_pc_not_published_desc
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.AlertDialog
 import com.metrolist.shared.ui.components.PopupContent
@@ -84,6 +86,8 @@ fun UpdatesSettingsScreen(colorScheme: ColorScheme) {
     val pending = UiState.availableUpdate
     val busy = UiState.isCheckingForUpdates || UiState.isDownloadingUpdate || UiState.updateManagerStarted
     val nightlyBuilds = followsNightlyUpdates(Settings.shared.updateChannel, BuildConfig.APP_VERSION)
+    // Wakan: when no release carries a PC build, "up to date" would only ever be said; it says why instead.
+    val noDesktopBuilds = UiState.hasCheckedForUpdates && !UiState.updateCheckFailed && !UiState.desktopBuildsPublished && pending == null
 
     LaunchedEffect(Unit) {
         if (!UiState.hasCheckedForUpdates) AppState.checkForUpdates()
@@ -105,13 +109,24 @@ fun UpdatesSettingsScreen(colorScheme: ColorScheme) {
                                         when {
                                             UiState.isCheckingForUpdates -> Res.string.updates_checking
                                             UiState.updateCheckFailed -> Res.string.updates_error
+                                            noDesktopBuilds -> Res.string.wakan_updates_pc_not_published
                                             UiState.hasCheckedForUpdates && pending == null -> Res.string.updates_no_updates
                                             else -> Res.string.updates_check
                                         },
                                     ),
                                 )
                             },
-                            description = { Text(stringResource(Res.string.settings_check_releases_summary)) },
+                            description = {
+                                Text(
+                                    stringResource(
+                                        if (noDesktopBuilds) {
+                                            Res.string.wakan_updates_pc_not_published_desc
+                                        } else {
+                                            Res.string.settings_check_releases_summary
+                                        },
+                                    ),
+                                )
+                            },
                             enabled = !busy,
                             onClick = { AppState.checkForUpdates() },
                         ),
@@ -208,7 +223,8 @@ fun UpdatesSettingsScreen(colorScheme: ColorScheme) {
                     ),
                 ),
         )
-        if (UiState.updateReleases.isNotEmpty()) {
+        // Wakan: the notes of phone-only releases are no update for this computer.
+        if (UiState.updateReleases.isNotEmpty() && UiState.desktopBuildsPublished) {
             Material3SettingsGroup(
                 title = stringResource(Res.string.updates_changelogs),
                 colorScheme = colorScheme,

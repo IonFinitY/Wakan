@@ -7,15 +7,16 @@
 package com.metrolist.android.wakan
 
 import android.content.Context
-import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
-import android.media.MediaPlayer
-import android.net.Uri
+import android.media.AudioRouting
+import android.media.AudioTrack
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
+import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -26,9 +27,25 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioOutput
+import androidx.media3.exoplayer.audio.AudioOutputProvider
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.AudioTrackAudioOutput
+import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioOutputProvider
+import com.metrolist.android.BuildConfig
 import com.metrolist.android.playback.AudioCacheManager
 import com.metrolist.android.playback.PlayerConnection
 import com.metrolist.android.utils.isAndroidTv
+import com.metrolist.android.wakan.eq.DeviceSoundOutputKinds
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.playback.PlayerSession
 import com.metrolist.shared.ui.LocalIsTv
@@ -36,7 +53,10 @@ import com.metrolist.shared.wakan.WakanParty
 import com.metrolist.shared.wakan.WakanPartyDeck
 import com.metrolist.shared.wakan.WakanPartyPreview
 import com.metrolist.shared.wakan.WakanPartyScreen
+import com.metrolist.shared.wakan.WakanPreviewProblem
 import com.metrolist.shared.wakan.WakanPreviewState
+import com.metrolist.shared.wakan.eq.DeviceSoundProfiles
+import com.metrolist.shared.wakan.eq.DeviceSoundType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,38 +66,76 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.context.GlobalContext
 
 /** Outputs that only the host hears: the headphones plugged into the phone. */
 private val HEADPHONES =
     setOf(
         AudioDeviceInfo.TYPE_USB_HEADSET,
-        AudioDeviceInfo.TYPE_USB_DEVICE,
         AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
         AudioDeviceInfo.TYPE_WIRED_HEADSET,
     )
 
-/** Outputs the guests hear: a Bluetooth speaker. */
-private val SPEAKERS = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_SPEAKER, AudioDeviceInfo.TYPE_BLE_HEADSET)
+/** Bluetooth outputs: the guests' speaker, unless the equalizer knows them as someone's earbuds. */
+private val BLUETOOTH = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_SPEAKER, AudioDeviceInfo.TYPE_BLE_HEADSET)
+
+/** What the equalizer's profiles say is worn, not heard by a room. */
+private val WORN = setOf(DeviceSoundType.IN_EAR, DeviceSoundType.SEMI_IN_EAR, DeviceSoundType.HEADPHONES)
+
+/**
+ * Debug builds only, to try the pre-listen on an emulator that has no headphones:
+ * `adb shell setprop debug.wakan.headphones <AudioDeviceInfo type>` makes that output count as headphones.
+ */
+private fun debugHeadphonesType(): Int? {
+    if (!BuildConfig.DEBUG) return null
+    return runCatching {
+        Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "debug.wakan.headphones") as String
+    }.getOrNull()?.toIntOrNull()
+}
+
+/** Each headphones' name in Android's settings, where it keeps their music volume as "volume_music_<name>". */
+private val VOLUME_SETTING_NAMES =
+    mapOf(
+        AudioDeviceInfo.TYPE_WIRED_HEADSET to "headset",
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES to "headphone",
+        AudioDeviceInfo.TYPE_USB_HEADSET to "usb_headset",
+    )
+
+private fun AudioDeviceInfo.isHeadphones() = type in HEADPHONES || (BuildConfig.DEBUG && type == debugHeadphonesType())
+
+private fun AudioDeviceInfo?.describe() = if (this == null) "none" else "$productName (type $type, id $id)"
 
 private fun AudioManager.outputs() = getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
 
-private fun AudioManager.headphones() = outputs().firstOrNull { it.type in HEADPHONES }
+private fun AudioManager.headphones() = outputs().firstOrNull { it.isHeadphones() }
 
 /**
- * Where the party plays: the Bluetooth speaker, or the phone's own speaker when only headphones are
- * plugged in (Android would otherwise move the party into them). Null leaves the choice to Android.
+ * Bluetooth earbuds or headphones: by the type their equalizer profile has (the Air3 and Air5 are
+ * semi in-ear); a LE Audio headset without a profile counts as worn too.
  */
-private fun AudioManager.partyOutput(): AudioDeviceInfo? {
+private fun AudioDeviceInfo.isWornBluetooth(types: Map<String, DeviceSoundType>): Boolean {
+    if (type !in BLUETOOTH) return false
+    val id = DeviceSoundOutputKinds.of(type, address, productName?.toString().orEmpty()).deviceId
+    val known = types[id]?.takeIf { it != DeviceSoundType.UNKNOWN }
+    return known?.let { it in WORN } ?: (type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+}
+
+/**
+ * Where the party plays: a Bluetooth speaker or car, never the host's earbuds; the phone's own speaker
+ * when only headphones or earbuds are there (Android would otherwise move the party into them). Null
+ * leaves the choice to Android.
+ */
+private fun AudioManager.partyOutput(types: Map<String, DeviceSoundType>): AudioDeviceInfo? {
     val outputs = outputs()
-    outputs.firstOrNull { it.type in SPEAKERS }?.let { return it }
-    if (outputs.none { it.type in HEADPHONES }) return null
+    outputs.firstOrNull { it.type in BLUETOOTH && !it.isWornBluetooth(types) }?.let { return it }
+    if (outputs.none { it.isHeadphones() || it.isWornBluetooth(types) }) return null
     return outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
 }
 
@@ -92,6 +150,21 @@ private class AndroidPartyDeck(
     private val preparing = Mutex()
     private val prepared = mutableSetOf<String>()
     private var routing: AudioDeviceCallback? = null
+    private var profiles: Job? = null
+    private var current: AudioDeviceInfo? = null
+
+    // Each output's kind from the equalizer's profiles, by its id there.
+    private var types: Map<String, DeviceSoundType> = emptyMap()
+
+    init {
+        // Known before a party starts: routed without them, earbuds counted as a speaker until they loaded,
+        // and the song's track was built twice.
+        scope.launch {
+            withTimeoutOrNull(PROFILES_WAIT_MS) { DeviceSoundProfiles.profiles.first() }?.let { list ->
+                if (types.isEmpty()) types = list.associate { it.deviceId to it.type }
+            }
+        }
+    }
 
     override val session: PlayerSession get() = connection
 
@@ -115,7 +188,8 @@ private class AndroidPartyDeck(
             // One at a time, so the song playing never competes with the ones being fetched.
             preparing.withLock {
                 try {
-                    cache.prepareForParty(song)
+                    // Not fetched yet (being fetched by playback, or no stream): asked again next time.
+                    if (cache.prepareForParty(song) == null) prepared -= song.id
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -129,22 +203,40 @@ private class AndroidPartyDeck(
     override fun onActiveChanged(active: Boolean) {
         routing?.let(audio::unregisterAudioDeviceCallback)
         routing = null
+        profiles?.cancel()
+        profiles = null
         if (!active) {
+            current = null
             connection.setWakanPartyOutput(null)
             return
         }
 
         fun route() {
-            val output = audio.partyOutput()
+            // The player pauses the party when the output that carried it is the one gone (see setPreferredDevice).
+            current?.takeIf { gone -> audio.outputs().none { it.id == gone.id } }?.let { log("party output gone: ${it.describe()}") }
+            val output = audio.partyOutput(types)
+            current = output
             connection.setWakanPartyOutput(output)
-            log("party output: ${output?.productName} (${output?.type})")
+            val worn = audio.outputs().filter { it.isWornBluetooth(types) }.joinToString { "${it.productName} (${it.type})" }
+            log("party output: ${output?.productName} (${output?.type})" + if (worn.isEmpty()) "" else ", earbuds kept out: $worn")
         }
+        profiles =
+            scope.launch {
+                DeviceSoundProfiles.profiles.collect { list ->
+                    val known = list.associate { it.deviceId to it.type }
+                    if (known != types) {
+                        types = known
+                        route()
+                    }
+                }
+            }
         routing =
             object : AudioDeviceCallback() {
                 override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) = route()
 
                 override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) = route()
             }.also { audio.registerAudioDeviceCallback(it, Handler(Looper.getMainLooper())) }
+        // Set before the first song plays, so that it is built where it belongs.
         route()
     }
 }
@@ -153,7 +245,18 @@ private class AndroidPartyDeck(
  * The headphones pre-listen: a player of its own that only ever plays in the headphones. It takes no
  * audio focus, so the party is not paused, and it stops at once if the headphones go or the phone
  * would send it anywhere else.
+ *
+ * It plays on a low-latency output. An ordinary music player shares one output with the party, and
+ * Android sends a whole output to a single place: the party's speaker kept it, so the pre-listen was
+ * sent to the speaker, stayed muted there, and nothing reached the headphones (12/12). A low-latency
+ * output is a second one, that Android routes to the headphones on its own.
+ *
+ * Wired and USB headphones only. Bluetooth earbuds cannot take it: Android gives media one Bluetooth
+ * route, and two players of one app share an output that follows the last device asked for, so the
+ * pre-listen and the party end up in the same place (the earbuds took both on 12/11, 22:21). An app
+ * cannot even check where the party went then, Android hides the other players' outputs.
  */
+@OptIn(UnstableApi::class)
 private class AndroidPartyPreview(
     private val context: Context,
     private val cache: AudioCacheManager,
@@ -165,7 +268,10 @@ private class AndroidPartyPreview(
     private fun log(line: String) = wakanIptvLog(context, line)
 
     override val state: StateFlow<WakanPreviewState> = mutableState.asStateFlow()
-    private var player: MediaPlayer? = null
+    private var player: ExoPlayer? = null
+
+    // The pre-listen's own AudioTrack, set from the player's thread: where Android really sends it.
+    @Volatile private var track: AudioTrack? = null
     private var job: Job? = null
     private var ticker: Job? = null
     private val devices =
@@ -197,70 +303,149 @@ private class AndroidPartyPreview(
                         .takeIf { headphones != null },
             )
         }
-        if (headphones == null && player != null) stop()
+        if (headphones == null && player != null) {
+            log("party preview stopped: headphones gone")
+            stop()
+        }
+    }
+
+    /**
+     * The headphones' own music volume, null when Android does not let it be read. While the party plays,
+     * Android's music volume and the volume buttons are the guests' speaker's: the headphones' level is
+     * read where Android keeps each output's volume.
+     */
+    private fun headphonesVolume(): Int? {
+        val name = audio.headphones()?.type?.let(VOLUME_SETTING_NAMES::get) ?: return null
+        return runCatching { Settings.System.getInt(context.contentResolver, "volume_music_$name") }.getOrNull()
+    }
+
+    private fun headphonesSilent() = headphonesVolume() == 0
+
+    private fun volumeText() =
+        "headphones volume ${headphonesVolume() ?: "unknown"}, music volume ${audio.getStreamVolume(AudioManager.STREAM_MUSIC)}/" +
+            "${audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}" + if (audio.isStreamMute(AudioManager.STREAM_MUSIC)) " (muted)" else ""
+
+    private fun newPlayer(headphones: AudioDeviceInfo): ExoPlayer {
+        val output =
+            object : ForwardingAudioOutputProvider(
+                AudioTrackAudioOutputProvider
+                    .Builder(context)
+                    .setAudioTrackBuilderModifier { builder, _ ->
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                    }.build(),
+            ) {
+                override fun getAudioOutput(config: AudioOutputProvider.OutputConfig): AudioOutput =
+                    super.getAudioOutput(config).also { output ->
+                        val audioTrack = (output as? AudioTrackAudioOutput)?.audioTrack
+                        track = audioTrack
+                        // Headphones pulled out: Android moves the track to the room at once, before any device
+                        // callback. Silent the moment its route leaves the headphones, stopped right after.
+                        audioTrack?.addOnRoutingChangedListener(
+                            AudioRouting.OnRoutingChangedListener { routing ->
+                                if (audioTrack.inHeadphones()) return@OnRoutingChangedListener
+                                player?.volume = 0f
+                                if (state.value.playing) {
+                                    log("party preview stopped: routed to ${routing.routedDevice.describe()}")
+                                    stop()
+                                }
+                            },
+                            Handler(Looper.getMainLooper()),
+                        )
+                    }
+            }
+        val renderers =
+            object : DefaultRenderersFactory(context) {
+                override fun buildAudioSink(
+                    context: Context,
+                    enableFloatOutput: Boolean,
+                    enableAudioOutputPlaybackParams: Boolean,
+                ): AudioSink = DefaultAudioSink.Builder(context).setAudioOutputProvider(output).build()
+            }
+        return ExoPlayer
+            .Builder(context, renderers)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), false)
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+            .also { it.setPreferredAudioDevice(headphones) }
     }
 
     override fun play(song: SongItem) {
-        val headphones = audio.headphones() ?: return refresh()
+        val headphones = audio.headphones()
+        log("party preview start ${song.id}: headphones ${headphones.describe()}, ${volumeText()}")
+        if (headphones == null) return refresh()
         release()
         mutableState.update { WakanPreviewState(song = song, headphones = it.headphones, loading = true) }
         job =
             scope.launch {
                 val uri =
                     try {
-                        cache.prepareForParty(song)
+                        // Never "getting the song ready" for ever: a song that does not come is said so.
+                        withTimeoutOrNull(PREVIEW_PREPARE_TIMEOUT_MS) { cache.prepareForParty(song) ?: "" }.also {
+                            if (it == null) log("party preview prepare timed out ${song.id} after ${PREVIEW_PREPARE_TIMEOUT_MS / 1000} s")
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        log("party preview prepare failed ${song.id}: ${e.message}")
+                        log("party preview prepare failed ${song.id}: ${e.javaClass.simpleName} ${e.message}")
                         null
                     }
-                if (uri == null) return@launch fail()
-                val media = MediaPlayer()
-                player = media
-                try {
-                    media.setAudioAttributes(
-                        AudioAttributes
-                            .Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build(),
-                    )
-                    withContext(Dispatchers.IO) { media.setDataSource(context, Uri.parse(uri)) }
-                    media.setPreferredDevice(headphones)
-                    withContext(Dispatchers.IO) { media.prepare() }
-                    // Silent until it is sure to be in the headphones: never a sound in the party speaker.
-                    media.setVolume(0f, 0f)
-                    media.start()
-                    delay(300)
-                    if (!inHeadphones(media)) {
-                        log("party preview not routed to headphones: ${routedName(media)}")
-                        return@launch fail()
-                    }
-                    media.setVolume(1f, 1f)
-                    media.setOnCompletionListener { mutableState.update { it.copy(playing = false) } }
-                    mutableState.update { it.copy(loading = false, playing = true, durationMs = media.duration.toLong().coerceAtLeast(0L)) }
-                    startTicker()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    log("party preview failed ${song.id}: ${e.message}")
-                    fail()
+                if (uri.isNullOrEmpty()) {
+                    log("party preview no file ${song.id}")
+                    return@launch fail(WakanPreviewProblem.NO_FILE)
                 }
+                log("party preview file ${song.id}: ${uri.substringBefore(':')}")
+                val media = newPlayer(headphones)
+                player = media
+                media.addListener(
+                    object : Player.Listener {
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            if (playbackState == Player.STATE_ENDED) mutableState.update { it.copy(playing = false) }
+                        }
+                    },
+                )
+                // Silent until it is sure to be in the headphones: never a sound in the party speaker.
+                media.volume = 0f
+                media.setMediaItem(MediaItem.fromUri(uri))
+                media.prepare()
+                media.play()
+                val started = withTimeoutOrNull(PREVIEW_START_TIMEOUT_MS) { while (!media.isPlaying && media.playerError == null) delay(100) } != null
+                media.playerError?.let {
+                    log("party preview cannot play ${song.id}: ${it.errorCodeName} ${it.cause?.javaClass?.simpleName} ${it.message}")
+                    return@launch fail(WakanPreviewProblem.CANNOT_PLAY)
+                }
+                if (!started) {
+                    log("party preview did not start ${song.id} in ${PREVIEW_START_TIMEOUT_MS / 1000} s, state ${media.playbackState}")
+                    return@launch fail(WakanPreviewProblem.CANNOT_PLAY)
+                }
+                delay(300)
+                log("party preview routed ${song.id}: ${track?.routedDevice.describe()}, at ${media.currentPosition} ms, ${volumeText()}")
+                if (!inHeadphones()) {
+                    log("party preview not routed to headphones: ${track?.routedDevice.describe()}")
+                    return@launch fail(WakanPreviewProblem.NOT_IN_HEADPHONES)
+                }
+                media.volume = 1f
+                val silent = headphonesSilent()
+                mutableState.update {
+                    it.copy(loading = false, playing = true, durationMs = media.duration.coerceAtLeast(0L), headphonesSilent = silent)
+                }
+                log("party preview playing ${song.id}" + if (silent) ", but the headphones volume is at zero" else "")
+                startTicker()
             }
     }
 
-    private fun inHeadphones(media: MediaPlayer): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return true
-        return media.routedDevice?.type in HEADPHONES
-    }
+    private fun inHeadphones() = track?.inHeadphones() == true
 
-    private fun routedName(media: MediaPlayer): String =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) "${media.routedDevice?.productName} (${media.routedDevice?.type})" else "?"
+    // Every device the track plays on, where Android tells them all: one more would be heard by the room.
+    private fun AudioTrack.inHeadphones() =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            routedDevices.let { it.isNotEmpty() && it.all { device -> device.isHeadphones() } }
+        } else {
+            routedDevice?.isHeadphones() == true
+        }
 
-    private fun fail() {
+    private fun fail(problem: WakanPreviewProblem) {
         release()
-        mutableState.update { it.copy(loading = false, playing = false, failed = true) }
+        mutableState.update { it.copy(loading = false, playing = false, failed = true, problem = problem) }
     }
 
     private fun startTicker() {
@@ -270,11 +455,14 @@ private class AndroidPartyPreview(
                 while (isActive) {
                     val media = player ?: break
                     // A route change mid-song (headphones pulled out) must not reach the speaker.
-                    if (media.isPlaying && !inHeadphones(media)) {
+                    if (media.isPlaying && !inHeadphones()) {
+                        log("party preview stopped: now routed to ${track?.routedDevice.describe()}")
                         stop()
                         break
                     }
-                    mutableState.update { it.copy(positionMs = media.currentPosition.toLong(), playing = media.isPlaying) }
+                    mutableState.update {
+                        it.copy(positionMs = media.currentPosition, playing = media.isPlaying, headphonesSilent = headphonesSilent())
+                    }
                     delay(500)
                 }
             }
@@ -286,13 +474,14 @@ private class AndroidPartyPreview(
             media.pause()
         } else {
             if (audio.headphones() == null) return stop()
-            media.start()
+            if (media.playbackState == Player.STATE_ENDED) media.seekTo(0L)
+            media.play()
         }
-        mutableState.update { it.copy(playing = media.isPlaying) }
+        mutableState.update { it.copy(playing = media.playWhenReady) }
     }
 
     override fun seekTo(positionMs: Long) {
-        player?.seekTo(positionMs.toInt())
+        player?.seekTo(positionMs)
         mutableState.update { it.copy(positionMs = positionMs) }
     }
 
@@ -306,13 +495,20 @@ private class AndroidPartyPreview(
         job = null
         ticker?.cancel()
         ticker = null
-        player?.runCatching {
-            stop()
-            release()
-        }
+        player?.release()
         player = null
+        track = null
     }
 }
+
+/** A whole song is a few megabytes: a minute is far more than a working connection needs. */
+private const val PREVIEW_PREPARE_TIMEOUT_MS = 60_000L
+
+/** The profiles come from the database at once: a party never waits long for them. */
+private const val PROFILES_WAIT_MS = 2_000L
+
+/** The song is on the phone by then: this is only the player opening the file. */
+private const val PREVIEW_START_TIMEOUT_MS = 15_000L
 
 /**
  * Shows party mode over the whole app when it is open: its own screen, no navigation, the screen

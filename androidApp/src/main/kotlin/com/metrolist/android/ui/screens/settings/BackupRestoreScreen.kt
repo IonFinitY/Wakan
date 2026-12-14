@@ -5,7 +5,11 @@ package com.metrolist.android.ui.screens.settings
 import android.content.ClipboardManager
 import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -191,6 +195,9 @@ import com.metrolist.shared.generated.resources.restore_stage_verifying_database
 import com.metrolist.shared.generated.resources.spotify_import_skipped_playlists
 import com.metrolist.shared.generated.resources.unknown
 import com.metrolist.shared.generated.resources.youtube_music
+import com.metrolist.shared.generated.resources.ok
+import com.metrolist.shared.generated.resources.wakan_backup_saved
+import com.metrolist.shared.generated.resources.wakan_backup_saved_in
 import com.metrolist.shared.playlistimport.AppleMusicPlaylistImporter
 import com.metrolist.shared.playlistimport.CsvColumnMapping
 import com.metrolist.shared.playlistimport.ImportErrorKey
@@ -427,19 +434,43 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
         }
     }
 
+    // Wakan: where the backup went, said plainly; a short toast was missed and the file got lost among the music.
+    var savedBackup by remember { mutableStateOf<Pair<String, String?>?>(null) }
     val createBackupLauncher =
         rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.CreateDocument("application/zip"),
+            contract = CreateBackupDocument(),
         ) { uri ->
             if (uri != null) {
                 scope.launch {
                     isBusy = true
                     val result = manager.backup(uri)
                     isBusy = false
-                    Toast.makeText(context, if (result.isSuccess) backupSuccess else backupFailed, Toast.LENGTH_SHORT).show()
+                    if (result.isSuccess) {
+                        savedBackup = withContext(Dispatchers.IO) { backupLocation(context, uri) }
+                    } else {
+                        Toast.makeText(context, backupFailed, Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
         }
+    PopupContent(savedBackup) { (name, folder) ->
+        AlertDialog(
+            onDismissRequest = { savedBackup = null },
+            title = { Text(backupSuccess) },
+            text = {
+                Text(
+                    if (folder != null) {
+                        stringResource(Res.string.wakan_backup_saved_in, name, folder)
+                    } else {
+                        stringResource(Res.string.wakan_backup_saved, name)
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { savedBackup = null }, shapes = ButtonDefaults.shapes()) { Text(stringResource(Res.string.ok)) }
+            },
+        )
+    }
 
     val recoveryExportSuccess = stringResource(Res.string.legacy_recovery_export_success)
     val recoveryExportFailed = stringResource(Res.string.legacy_recovery_export_failed)
@@ -449,7 +480,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
     }
     val exportRecoveryLauncher =
         rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.CreateDocument("application/zip"),
+            contract = CreateBackupDocument(),
         ) { uri ->
             val recovery = legacyRecoveryCopy
             if (uri != null && recovery != null) {
@@ -2106,4 +2137,49 @@ private fun Context.getDisplayName(uri: Uri): String? {
         }.getOrNull()?.let { return it }
     }
     return uri.lastPathSegment?.substringAfterLast('/')
+}
+
+/**
+ * Wakan: the save picker opens in Documents, never in a media folder (it otherwise starts where the
+ * last file was picked, such as Music): a backup holds the account's sign-in and must not sit among songs.
+ */
+private class CreateBackupDocument : ActivityResultContracts.CreateDocument("application/zip") {
+    override fun createIntent(
+        context: Context,
+        input: String,
+    ): Intent =
+        super.createIntent(context, input).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                putExtra(
+                    DocumentsContract.EXTRA_INITIAL_URI,
+                    DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_DOCUMENTS, "primary:${Environment.DIRECTORY_DOCUMENTS}"),
+                )
+            }
+        }
+}
+
+private const val EXTERNAL_STORAGE_DOCUMENTS = "com.android.externalstorage.documents"
+
+/** The saved file's name and, on the phone's own storage, its folder ("Documents"); null when unknown. */
+private fun backupLocation(
+    context: Context,
+    uri: Uri,
+): Pair<String, String?> {
+    val name =
+        runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        }.getOrNull() ?: uri.lastPathSegment.orEmpty().substringAfterLast('/')
+    val folder =
+        runCatching {
+            if (uri.authority != EXTERNAL_STORAGE_DOCUMENTS || !DocumentsContract.isDocumentUri(context, uri)) return@runCatching null
+            // "primary:Documents/Wakan/backup.zip" → "Documents/Wakan".
+            DocumentsContract
+                .getDocumentId(uri)
+                .substringAfter(':')
+                .substringBeforeLast('/', "")
+                .ifBlank { null }
+        }.getOrNull()
+    return name to folder
 }

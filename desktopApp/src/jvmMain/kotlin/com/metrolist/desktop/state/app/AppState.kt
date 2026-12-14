@@ -78,6 +78,7 @@ object AppState {
 
     private suspend fun applyReleases(releases: List<GitHubDesktopRelease>) {
         UiState.updateReleases = releases.filterNot { it.isNightly }
+        UiState.desktopBuildsPublished = releases.any { it.desktopAsset != null || it.nightlyAsset != null }
         val update = DesktopUpdateManager.availableUpdate(releases)
         if (UiState.availableUpdate?.updateKey != update?.updateKey) UiState.updateDownloadError = null
         UiState.availableUpdate = update

@@ -69,10 +69,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.jetbrains.compose.resources.stringResource
 import java.io.File
+import kotlin.coroutines.resume
 
 /**
  * A film or an episode, full screen, with Wakan's video controls; it starts again where it was left, and
@@ -116,6 +118,9 @@ fun TvVodPlayerScreen(
     var palFilm by remember { mutableStateOf(false) }
     var subShiftMs by remember { mutableLongStateOf(IptvSubtitleShifts.of(id, episode)) }
     var chosenSub by remember { mutableStateOf<String?>(null) }
+    // Internet subtitles found but not put in yet (see below); opening the tracks menu puts them in at once.
+    var subsPending by remember { mutableStateOf(false) }
+    var tracksAsked by remember { mutableStateOf(false) }
     // Set when this screen reloads the film with new subtitle files, so the chosen ones are put back.
     var reselectSub by remember { mutableStateOf(false) }
     val subFiles by produceState(emptyList<Pair<Uri, Int>>(), internetSubs, palFilm, subShiftMs) {
@@ -146,7 +151,7 @@ fun TvVodPlayerScreen(
                 ?.sortedWith(compareBy(IptvEpisode::season, IptvEpisode::number)) ?: return@produceState
         val at = list.indexOfFirst { it.id == id }
         val next = list.getOrNull(at + 1)?.takeIf { at >= 0 } ?: return@produceState
-        val showTitle = title.removeSuffix(" · ${list[at].title}")
+        val showTitle = title.removeSuffix(" · ${list[at].label}")
         val year = parts.getOrNull(4)?.toIntOrNull()
         value = next to {
             // Back on the series' sheet, the remote lands on the episode that was playing last.
@@ -154,7 +159,7 @@ fun TvVodPlayerScreen(
             onOpenEpisode(
                 next.id,
                 next.extension,
-                "$showTitle · ${next.title}",
+                "$showTitle · ${next.label}",
                 IptvSubtitles.Ref.episode(seriesId, next.season, next.number, year),
             )
         }
@@ -239,7 +244,8 @@ fun TvVodPlayerScreen(
         },
         onReturn = {},
     )
-    LaunchedEffect(onPc, onTv, resend, subFiles.takeIf { onTv == null && !onPc }) {
+    LaunchedEffect(onPc, onTv, resend, subFiles.takeIf { onTv == null && !onPc }, tracksAsked) {
+        subsPending = false
         onTv?.let { tv ->
             val start = resumeAt()
             // Known even before the phone played it, from the saved place: a TV told the film's length lets it be sought.
@@ -260,7 +266,16 @@ fun TvVodPlayerScreen(
         }
         if (!onPc) {
             // Subtitles found once the film plays: it goes on from where it is, with them on offer,
-            // and stays paused if the user paused it.
+            // and stays paused if the user paused it. Putting them in reloads the film: at once only when they
+            // come on by themselves (a foreign film), were chosen, or the tracks menu opened; otherwise at the next
+            // pause or seek, when the picture stops anyway, rather than a blank (or a start loaded twice) in the
+            // first seconds.
+            val subsWanted = tracksAsked || chosenSub != null || needsFrenchSubtitles(player.currentTracks.groups, unknown = true)
+            if (player.currentMediaItem != null && player.playWhenReady && subFiles.isNotEmpty() && !subsWanted) {
+                subsPending = true
+                awaitPauseOrSeek(player)
+                subsPending = false
+            }
             val position = resumeAt()
             val playing = player.currentMediaItem == null || player.playWhenReady
             // Used once: a later reload (after an error) goes on from where the phone then is.
@@ -385,12 +400,9 @@ fun TvVodPlayerScreen(
                     val internet = groups.firstOrNull { group -> group.type == C.TRACK_TYPE_TEXT && group.getTrackFormat(0).id?.contains("wakan-sub-") == true }
                     if (internet == null) return
                     subsDecided = true
-                    fun isFrench(language: String?) = language?.lowercase()?.let { it.startsWith("fr") || it == "fre" || it == "fra" } == true
-                    val audio = groups.filter { it.type == C.TRACK_TYPE_AUDIO }.flatMap { group -> (0 until group.length).map { group.getTrackFormat(it).language } }
-                    val ownText = groups.filter { it.type == C.TRACK_TYPE_TEXT && it != internet }.flatMap { group -> (0 until group.length).map { group.getTrackFormat(it).language } }
-                    val foreign = audio.isNotEmpty() && audio.none(::isFrench) && audio.any { it != null && it != C.LANGUAGE_UNDETERMINED }
-                    wakanIptvLog(context, "subtitles audio=$audio text=$ownText auto=${foreign && ownText.none(::isFrench)}")
-                    if (foreign && ownText.none(::isFrench)) {
+                    val auto = needsFrenchSubtitles(groups)
+                    wakanIptvLog(context, "subtitles auto=$auto")
+                    if (auto) {
                         player.trackSelectionParameters =
                             player.trackSelectionParameters
                                 .buildUpon()
@@ -465,6 +477,8 @@ fun TvVodPlayerScreen(
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                         keepScreenOn = true
                         isFocusable = false
+                        // A reload (subtitles put in, a retry) keeps the last picture rather than a black screen.
+                        setKeepContentOnPlayerReset(true)
                         this.player = player
                     }
                 },
@@ -491,10 +505,19 @@ fun TvVodPlayerScreen(
                 title = title,
                 onBack = onNavigateBack,
                 onTimingShortcut = timing,
+                // The sound is the phone's own keys': a swipe on the right half does not change it.
+                swipes = rememberWakanSwipes(volume = false),
                 modifier = Modifier.fillMaxSize(),
             ) { onUse ->
                 // Voices and subtitles: none, the film's own, or the French ones found on the internet.
-                WakanTracksButton(player = player, onTiming = timing, onUse = onUse)
+                WakanTracksButton(
+                    player = player,
+                    onTiming = timing,
+                    onUse = {
+                        onUse()
+                        if (subsPending) tracksAsked = true
+                    },
+                )
                 // "Send to": the PC screen or a TV.
                 WakanControlButton(sendIcon, stringResource(Res.string.wakan_send_title), onSend)
             }
@@ -518,3 +541,46 @@ fun TvVodPlayerScreen(
 private val NETWORK_ERRORS = PlaybackException.ERROR_CODE_IO_UNSPECIFIED..PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
 
 private const val RETRY_DELAY_MS = 2_000L
+
+// No voice in French and no French subtitles of the film's own: the internet ones come on by themselves. With
+// [unknown], tracks not known yet count as needing them.
+private fun needsFrenchSubtitles(
+    groups: List<Tracks.Group>,
+    unknown: Boolean = false,
+): Boolean {
+    fun isFrench(language: String?) = language?.lowercase()?.let { it.startsWith("fr") || it == "fre" || it == "fra" } == true
+    fun languages(type: Int) =
+        groups
+            .filter { it.type == type && it.getTrackFormat(0).id?.contains("wakan-sub-") != true }
+            .flatMap { group -> (0 until group.length).map { group.getTrackFormat(it).language } }
+    val audio = languages(C.TRACK_TYPE_AUDIO)
+    if (audio.isEmpty()) return unknown
+    val foreign = audio.none(::isFrench) && audio.any { it != null && it != C.LANGUAGE_UNDETERMINED }
+    return foreign && languages(C.TRACK_TYPE_TEXT).none(::isFrench)
+}
+
+// Until the user pauses or seeks, or the film stops to load.
+private suspend fun awaitPauseOrSeek(player: Player) =
+    suspendCancellableCoroutine<Unit> { continuation ->
+        val listener =
+            object : Player.Listener {
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (!isPlaying) done()
+                }
+
+                override fun onPositionDiscontinuity(
+                    oldPosition: Player.PositionInfo,
+                    newPosition: Player.PositionInfo,
+                    reason: Int,
+                ) {
+                    if (reason == Player.DISCONTINUITY_REASON_SEEK) done()
+                }
+
+                fun done() {
+                    player.removeListener(this)
+                    if (continuation.isActive) continuation.resume(Unit)
+                }
+            }
+        player.addListener(listener)
+        continuation.invokeOnCancellation { player.removeListener(listener) }
+    }

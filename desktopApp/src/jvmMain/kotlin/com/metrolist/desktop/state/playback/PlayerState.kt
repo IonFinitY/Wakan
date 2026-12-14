@@ -53,6 +53,7 @@ import com.metrolist.shared.generated.resources.playback_error_track_not_found
 import com.metrolist.shared.generated.resources.playback_error_track_unavailable
 import com.metrolist.shared.generated.resources.playback_error_unable_to_play_link
 import com.metrolist.shared.generated.resources.sponsorblock_skipped
+import com.metrolist.shared.generated.resources.wakan_radio_started
 import com.metrolist.shared.model.AlbumTiny
 import com.metrolist.shared.model.ArtistTiny
 import com.metrolist.shared.model.MUSIC_VIDEO_TYPE_LIVE
@@ -111,6 +112,7 @@ import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.utils.Logger
 import com.metrolist.shared.utils.XdgUtils
 import com.metrolist.shared.wakan.WakanParty
+import com.metrolist.shared.wakan.WakanSmartShuffle
 import com.metrolist.shared.youtube.extraction.models.toContentHints
 import com.metrolist.shared.youtube.playback.JvmPlaybackNetworkMonitor
 import com.metrolist.shared.youtube.playback.PlaybackErrorMessages
@@ -951,7 +953,11 @@ object PlayerState {
 
     private fun stopVideo() = video.stopVideo()
 
-    private fun updateVideoAudioRouting(level: Float = volume) = video.updateVideoAudioRouting(level)
+    // How much the Wakan party's fade takes off (0 = none); a fade, so that it is none from the very start.
+    private var wakanPartyFade = 0f
+    private val wakanPartyGain get() = 1f - wakanPartyFade
+
+    private fun updateVideoAudioRouting(level: Float = volume * wakanPartyGain) = video.updateVideoAudioRouting(level)
 
     fun getVideoStats(): VideoPlayerStats = video.getVideoStats()
 
@@ -2883,6 +2889,12 @@ object PlayerState {
     var showMiniplayer by Settings.shared::showMiniplayer
     var miniplayerFocusMode by Settings.shared::miniplayerFocusMode
 
+    /** A tap on a shuffle button: off, then shuffle, then smart shuffle, then off, as on the phone. */
+    fun tapShuffle() {
+        if (!isListenTogetherGuest() && WakanSmartShuffle.onShuffleTap(shuffleEnabled)) return
+        toggleShuffle()
+    }
+
     fun toggleShuffle() {
         if (!isListenTogetherGuest()) _explicitPlaybackGeneration.updateAndGet { it + 1 }
         if (deviceConnect.intercept(DcPlaybackCommand(DcPlaybackAction.SHUFFLE, enabled = !shuffleEnabled))) return
@@ -2912,10 +2924,14 @@ object PlayerState {
         applyVolumeLevel(volumeLevel)
     }
 
-    /** A passing fade of the Wakan party on top of the user's volume, which stays as they set it. */
+    /**
+     * A passing fade of the Wakan party on top of the user's volume, which stays as they set it. Kept until changed:
+     * a new song loading sets the output again, and must not bring a silenced song back at full volume.
+     */
     fun setWakanPartyGain(gain: Float) {
+        wakanPartyFade = 1f - gain.coerceIn(0f, 1f)
         if (castManager.state.value.isConnected) return
-        updateVideoAudioRouting(volume * gain.coerceIn(0f, 1f))
+        updateVideoAudioRouting()
     }
 
     private fun applyVolumeLevel(volumeLevel: Float) {
@@ -2925,7 +2941,7 @@ object PlayerState {
             val outputVolume = castTimerVolume.setRequestedVolume(volumeLevel)
             scope.launch { castManager.setVolume(outputVolume) }
         } else {
-            updateVideoAudioRouting(volumeLevel)
+            updateVideoAudioRouting(volumeLevel * wakanPartyGain)
         }
     }
 
@@ -4459,9 +4475,11 @@ object PlayerState {
         startRadio(song, startPlaying = localSongChangeStartsPlayback())
     }
 
+    /** [announce]: the user asked for this radio, and is told it started, as on the phone. */
     fun startRadio(
         song: SongItem,
         startPlaying: Boolean = true,
+        announce: Boolean = false,
     ) {
         if (!isListenTogetherGuest() && !isSongBlocked(song)) {
             _playbackReplacementGeneration.incrementAndGet()
@@ -4491,6 +4509,7 @@ object PlayerState {
                 remote = castManager.state.value,
                 startPlaying = startPlaying,
             )
+        if (announce) scope.launch { AppState.snackbarHostState.showSnackbar(getString(Res.string.wakan_radio_started, song.title)) }
     }
 
     private suspend fun freshRadioRecommendations(

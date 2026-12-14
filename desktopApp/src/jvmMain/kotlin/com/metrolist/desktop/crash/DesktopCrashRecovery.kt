@@ -197,6 +197,8 @@ object DesktopCrashRecovery {
                                 else -> "${label(Res.string.crash_updates_action)} ·\u00a0${release.version}"
                             }
                         update.isEnabled = release != null
+                        // Wakan: the releases mostly carry the phone app; "up to date" would claim what was never checked.
+                        update.isVisible = release != null || result.isFailure
                         if (release != null) {
                             update.addActionListener {
                                 update.isEnabled = false

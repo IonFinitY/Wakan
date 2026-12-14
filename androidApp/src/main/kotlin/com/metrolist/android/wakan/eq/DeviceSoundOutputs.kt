@@ -15,10 +15,13 @@ import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
+import android.media.MediaRouter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import androidx.core.os.HandlerCompat
 import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import com.metrolist.android.playback.CAR_CONNECTION_PROJECTION
@@ -44,6 +47,9 @@ import kotlinx.coroutines.withContext
 // The log shows the curve at the usual output rate; the players compute it at their own.
 private const val CURVE_LOG_RATE = 48_000
 
+// Android lists a new output before it sends the media there: it is looked at again a little later.
+private val RECHECK_DELAYS_MS = longArrayOf(500, 1_500, 4_000)
+
 /**
  * Opens Wakan's equalizer database, takes over the devices the former sound screen knew, and tells
  * [DeviceSoundProfiles] which output plays. Every output gets an id, so none is ever taken for
@@ -55,17 +61,25 @@ object DeviceSoundOutputs {
 
     @Volatile private var projecting = false
 
-    private val mediaAttributes =
+    private lateinit var app: Context
+    private val main by lazy { Handler(Looper.getMainLooper()) }
+    private val recheckToken = Any()
+
+    // What the last look found, so each change is written once; only touched on the main thread.
+    private var lastSeen: String? = null
+
+    private val mediaAttributes by lazy {
         AudioAttributes
             .Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
             .build()
+    }
 
     fun start(context: Context) {
         if (started) return
         started = true
-        val app = context.applicationContext
+        app = context.applicationContext
         val database =
             Room
                 .databaseBuilder<DeviceSoundDatabase>(
@@ -110,31 +124,93 @@ object DeviceSoundOutputs {
         scope.launch {
             androidAutoConnectionTypes(app).collect { type ->
                 projecting = type == CAR_CONNECTION_PROJECTION
-                withContext(Dispatchers.Main) { check(audio) }
+                withContext(Dispatchers.Main) { check(audio, "android auto") }
             }
         }
+        // An output that comes or goes: Android may move the media to it only a moment later.
         audio.registerAudioDeviceCallback(
             object : AudioDeviceCallback() {
-                override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = check(audio)
+                override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = devicesChanged(audio, "added", addedDevices)
 
-                override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = check(audio)
+                override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = devicesChanged(audio, "removed", removedDevices)
             },
-            Handler(Looper.getMainLooper()),
+            main,
         )
-        check(audio)
+        // The media moved between outputs already there: another earbud picked in the output switcher,
+        // a Bluetooth device becoming the active one. No output comes or goes then.
+        app.getSystemService(MediaRouter::class.java)?.addCallback(
+            MediaRouter.ROUTE_TYPE_LIVE_AUDIO,
+            object : MediaRouter.SimpleCallback() {
+                override fun onRouteSelected(
+                    router: MediaRouter,
+                    type: Int,
+                    info: MediaRouter.RouteInfo,
+                ) = settle(audio, "route selected")
+
+                override fun onRouteChanged(
+                    router: MediaRouter,
+                    info: MediaRouter.RouteInfo,
+                ) = settle(audio, "route changed")
+            },
+        )
+        // A player starts or is moved: the moment that matters, and the one a sleeping app wakes for.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            audio.registerAudioPlaybackCallback(
+                object : AudioManager.AudioPlaybackCallback() {
+                    override fun onPlaybackConfigChanged(configs: List<AudioPlaybackConfiguration>) = check(audio, "playback changed")
+                },
+                main,
+            )
+        }
+        check(audio, "start")
     }
 
-    private fun check(audio: AudioManager) {
+    /** Writes which outputs Android announced, even when the media stays where it was. Main thread. */
+    private fun devicesChanged(
+        audio: AudioManager,
+        change: String,
+        devices: Array<out AudioDeviceInfo>,
+    ) {
+        val sinks = devices.filter { it.isSink }
+        if (sinks.isEmpty()) return
+        val shown = sinks.joinToString { "${it.type} '${it.productName}' ${it.address}" }
+        wakanIptvLog(app, "eq devices $change: $shown")
+        settle(audio, "devices $change")
+    }
+
+    /** Looks now, then again while Android finishes moving the media. Main thread. */
+    private fun settle(
+        audio: AudioManager,
+        reason: String,
+    ) {
+        check(audio, reason)
+        main.removeCallbacksAndMessages(recheckToken)
+        for (delay in RECHECK_DELAYS_MS) {
+            HandlerCompat.postDelayed(main, { check(audio, "$reason +${delay}ms") }, recheckToken, delay)
+        }
+    }
+
+    /** Main thread. */
+    private fun check(
+        audio: AudioManager,
+        reason: String,
+    ) {
         val device = mediaOutput(audio)
-        DeviceSoundProfiles.outputChanged(
+        val output =
             if (projecting) {
                 SoundOutput(DeviceSoundIds.ANDROID_AUTO, "", DeviceSoundType.CAR)
             } else if (device == null) {
                 SoundOutput(DeviceSoundIds.PHONE_SPEAKER, "", DeviceSoundType.PHONE_SPEAKER)
             } else {
                 DeviceSoundOutputKinds.of(device.type, device.address, device.productName?.toString().orEmpty())
-            },
-        )
+            }
+        val seen = "${output.deviceId} '${output.displayName}' ${output.type} android type ${device?.type ?: "none"}" +
+            if (projecting) " (projected)" else ""
+        if (seen != lastSeen) {
+            lastSeen = seen
+            wakanIptvLog(app, "eq route $seen ($reason)")
+        }
+        DeviceSoundProfiles.outputChanged(output)
     }
 
     /** Where media plays now: Android says it from 13 on; before, the way Android picks it. */
@@ -150,7 +226,7 @@ object DeviceSoundOutputs {
             }
         }
         val outputs = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        return outputs.firstOrNull { DeviceSoundOutputKinds.isBluetooth(it.type) }
+        return outputs.firstOrNull { DeviceSoundOutputKinds.isBluetoothMedia(it.type) }
             ?: outputs.firstOrNull { DeviceSoundOutputKinds.isWiredOrUsb(it.type) }
             ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
     }

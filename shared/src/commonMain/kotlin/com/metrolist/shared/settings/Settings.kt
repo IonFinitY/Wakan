@@ -374,6 +374,18 @@ class Settings(
         }
     var contentLanguage by preference("SYSTEM")
     var contentCountry by preference("SYSTEM")
+
+    // Wakan speaks French even on a phone set to English: once, what still follows the system turns
+    // French (the app, and what YouTube writes in it); a language picked later in Settings stays.
+    private var wakanFrenchApplied by preference(false)
+
+    fun applyWakanFrench() {
+        if (wakanFrenchApplied) return
+        if (appLanguage.equals("SYSTEM", ignoreCase = true)) appLanguage = "fr"
+        if (contentLanguage.equals("SYSTEM", ignoreCase = true)) contentLanguage = "fr"
+        if (contentCountry.equals("SYSTEM", ignoreCase = true)) contentCountry = "FR"
+        wakanFrenchApplied = true
+    }
     var lastResolvedContentCountry by preference("")
     var lastResolvedContentLanguage by preference("")
     var hideExplicit by preference(false)
@@ -760,6 +772,9 @@ class Settings(
     var wakanIptvSubtitleShifts by preference("")
     var wakanIptvVodFavorites by preference("")
     var wakanIptvVodCountries by preference("")
+
+    // Wakan: the searches made from the TV part, one per line, newest first (its recent searches).
+    var wakanTvSearches by preference("")
     var wakanPcToken by preference("")
 
     // Wakan party mode: Deezer genre ids the DJ never picks, comma-separated.
@@ -779,6 +794,10 @@ class Settings(
     var wakanEqOn by preference(false)
     var wakanEqImported by preference(false)
     var wakanEqSetupRules by preference(0)
+
+    // Wakan « Remaster auto » (wakan.remaster): on, and its intensity in % (0 to 160).
+    var wakanRemasterOn by preference(true)
+    var wakanRemasterIntensity by preference(100)
 
     // Wakan: how the queue playing was started: "video" (Videos tab, Shorts), "music", or "" before any.
     var wakanQueueStart by preference("")

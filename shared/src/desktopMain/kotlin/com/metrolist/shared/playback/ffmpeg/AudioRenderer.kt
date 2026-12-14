@@ -9,6 +9,8 @@ import com.metrolist.shared.equalizer.MIN_AUDIO_PREAMP_DB
 import com.metrolist.shared.equalizer.ParametricEqualizer
 import com.metrolist.shared.playback.normalizationBoostPcm16
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.wakan.eq.DeviceSoundChain
+import com.metrolist.shared.wakan.remaster.RemasterSetting
 import com.metrolist.shared.youtube.playback.PlaybackEventKind
 import com.metrolist.shared.youtube.playback.PlaybackEventLog
 import java.util.ArrayDeque
@@ -30,12 +32,13 @@ class AudioRenderer internal constructor(
     private val configuration: () -> EqualizerConfiguration,
     private val silenceSettings: () -> Pair<Boolean, Boolean>,
     initialDevice: Any? = null,
+    private val remasterIntensity: () -> Double = { 0.0 },
 ) {
     constructor(sampleRate: Int, channelCount: Int, preferredDevice: Any? = null) :
         this(sampleRate, channelCount, null, { EqualizerProfiles.configuration }, {
             Settings.shared.skipSilence to
                 Settings.shared.skipSilenceInstant
-        }, preferredDevice)
+        }, preferredDevice, RemasterSetting::intensity)
 
     internal constructor(
         sampleRate: Int,
@@ -135,7 +138,7 @@ class AudioRenderer internal constructor(
                 val current = configuration()
                 equalizer.update(current.profile)
                 val boostDb = current.preampDb.coerceIn(MIN_AUDIO_PREAMP_DB, MAX_AUDIO_BOOST_DB)
-                val equalized = equalize(data, boostDb)
+                val equalized = equalize(remaster(data), boostDb)
                 val (enabled, instant) = silenceSettings()
                 val input = silenceSkipper.process(equalized, enabled, instant, positionClock::skipSilence)
                 val chunks =
@@ -431,6 +434,54 @@ class AudioRenderer internal constructor(
         return lastValidOutputFrame
     }
 
+    private var remasterChain: DeviceSoundChain? = null
+    private var remasterSongId: String? = null
+
+    /** The song this renderer plays ([id] its video id): the remaster starts from its curve if heard before. */
+    fun newSong(id: String?) {
+        synchronized(safeLock) {
+            remasterSongId = id
+            remasterChain?.newSong(id)
+        }
+    }
+    private var remasterSamples = DoubleArray(0)
+    private var remasterPcm = ShortArray(0)
+    private var remasterOutput = ByteArray(0)
+
+    /**
+     * Wakan « Remaster auto », through Wakan's sound chain without a device profile, limiter at
+     * -1 dBTP; before the equalizer and the normalization boost. Off, [data] comes back untouched.
+     */
+    private fun remaster(data: ByteArray): ByteArray {
+        val intensity = remasterIntensity()
+        if (intensity <= 0.0 && remasterChain?.isIdle != false) return data
+        val chain =
+            remasterChain ?: DeviceSoundChain(sampleRate, channelCount, truePeak = true).also {
+                it.newSong(remasterSongId)
+                remasterChain = it
+            }
+        val frames = data.size / 2 / channelCount
+        if (frames == 0) return data
+        val count = frames * channelCount
+        if (remasterSamples.size < count) {
+            remasterSamples = DoubleArray(count)
+            remasterPcm = ShortArray(count)
+        }
+        for (i in 0 until count) {
+            val sample = ((data[2 * i].toInt() and 0xff) or (data[2 * i + 1].toInt() shl 8)).toShort()
+            remasterSamples[i] = sample / 32768.0
+        }
+        chain.process(remasterSamples, remasterSamples, frames, 1.0, null, remasterPcm, intensity)
+        if (remasterOutput.size != data.size) remasterOutput = ByteArray(data.size)
+        // Only the bytes after the last whole frame are left over; the loop below writes the rest.
+        data.copyInto(remasterOutput, 2 * count, 2 * count, data.size)
+        for (i in 0 until count) {
+            remasterOutput[2 * i] = remasterPcm[i].toByte()
+            remasterOutput[2 * i + 1] = (remasterPcm[i].toInt() shr 8).toByte()
+        }
+        return remasterOutput
+    }
+
     private var equalizerSamples = ShortArray(0)
     private var equalizerOutput = ByteArray(0)
 
@@ -580,6 +631,7 @@ class AudioRenderer internal constructor(
             tempoProcessor?.close()
             tempoProcessor = null
             equalizer.reset()
+            remasterChain?.reset()
             silenceSkipper.reset()
             if (line.isOpen) {
                 line.flush()

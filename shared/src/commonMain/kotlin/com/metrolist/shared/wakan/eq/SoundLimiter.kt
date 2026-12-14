@@ -6,9 +6,12 @@
 
 package com.metrolist.shared.wakan.eq
 
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * The last stage: a look-ahead peak limiter, linked across channels. Below the ceiling it leaves the
@@ -22,11 +25,25 @@ import kotlin.math.roundToInt
 internal class SoundLimiter(
     sampleRate: Int,
     private val channels: Int,
+    /**
+     * Wakan Remaster: the peaks between samples count too (4x oversampled, as a true-peak meter) and
+     * the ceiling is -1 dBTP. Costs [INTERPOLATION_HALF] frames of extra delay.
+     */
+    private val truePeak: Boolean = false,
 ) {
     val lookAheadFrames = (sampleRate * LOOK_AHEAD_SECONDS).roundToInt().coerceAtLeast(2)
 
     /** Frames between a sample going in and the same sample coming out. */
-    val latencyFrames get() = lookAheadFrames
+    val latencyFrames get() = lookAheadFrames + if (truePeak) INTERPOLATION_HALF else 0
+
+    private val ceiling = if (truePeak) TRUE_PEAK_CEILING else CEILING
+
+    // True peak: the last 2 x INTERPOLATION_HALF + 1 frames, newest at historyPosition.
+    private val historySize = 2 * INTERPOLATION_HALF + 1
+    private val history = DoubleArray(if (truePeak) historySize * channels else 0)
+    private var historyPosition = 0
+    private var previousInterval = 0.0
+    private val delayed = DoubleArray(channels)
 
     private val release = 1.0 - exp(-1.0 / (sampleRate * RELEASE_SECONDS))
     private val delay = DoubleArray(lookAheadFrames * channels)
@@ -51,6 +68,9 @@ internal class SoundLimiter(
     var lowestGain = 1.0
 
     fun reset() {
+        history.fill(0.0)
+        historyPosition = 0
+        previousInterval = 0.0
         delay.fill(0.0)
         delayPosition = 0
         minHead = 0
@@ -71,8 +91,19 @@ internal class SoundLimiter(
         offset: Int,
     ) {
         var peak = 0.0
-        for (c in 0 until channels) peak = maxOf(peak, abs(input[offset + c]))
-        val asked = if (peak > CEILING) CEILING / peak else 1.0
+        val entering: DoubleArray
+        val enteringOffset: Int
+        if (truePeak) {
+            peak = truePeakOf(input, offset)
+            entering = delayed
+            enteringOffset = 0
+        } else {
+            for (c in 0 until channels) peak = maxOf(peak, abs(input[offset + c]))
+            entering = input
+            enteringOffset = offset
+        }
+        // NaN compares false: a peak that is not finite is cut to nothing rather than let through.
+        val asked = if (!peak.isFinite()) 0.0 else if (peak > ceiling) ceiling / peak else 1.0
         pushMinimum(asked)
         val minimum = minGains[minHead]
 
@@ -92,11 +123,51 @@ internal class SoundLimiter(
         val base = delayPosition * channels
         for (c in 0 until channels) {
             val leavingSample = delay[base + c]
-            delay[base + c] = input[offset + c]
+            delay[base + c] = entering[enteringOffset + c].takeIf { it.isFinite() } ?: 0.0
             output[offset + c] = leavingSample * gain
         }
         delayPosition = (delayPosition + 1) % lookAheadFrames
         frame++
+    }
+
+    /**
+     * Stores the frame coming in, puts the frame INTERPOLATION_HALF older into [delayed], and returns
+     * that older frame's peak: its samples and the 4x interpolated points on both sides of it.
+     */
+    private fun truePeakOf(
+        input: DoubleArray,
+        offset: Int,
+    ): Double {
+        historyPosition = if (historyPosition + 1 == historySize) 0 else historyPosition + 1
+        for (c in 0 until channels) history[historyPosition * channels + c] = input[offset + c]
+        // The frame m = newest - HALF, and the interval from m to m + 1.
+        var samplePeak = 0.0
+        var interval = 0.0
+        for (c in 0 until channels) {
+            val m = sampleAt(INTERPOLATION_HALF, c)
+            delayed[c] = m
+            samplePeak = maxOf(samplePeak, abs(m))
+            for (phase in 0 until PHASES - 1) {
+                var y = 0.0
+                val taps = INTERPOLATION_TAPS[phase]
+                // Tap k (from -HALF + 1 to HALF) weighs the sample at m + k.
+                for (k in taps.indices) y += taps[k] * sampleAt(INTERPOLATION_HALF - (k - INTERPOLATION_HALF + 1), c)
+                interval = maxOf(interval, abs(y))
+            }
+        }
+        val peak = maxOf(samplePeak, interval, previousInterval)
+        previousInterval = interval
+        return peak
+    }
+
+    /** The sample [age] frames before the newest, channel [c]. */
+    private fun sampleAt(
+        age: Int,
+        c: Int,
+    ): Double {
+        var i = historyPosition - age
+        if (i < 0) i += historySize
+        return history[i * channels + c]
     }
 
     private fun pushMinimum(asked: Double) {
@@ -121,6 +192,22 @@ internal class SoundLimiter(
     companion object {
         /** -0.5 dBFS: room for the dither and the rounding to 16 bits. */
         const val CEILING = 0.944
+
+        /** -1.05 dBTP: -1 dBTP with a little room for what 4x interpolation can miss. */
+        const val TRUE_PEAK_CEILING = 0.8861
+        const val INTERPOLATION_HALF = 8
+        private const val PHASES = 4
+
+        // Windowed-sinc taps for the points at 1/4, 2/4 and 3/4 between two samples.
+        private val INTERPOLATION_TAPS =
+            Array(PHASES - 1) { p ->
+                val fraction = (p + 1).toDouble() / PHASES
+                DoubleArray(2 * INTERPOLATION_HALF) { j ->
+                    val t = (j - INTERPOLATION_HALF + 1) - fraction
+                    val sinc = sin(PI * t) / (PI * t)
+                    sinc * (0.5 + 0.5 * cos(PI * t / INTERPOLATION_HALF))
+                }
+            }
         const val LOOK_AHEAD_SECONDS = 0.0015
         const val RELEASE_SECONDS = 0.08
         private const val SNAP = 1e-6

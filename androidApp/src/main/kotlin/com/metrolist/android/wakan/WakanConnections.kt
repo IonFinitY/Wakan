@@ -167,10 +167,19 @@ fun WakanTopBarActions(
     val part = WakanParts.partOf(route) ?: return
     val navigator = LocalNavigator.current
     val connected = anythingConnected()
+    // On a TV, Back from the search or the connections lands on their button again.
+    val current = navigator.state.currentRoute
+    val tab = navigator.state.topLevelRoute
     TopBarIconButton(
         floating = floating,
-        onClick = { WakanSearch.open(navigator, part) },
-        modifier = Modifier.tvFocusHighlight(CircleShape, scale = 1.08f, bringIntoView = false),
+        onClick = {
+            WakanTopBarFocus.left(WakanTopBarFocus.SEARCH, current, tab, through = Screen.Search)
+            WakanSearch.open(navigator, part)
+        },
+        modifier =
+            Modifier
+                .tvFocusHighlight(CircleShape, scale = 1.08f, bringIntoView = false)
+                .then(with(WakanTopBarFocus) { Modifier.returnsFocus(WakanTopBarFocus.SEARCH, current, tab) }),
     ) {
         Icon(
             MetrolistIcons.Outlined.Search,
@@ -180,8 +189,14 @@ fun WakanTopBarActions(
     }
     TopBarIconButton(
         floating = floating,
-        onClick = { navigator.navigate(Screen.WakanConnections) },
-        modifier = Modifier.tvFocusHighlight(CircleShape, scale = 1.08f, bringIntoView = false),
+        onClick = {
+            WakanTopBarFocus.left(WakanTopBarFocus.CONNECTIONS, current, tab)
+            navigator.navigate(Screen.WakanConnections)
+        },
+        modifier =
+            Modifier
+                .tvFocusHighlight(CircleShape, scale = 1.08f, bringIntoView = false)
+                .then(with(WakanTopBarFocus) { Modifier.returnsFocus(WakanTopBarFocus.CONNECTIONS, current, tab) }),
     ) {
         Icon(
             if (connected) MetrolistIcons.Filled.Devices else MetrolistIcons.Outlined.Devices,

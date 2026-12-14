@@ -85,6 +85,8 @@ class DesktopPlaybackController(
             state.copy(isLoading = isLoading)
         }.combine(snapshotFlow { PlayerState.isReconnecting }) { state, reconnecting ->
             state.copy(isReconnecting = reconnecting)
+        }.combine(snapshotFlow { PlayerState.shuffleEnabled }) { state, shuffled ->
+            state.copy(isShuffled = shuffled)
         }.stateIn(scope, SharingStarted.Eagerly, PlaybackUiState())
 
     // Keep synchronous snapshots current without copying the full state on unobserved position samples.
@@ -197,7 +199,7 @@ class DesktopPlaybackController(
 
     override fun setPlaybackPitch(pitch: Float) = PlayerState.setPlaybackPitch(pitch)
 
-    override fun startRadio(song: SongItem) = PlayerState.startRadio(song)
+    override fun startRadio(song: SongItem) = PlayerState.startRadio(song, announce = true)
 
     override fun playNext(songs: List<SongItem>) = PlayerState.playNext(songs)
 
