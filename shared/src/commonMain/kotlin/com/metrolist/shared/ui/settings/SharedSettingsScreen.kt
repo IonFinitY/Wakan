@@ -39,7 +39,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -88,6 +87,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -1276,7 +1276,7 @@ private fun SettingsItemRow(
                                     titleColor.copy(alpha = 0.38f)
                                 },
                             textAlign = TextAlign.End,
-                            modifier = Modifier.widthIn(max = 128.dp),
+                            modifier = Modifier.settingsValueWidth(),
                         )
                         Spacer(Modifier.width(8.dp))
                     }
@@ -1303,7 +1303,7 @@ private fun SettingsItemRow(
                             style = MaterialTheme.typography.labelLarge,
                             color = valueColor,
                             textAlign = TextAlign.End,
-                            modifier = Modifier.widthIn(max = 128.dp),
+                            modifier = Modifier.settingsValueWidth(),
                         )
                         Spacer(Modifier.width(8.dp))
                     }
@@ -1317,7 +1317,7 @@ private fun SettingsItemRow(
                             style = MaterialTheme.typography.labelLarge,
                             color = valueColor,
                             textAlign = TextAlign.End,
-                            modifier = Modifier.widthIn(max = 128.dp),
+                            modifier = Modifier.settingsValueWidth(),
                         )
                     }
                 }
@@ -1403,3 +1403,12 @@ internal fun connectedShape(
     bottomStart = if (last) outer else inner,
     bottomEnd = if (last) outer else inner,
 )
+
+// Value labels are measured before the weighted title, so cap them to a share of the row to keep titles readable at high density.
+private fun Modifier.settingsValueWidth() =
+    layout { measurable, constraints ->
+        val cap = 128.dp.roundToPx()
+        val maxWidth = if (constraints.hasBoundedWidth) minOf(cap, (constraints.maxWidth * 0.4f).toInt()) else cap
+        val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = maxWidth))
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }

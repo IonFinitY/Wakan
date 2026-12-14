@@ -21,6 +21,12 @@ Only the InnerTube locale maps the language to a YouTube-accepted `hl`, trying t
 
 If no tag is accepted, `hl` is blank and InnerTubeX v0.13.1 or later leaves it out of the request context, so YouTube picks the language from the IP address and request headers.
 
+## AI-generated music
+
+When Hide AI-generated music is on, Metrolist checks visible songs in the background. Search and batch queue responses omit the label. An anonymous Android Music `next` request asks only for the current video ID and the disclosure links on player badges. Metrolist checks the ID and YouTube's audio disclosure link, which stays the same across languages.
+
+A tagged song can appear briefly before the check finishes. The app remembers tagged songs for the session and caches negative results for an hour. If a check fails, the song stays visible. The app retries once after a minute if the row is still on screen. The separate AiSList artist cache still works offline. Turning the switch off disables both filters.
+
 ## Pagination
 
 App callers use `shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubeRepository.kt`.
@@ -89,6 +95,12 @@ Session restoration reads and publishes the stored page under discovery's instal
 Cookie-only restores recover their account identity in the background. Resolving a personal account preserves cookie-scoped likes, pending votes and custom ordering, then refreshes likes for the resolved session.
 
 Isolated playlist edits and search-history clearing retain the selected account when delegation installs. Completed edits stay successful, without retrying their writes, and membership caches use the accepted session. Duplicate checks retry their membership read once after that installation. Playlist deletion uses the isolated edit path so a successful remote deletion can complete local cleanup.
+
+## Publisher-hosted podcast episodes
+
+For signed-in Android playback, the player requests the episode through WEB_REMIX with the watch page signature timestamp while normal extraction runs. If YouTube Music returns publisher audio for that episode, Media3 streams it over HTTPS without YouTube cookies. The player checks each redirect and requires public addresses. Publishers that ignore range requests can still play, but resuming may require reading the skipped audio.
+
+Android skips automatic caching for publisher audio. Casting and downloads still require supported YouTube streams or local files.
 
 ## Audio counterparts
 

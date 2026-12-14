@@ -160,7 +160,7 @@ jobs:
           WAKAN_VERSION_CODE: ${{ steps.merge.outputs.code }}
         run: |
           set -euo pipefail
-          scripts/wakan_build.sh --no-daemon --no-configuration-cache -x :androidApp:lintVitalIzzy \
+          scripts/wakan_build.sh --no-daemon --no-configuration-cache -x :androidApp:lintVitalStandardIzzy \
             "-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8"
 
       # Reached only when the build above succeeded (or was not needed).

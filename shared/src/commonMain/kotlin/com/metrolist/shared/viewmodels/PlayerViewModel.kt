@@ -200,6 +200,14 @@ class PlayerViewModel(
     val currentPosition: StateFlow<Long> = playerConnection.currentPosition
     val bufferedPosition: StateFlow<Long> = playerConnection.bufferedPosition
     val playbackSpeed: StateFlow<Float> = playerConnection.playbackSpeedFlow
+    val currentTrackOccurrenceId: StateFlow<String?> =
+        combine(playerConnection.queueState, playerConnection.currentSong) { queueState, song ->
+            queueState.entries
+                .getOrNull(queueState.currentIndex)
+                ?.takeIf { it.song.id == song?.id }
+                ?.key
+                ?.toString()
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val isPlaybackLoading: StateFlow<Boolean> = playerConnection.isPlaybackLoading
     val wantsPlaybackState: StateFlow<Boolean> = playerConnection.wantsPlaybackState
     val progress: StateFlow<Float> = playerConnection.progress
@@ -2213,6 +2221,7 @@ class PlayerViewModel(
         val isSuggested: Boolean = false,
         val thumbnailAspectRatio: Float = 1f,
         val musicVideoType: String? = null,
+        val checkAiLabel: Boolean = false,
     )
 
     private suspend fun SongItem.toQueueItemUiModel(isSuggested: Boolean): QueueItemUiModel =
@@ -2229,6 +2238,7 @@ class PlayerViewModel(
                 isSuggested = isSuggested,
                 thumbnailAspectRatio = previewAspectRatio,
                 musicVideoType = musicVideoType,
+                checkAiLabel = !isLocal && !isUploaded && !isPodcast && !isUnavailable,
             )
         }
 

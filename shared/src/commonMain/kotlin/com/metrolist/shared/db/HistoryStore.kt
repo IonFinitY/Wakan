@@ -19,6 +19,7 @@ import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.offsetAt
 import kotlinx.datetime.plus
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
@@ -70,6 +71,13 @@ data class HistoryTotals(
 )
 
 private fun Long.historyTimestamp() = Instant.fromEpochMilliseconds(this).toLocalDateTime(TimeZone.UTC)
+
+/** The device's current UTC offset at [epochMs], stored with a local play so statistics keep its local hour and day. */
+fun localUtcOffsetMinutes(epochMs: Long): Int =
+    TimeZone
+        .currentSystemDefault()
+        .offsetAt(Instant.fromEpochMilliseconds(epochMs))
+        .totalSeconds / 60
 
 private val historySyncMutex = Mutex()
 private var lastHistorySyncMs = 0L
@@ -447,6 +455,7 @@ suspend fun MusicDatabase.recordHistoryPlay(
     remoteDateLabel: String? = null,
     remoteOrder: Int = 0,
     remoteAccountKey: String? = null,
+    utcOffsetMinutes: Int? = null,
 ): Long? {
     if (song.id.isBlank()) return null
     return withDatabaseTransaction {
@@ -469,6 +478,7 @@ suspend fun MusicDatabase.recordHistoryPlay(
                     remoteDateLabel = remoteDateLabel,
                     remoteAccountKey = remoteAccountKey,
                     remoteOrder = remoteOrder,
+                    utcOffsetMinutes = utcOffsetMinutes,
                 ),
             )
         if (id > 0) {

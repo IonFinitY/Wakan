@@ -79,6 +79,7 @@ import com.metrolist.shared.model.lyricsCuratorUrl
 import com.metrolist.shared.model.lyricsProviderUrl
 import com.metrolist.shared.repository.isLocalLyricsProvider
 import com.metrolist.shared.settings.PlayerBackgroundStyle
+import com.metrolist.shared.settings.PlayerType
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.lyrics.LyricsOffsetEditor
 import com.metrolist.shared.ui.components.lyrics.LyricsSelectionState
@@ -98,15 +99,15 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun FullscreenContentLayout(
     currentTrack: SongItem?,
-    isPlaying: Boolean,
     availableHeight: Dp,
     isWide: Boolean,
     toggleWindowFullscreen: () -> Unit,
     closeExpandedPlayer: () -> Unit,
     iconTint: Color,
+    closeButtonContainerColor: Color,
 ) {
     if (isWide) {
-        WidePlayerLayout(currentTrack, isPlaying, toggleWindowFullscreen)
+        WidePlayerLayout(currentTrack, toggleWindowFullscreen)
         return
     }
     BoxWithConstraints(
@@ -130,6 +131,7 @@ fun FullscreenContentLayout(
                         .align(Alignment.End)
                         .padding(end = 24.dp)
                         .size(48.dp),
+                colors = IconButtonDefaults.iconButtonColors(containerColor = closeButtonContainerColor),
                 shapes = IconButtonDefaults.shapes(),
             ) {
                 Icon(
@@ -144,7 +146,6 @@ fun FullscreenContentLayout(
 
             PlayerCoreContent(
                 currentTrack = currentTrack,
-                isPlaying = isPlaying,
                 availableHeight = (availableHeight - 144.dp).coerceAtLeast(0.dp),
                 scale = scale,
                 toggleWindowFullscreen = toggleWindowFullscreen,
@@ -186,7 +187,6 @@ fun FullscreenContentLayout(
 @Composable
 private fun WidePlayerLayout(
     currentTrack: SongItem?,
-    isPlaying: Boolean,
     toggleWindowFullscreen: () -> Unit,
 ) {
     val lyricsOpen = UiState.showLyricsDrawer
@@ -220,7 +220,7 @@ private fun WidePlayerLayout(
                     }
                 }
                 Box(Modifier.widthIn(max = 640.dp).verticalScrollWithDrag(rememberScrollState())) {
-                    WidePlayerControls(currentTrack, isPlaying, textColor, playerMenu, dialogs, toggleWindowFullscreen)
+                    WidePlayerControls(currentTrack, textColor, playerMenu, dialogs, toggleWindowFullscreen)
                 }
                 if (lyricsOpen || progress > 0.001f) {
                     Box(Modifier.fillMaxSize().blockInput(!lyricsOpen || progress < 1f)) { LyricsSection(textSizeMultiplier = 1.3f) }
@@ -273,25 +273,31 @@ private fun WidePlayerLayout(
 @Composable
 private fun WidePlayerControls(
     currentTrack: SongItem?,
-    isPlaying: Boolean,
     textColor: Color,
     playerMenu: CursorContextMenuState,
     dialogs: PlayerDialogState,
     toggleWindowFullscreen: () -> Unit,
 ) {
+    val isClassic = Settings.shared.playerType == PlayerType.CLASSIC
+    val isListenTogetherGuest = ListenTogetherState.isListenTogetherGuest()
     Column(Modifier.fillMaxWidth()) {
         PlayerTrackHeader(
             currentTrack = currentTrack,
             textColor = textColor,
             titleStyle = MaterialTheme.typography.headlineMedium,
             artistStyle = MaterialTheme.typography.titleMedium,
+            actions =
+                if (isClassic && !isListenTogetherGuest) {
+                    { ClassicPlayerHeaderActions(playerMenu, dialogs) }
+                } else {
+                    null
+                },
         )
         Spacer(Modifier.height(16.dp))
         PlayerProgressSection()
-        if (!ListenTogetherState.isListenTogetherGuest()) {
+        if (!isListenTogetherGuest) {
             Spacer(Modifier.height(16.dp))
             PlayerTransportControls(
-                isPlaying = isPlaying,
                 buttonHeight = 64.dp,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -308,8 +314,9 @@ private fun WidePlayerControls(
                 modifier = Modifier.weight(1f),
                 sectioned = false,
             )
-            PlayerMoreMenu(playerMenu, dialogs)
+            if (!isClassic || isListenTogetherGuest) PlayerMoreMenu(playerMenu, dialogs)
         }
+        if (isClassic) ClassicPlayerBottomBar(dialogs)
     }
 }
 

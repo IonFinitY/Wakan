@@ -387,6 +387,7 @@ class AndroidPlayerPlatform(
         viewModel: PlayerViewModel,
         onDismiss: () -> Unit,
         onShowLyricsOffset: () -> Unit,
+        onOpenLyricsSettings: () -> Unit,
     ) {
         val uiState by viewModel.uiState.collectAsState()
         val currentSong = uiState.currentSong ?: return onDismiss()
@@ -417,6 +418,7 @@ class AndroidPlayerPlatform(
             },
             onCopied = { Toast.makeText(context, copiedMessage, Toast.LENGTH_SHORT).show() },
             onDismiss = onDismiss,
+            onOpenLyricsSettings = onOpenLyricsSettings,
             onManualAiTranslationChange = { enabled ->
                 viewModel.setManualLyricsTranslation(enabled)
             },

@@ -29,6 +29,7 @@ internal class EqualizerAudioProcessor(
     private var samples = ShortArray(0)
     private var pendingInput = AudioProcessor.EMPTY_BUFFER
     private var pendingOutput = AudioProcessor.EMPTY_BUFFER
+    private val passthrough = PassthroughView()
 
     @Volatile private var configuredFormat = AudioProcessor.AudioFormat.NOT_SET
 
@@ -58,7 +59,7 @@ internal class EqualizerAudioProcessor(
         if (size == 0) return
         if (downmixFrom == 0 && !AudioSpectrumMeter.hasConsumers.value) {
             pendingInput = inputBuffer
-            pendingOutput = inputBuffer.duplicate().order(inputBuffer.order())
+            pendingOutput = passthrough.of(inputBuffer)
             return
         }
         val count = if (downmixFrom > 0) size / 2 / downmixFrom * 2 else size / 2
@@ -112,6 +113,7 @@ internal class EqualizerAudioProcessor(
     override fun onReset() {
         pendingInput = AudioProcessor.EMPTY_BUFFER
         pendingOutput = AudioProcessor.EMPTY_BUFFER
+        passthrough.reset()
         configuredFormat = AudioProcessor.AudioFormat.NOT_SET
     }
 }

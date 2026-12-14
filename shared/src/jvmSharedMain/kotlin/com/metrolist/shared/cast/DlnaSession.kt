@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okio.AsyncTimeout
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 import org.xml.sax.SAXException
@@ -30,7 +31,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.URI
-import java.util.Locale
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.time.Duration.Companion.milliseconds
@@ -707,55 +708,6 @@ internal class DlnaSession(
     }
 }
 
-internal fun dlnaTrackMetadata(
-    mediaUrl: String,
-    media: CastMedia,
-    minimal: Boolean = false,
-    tvFriendly: Boolean = false,
-): String {
-    val declared = requireNotNull(media.resource.mimeType).substringBefore(';').trim()
-    // Wakan: TVs (Samsung first) know Matroska under an older name.
-    val mimeType = if (tvFriendly && declared.equals("video/x-matroska", ignoreCase = true)) "video/x-mkv" else declared
-    val video = mimeType.startsWith("video/", ignoreCase = true)
-    // Sonos never ends a track with an explicit zero duration, so omit unknown durations.
-    val durationAttribute = if (media.durationMs > 0L && !minimal) " duration=\"${formatDlnaTime(media.durationMs)}\"" else ""
-    val sizeAttribute =
-        media.resource.contentLengthBytes
-            ?.takeIf { it > 0L && !minimal }
-            ?.let { " size=\"$it\"" }
-            .orEmpty()
-    // Wakan: a live channel (a video without duration) tells the TV it cannot seek.
-    val features =
-        when {
-            minimal -> "*"
-            video && media.durationMs <= 0L -> DLNA_LIVE_CONTENT_FEATURES
-            else -> DLNA_CONTENT_FEATURES
-        }
-    return buildString {
-        append("""<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" """)
-        append("""xmlns:dc="http://purl.org/dc/elements/1.1/" """)
-        append("""xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="0" parentID="0" restricted="1">""")
-        append("<dc:title>${xmlEscape(media.title)}</dc:title>")
-        // Wakan: films and channels sent to a TV are videos, which TVs refuse under the music class.
-        append(if (video) "<upnp:class>object.item.videoItem</upnp:class>" else "<upnp:class>object.item.audioItem.musicTrack</upnp:class>")
-        if (!minimal) appendOptionalTrackMetadata(media)
-        append("""<res protocolInfo="http-get:*:${xmlEscape(mimeType)}:$features"$sizeAttribute$durationAttribute>""")
-        append("${xmlEscape(mediaUrl)}</res></item></DIDL-Lite>")
-    }
-}
-
-private fun StringBuilder.appendOptionalTrackMetadata(media: CastMedia) {
-    media.artist?.takeIf(String::isNotBlank)?.let {
-        append("<upnp:artist>${xmlEscape(it)}</upnp:artist>")
-    }
-    media.album?.takeIf(String::isNotBlank)?.let {
-        append("<upnp:album>${xmlEscape(it)}</upnp:album>")
-    }
-    media.artworkUrl?.takeIf(String::isNotBlank)?.let {
-        append("<upnp:albumArtURI>${xmlEscape(it)}</upnp:albumArtURI>")
-    }
-}
-
 /** UPnP faults carry the reason (e.g. 701 "Transition not available") in the SOAP body, not the HTTP status. */
 private fun upnpErrorSummary(body: ByteArray): String {
     val document = runCatching { parseXml(body) }.getOrNull() ?: return ""
@@ -767,23 +719,6 @@ private fun upnpErrorSummary(body: ByteArray): String {
             ?.take(120)
             ?.takeIf(String::isNotEmpty)
     return " (UPnP $code${description?.let { " $it" }.orEmpty()})"
-}
-
-internal fun formatDlnaTime(positionMs: Long): String {
-    val totalSeconds = positionMs.coerceAtLeast(0L) / 1000L
-    val hours = totalSeconds / 3600L
-    val minutes = totalSeconds % 3600L / 60L
-    val seconds = totalSeconds % 60L
-    return "%02d:%02d:%02d".format(Locale.ROOT, hours, minutes, seconds)
-}
-
-internal fun parseDlnaTime(value: String): Long? {
-    val parts = value.trim().split(':')
-    if (parts.size != 3) return null
-    val hours = parts[0].toLongOrNull() ?: return null
-    val minutes = parts[1].toLongOrNull()?.takeIf { it in 0..59 } ?: return null
-    val seconds = parts[2].substringBefore('.').toLongOrNull()?.takeIf { it in 0..59 } ?: return null
-    return (hours * 3600L + minutes * 60L + seconds) * 1000L
 }
 
 private fun validatedLocalHttpUri(value: String): URI {
@@ -828,6 +763,19 @@ private data class LocalHttpResponse(
     }
 }
 
+private fun withDlnaSocket(request: (Socket) -> LocalHttpResponse): LocalHttpResponse =
+    Socket().use { socket ->
+        // A per-read timeout resets whenever the renderer sends another byte.
+        val deadline =
+            object : AsyncTimeout() {
+                override fun timedOut() {
+                    runCatching { socket.close() }
+                }
+            }
+        deadline.timeout(HTTP_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+        deadline.withTimeout { request(socket) }
+    }
+
 private fun localHttpRequest(
     uri: URI,
     method: String,
@@ -849,7 +797,7 @@ private fun localHttpRequest(
     // URI.host keeps the brackets around IPv6 literals.
     val bareHost = uri.host.removeSurrounding("[", "]")
     val host = if (bareHost.contains(':')) "[$bareHost]" else bareHost
-    return Socket().use { socket ->
+    return withDlnaSocket { socket ->
         socket.connect(InetSocketAddress(address, port), HTTP_TIMEOUT_MS)
         socket.soTimeout = HTTP_TIMEOUT_MS
         val output = BufferedOutputStream(socket.getOutputStream())
@@ -978,20 +926,6 @@ private fun Element.text(localName: String): String? {
 
 private fun Document.text(localName: String): String? = elements(localName).firstOrNull()?.textContent
 
-private fun xmlEscape(value: String): String =
-    buildString(value.length) {
-        value.codePoints().forEach {
-            when (it) {
-                '&'.code -> append("&amp;")
-                '<'.code -> append("&lt;")
-                '>'.code -> append("&gt;")
-                '"'.code -> append("&quot;")
-                '\''.code -> append("&apos;")
-                0x9, 0xA, 0xD, in 0x20..0xD7FF, in 0xE000..0xFFFD, in 0x10000..0x10FFFF -> appendCodePoint(it)
-            }
-        }
-    }
-
 private const val MAX_XML_BYTES = 1_048_576
 private const val MAX_HTTP_HEADER_BYTES = 32_768
 private const val MAX_HTTP_LINE_BYTES = 8_192
@@ -1007,7 +941,6 @@ private const val HANDOFF_SEEK_POLL_MS = 250L
 private const val HANDOFF_SEEK_TIMEOUT_MS = 5_000L
 
 // Wakan: like DLNA_CONTENT_FEATURES, but without seeking (DLNA.ORG_OP=00), for a live channel.
-private const val DLNA_LIVE_CONTENT_FEATURES = "DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
 
 internal data class SonosZone(
     val coordinatorId: String,
@@ -1055,10 +988,13 @@ internal suspend fun sonosGroupDevices(speakers: List<CastDevice>): List<CastDev
                 check(response.status in 200..299) { "Sonos topology request failed with HTTP ${response.status}" }
                 val state = parseXml(response.body).text("ZoneGroupState") ?: error("Missing ZoneGroupState")
                 parseSonosZoneGroups(state).mapNotNull { zone ->
+                    val id = "dlna:${zone.coordinatorId}"
+                    // A known coordinator can still be reached when its topology entry omits Location.
+                    speakers.firstOrNull { it.id == id }?.let { return@mapNotNull it.copy(name = zone.name) }
                     runCatching {
                         val uri = validatedLocalHttpUri(zone.location)
                         CastDevice(
-                            id = "dlna:${zone.coordinatorId}",
+                            id = id,
                             name = zone.name,
                             protocol = CastProtocol.SONOS,
                             host = uri.host,

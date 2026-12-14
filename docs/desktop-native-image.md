@@ -78,7 +78,7 @@ Every native build scans jars and class directories on its classpath for Kotlin 
 
 The same scan writes `metrolist-serialization-types.tsv`, a resource listing each model and its serializer parameter count. The native-only backend probe resolves every listed type through `serializerOrNull(KType)` and `serializer(KType)`, with `String` arguments for generic types. Run the executable headless with `-XX:MissingRegistrationReportingMode=Exit -Djava.awt.headless=true -Dmetrolist.native.backendSmoke=true` to check registrations without an account or network requests. The probe retains its font, audio, FFmpeg and platform checks. This verifies serializer lookup; signed-in synchronization still needs an account test.
 
-Windows loads pinned Nucleus Windows, AWT, font, graphics and JNA/COM metadata alongside Skiko's Direct3D entries. Wry metadata is adapted to the app's current `io.github.kdroidfilter` namespace, with class names checked against `wrywebview:1.0.0-beta-02`. Metrolist's own window procedures, User32 interface, MENUITEMINFO, JNA's callback exception handler and the JDK's DirectSound mixer/control types have additional Windows metadata. Windows DLL resources and JavaCPP's platform natives are retained. When an interactive desktop exists, the CI tracing agent merges a Windows JVM startup trace before compilation. On service runners without a desktop, the code-derived metadata remains the input. Every target includes its platform metadata in both supported and experiment builds so native shortcut capture has the same registrations.
+Windows loads pinned Nucleus Windows, AWT, font, graphics and JNA/COM metadata alongside Skiko's Direct3D entries. Wry metadata is adapted to the app's current `io.github.kdroidfilter` namespace, with class names checked against `wrywebview:1.0.0-beta-02`. Metrolist's own window procedures, User32 interface, MENUITEMINFO, JNA's callback exception handler and the JDK's DirectSound mixer/control types have additional Windows metadata. Windows DLL resources and JavaCPP's platform natives are retained. Manual Windows tester builds with an interactive desktop merge a JVM startup trace before compilation. Release tags, [Windows test signing](releasing.md#windows-test-signing) and runners without a desktop use the checked-in and build-generated metadata without that extra trace. Every target includes its platform metadata in both supported and experiment builds so native shortcut capture has the same registrations.
 
 The JDK's clipboard flavor comparator resolves `java.rmi.MarshalledObject` reflectively in `sun.datatransfer.DataFlavorUtil`. Native Image exposes only registered members, so the image registers that class' constructor and its `get` method. Without the registration the first clipboard paste fails with `AssertionError: NoSuchMethodException: java.rmi.MarshalledObject.<init>(java.lang.Object)` on every platform, because the JDK's static initializer turns the missing constructor into an `Error`.
 
@@ -247,12 +247,12 @@ History inspection used `git log -L`, `git log -S` and blame before replacement.
 
 Use Linux x64 with the normal repository toolchain, Python 3 with Pillow and python-xlib, Weston, Xwayland, PipeWire tools, the ALSA PipeWire plugin, flock and a user systemd manager. Keep toolchains on disk. The default GraalVM is `/mnt/work/tools/graalvm-25`. Large outputs belong under `/tmp/r6-native-image`; remove failed image directories and unused profiles when space is tight.
 
-Prepare both native inputs and the release JVM control through the lane wrapper. The init script affects this invocation only.
+Prepare both native inputs and the release JVM control with the Gradle wrapper. The init script affects this invocation only.
 
 ```sh
 mkdir -p /tmp/r6-native-image
 JAVA_TOOL_OPTIONS=-Djava.awt.headless=true \
-  /mnt/work/projects/Metrolist-KMP-lanes/bin/gradlew-lane \
+  ./gradlew \
   -I scripts/desktop-native-image/prepare.init.gradle \
   -PnativeExperimentDir=/tmp/r6-native-image -Pmetrolist.sourceRevision= \
   :desktopApp:prepareNativeImageExperiment :desktopApp:createReleaseDistributable \

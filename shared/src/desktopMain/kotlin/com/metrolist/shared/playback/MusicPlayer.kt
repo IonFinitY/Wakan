@@ -41,6 +41,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
@@ -81,6 +82,21 @@ class MusicPlayer(
     private val mediaHttpClient: OkHttpClient = directMediaHttpClient,
     private val rendererFactory: (Int, Int, Any?) -> AudioRenderer = ::AudioRenderer,
 ) {
+    private class SampleSnapshot(
+        val hasController: Boolean,
+        val instanceId: Long,
+        val controlGeneration: Long,
+        val playbackPlayer: AudioPlayer,
+        val currentResource: PlaybackResource?,
+        val currentReporter: YouTubePlaybackReporter,
+        val preloadPlayer: AudioPlayer?,
+        val preloadResource: PlaybackResource?,
+        val preloadReporter: YouTubePlaybackReporter?,
+        val preloadInstanceId: Long,
+        val speed: Float,
+        val song: SongItem?,
+    )
+
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val playbackReporters = linkedSetOf<YouTubePlaybackReporter>()
     private var playbackReporter =
@@ -116,6 +132,7 @@ class MusicPlayer(
 
     private val sampleChanges = Channel<Unit>(Channel.CONFLATED)
     private val playerLock = Any()
+    private var controlStateGeneration = 0L
     private var earlyStreamFailureInstanceId = 0L
     private var progressUiVisible = false
     private var transitionSampling: Triple<Long, Long?, Long?>? = null
@@ -150,8 +167,71 @@ class MusicPlayer(
         }
     }
 
+    @Volatile
     private var audioPlayer: AudioPlayer
     private var nextPlayer: AudioPlayer? = null
+
+    // The previous main player while it fades out under the promoted incoming track.
+    private class FadingOutPlayer(
+        val player: AudioPlayer,
+        val songId: String?,
+        val reporter: YouTubePlaybackReporter?,
+        val instanceId: Long,
+        val resource: PlaybackResource?,
+        val startPositionMs: Long,
+        val fadeDurationMs: Long,
+    ) {
+        var gain = 1f
+        var job: Job? = null
+
+        // Media time played since promotion, which drives the fade's progress.
+        var fadeElapsedMs = 0.0
+
+        // Output already consumed at the last sample, so only newly played audio counts as listening.
+        private var lastRenderedOutputMs = player.renderedOutputMs()
+        private var playedMs = 0L
+        private var sampling = true
+
+        /** Audio this tail has played since promotion, read from the output it has consumed so far. */
+        @Synchronized
+        fun playedMs(): Long {
+            if (sampling) {
+                val renderedOutputMs = player.renderedOutputMs()
+                playedMs += (renderedOutputMs - lastRenderedOutputMs).coerceAtLeast(0L)
+                lastRenderedOutputMs = maxOf(lastRenderedOutputMs, renderedOutputMs)
+            }
+            return playedMs
+        }
+
+        /** Takes the final reading before the player closes. */
+        @Synchronized
+        fun stopSampling() {
+            playedMs()
+            sampling = false
+        }
+    }
+
+    private var fadingOut: FadingOutPlayer? = null
+        set(value) {
+            field = value
+            _fadingOutSongId.value = value?.songId
+        }
+    private val _fadingOutSongId = MutableStateFlow<String?>(null)
+
+    /** The song still fading out under the promoted track, or null when no tail is audible. */
+    val fadingOutSongId: StateFlow<String?> = _fadingOutSongId.asStateFlow()
+
+    /**
+     * Reads how much audio [songId]'s fading-out player has actually played since promotion, or null when that
+     * song is not the current tail. Stalls and skipped silence never advance it, and it is safe to call from any
+     * thread, so callers can read it at the exact boundary they need.
+     */
+    fun fadingOutPlayedSampler(songId: String): (() -> Long)? =
+        synchronized(playerLock) { fadingOut?.takeIf { it.songId == songId } }?.let { tail -> tail::playedMs }
+
+    /** Whether the current track stopped because it reached its end rather than a user pause. */
+    val currentPlaybackReachedEnd: Boolean
+        get() = synchronized(playerLock) { audioPlayer.reachedEnd }
 
     // Renewal candidates waiting to take over; pause() and resume() stop and pre-start their output under playerLock.
     private val warmingCandidates = mutableSetOf<AudioPlayer>()
@@ -227,17 +307,23 @@ class MusicPlayer(
     private val _isStalled = MutableStateFlow(false)
     val isStalled: StateFlow<Boolean> = _isStalled.asStateFlow()
 
+    @Volatile
     private var pendingPlaybackIntent: Boolean? = null
 
     val wantsPlayback: Boolean
-        get() = controllerClock?.playback?.playing ?: synchronized(playerLock) { pendingPlaybackIntent ?: audioPlayer.wantsPlayback }
+        get() = controllerClock?.playback?.playing ?: pendingPlaybackIntent ?: audioPlayer.wantsPlayback
 
     fun setExternalReportingEnabled(enabled: Boolean) {
         playbackReporter.setReportingEnabled(enabled)
+        // A fading-out song was current until promotion, so it stops reporting along with the current one.
+        synchronized(playerLock) { fadingOut?.reporter }?.setReportingEnabled(enabled)
     }
 
     val playbackReady: Boolean
-        get() = synchronized(playerLock) { currentPlaybackInstanceId != 0L && audioPlayer.isPrepared && !audioPlayer.hasFailed }
+        get() {
+            val player = audioPlayer
+            return currentPlaybackInstanceId != 0L && player.isPrepared && !player.hasFailed
+        }
 
     private val _volume = MutableStateFlow(1f)
     val volume: StateFlow<Float> = _volume.asStateFlow()
@@ -426,11 +512,15 @@ class MusicPlayer(
             while (isActive) {
                 currentSong.first { it != null }
                 sampleChanges.tryReceive()
-                val (expectedSampleInstanceId, needsSampling) =
+                val (expectedSampleInstanceId, needsSampling, alreadyPlaying) =
                     synchronized(playerLock) {
-                        currentPlaybackInstanceId to (audioPlayer.needsProgressSampling || nextPlayer?.needsProgressSampling == true)
+                        Triple(
+                            currentPlaybackInstanceId,
+                            audioPlayer.needsProgressSampling || nextPlayer?.needsProgressSampling == true,
+                            audioPlayer.isPlaying(),
+                        )
                     }
-                if (stateChanged && needsSampling) {
+                if (stateChanged && needsSampling && !alreadyPlaying) {
                     delay(50.milliseconds)
                 }
                 var healthyPlayback: Pair<PlaybackResource, SongItem>? = null
@@ -440,7 +530,7 @@ class MusicPlayer(
                 var sampledInstanceId = 0L
                 var bufferedPosition = 0L
                 var stalled = false
-                val (playing, position, duration) =
+                val sampleSnapshot =
                     synchronized(playerLock) {
                         if (currentPlaybackInstanceId != expectedSampleInstanceId) {
                             stateChanged = true
@@ -448,68 +538,110 @@ class MusicPlayer(
                         }
                         sampledSong = _currentSong.value
                         sampledInstanceId = currentPlaybackInstanceId
-                        val preloadPlayer = nextPlayer
-                        val preloadResource = nextPlaybackResource
-                        val preloadReporter = nextPlaybackReporter
-                        if (
-                            preloadPlayer != null &&
-                            preloadResource != null &&
-                            preloadReporter != null &&
-                            nextPlaybackInstanceId > 0L
+                        SampleSnapshot(
+                            hasController = controllerClock != null,
+                            instanceId = currentPlaybackInstanceId,
+                            controlGeneration = controlStateGeneration,
+                            playbackPlayer = audioPlayer,
+                            currentResource = currentPlaybackResource.value,
+                            currentReporter = playbackReporter,
+                            preloadPlayer = nextPlayer,
+                            preloadResource = nextPlaybackResource,
+                            preloadReporter = nextPlaybackReporter,
+                            preloadInstanceId = nextPlaybackInstanceId,
+                            speed = _playbackSpeed.value,
+                            song = sampledSong,
+                        )
+                    } ?: continue
+                var staleSample = false
+                if (
+                    sampleSnapshot.preloadPlayer != null &&
+                    sampleSnapshot.preloadResource != null &&
+                    sampleSnapshot.preloadReporter != null &&
+                    sampleSnapshot.preloadInstanceId > 0L
+                ) {
+                    val preloadPos = sampleSnapshot.preloadPlayer.getCurrentPosition()
+                    val preloadRendering = sampleSnapshot.preloadPlayer.isPlaying()
+                    val preloadWants = sampleSnapshot.preloadPlayer.wantsPlayback
+                    synchronized(playerLock) {
+                        if (sampleSnapshot.controlGeneration != controlStateGeneration) {
+                            staleSample = true
+                        } else if (
+                            nextPlayer === sampleSnapshot.preloadPlayer &&
+                            nextPlaybackInstanceId == sampleSnapshot.preloadInstanceId &&
+                            nextPlaybackReporter === sampleSnapshot.preloadReporter
                         ) {
-                            preloadReporter.onPlaybackSample(
-                                playbackInstanceId = nextPlaybackInstanceId,
-                                resource = preloadResource,
-                                positionMs = preloadPlayer.getCurrentPosition(),
-                                isRendering = preloadPlayer.isPlaying(),
-                                wantsPlayback = preloadPlayer.wantsPlayback,
-                                playbackSpeed = _playbackSpeed.value,
+                            sampleSnapshot.preloadReporter.onPlaybackSample(
+                                playbackInstanceId = sampleSnapshot.preloadInstanceId,
+                                resource = sampleSnapshot.preloadResource,
+                                positionMs = preloadPos,
+                                isRendering = preloadRendering,
+                                wantsPlayback = preloadWants,
+                                playbackSpeed = sampleSnapshot.speed,
                             )
                         }
-                        if (controllerClock != null) {
-                            Triple(_isPlaying.value, _currentPosition.value, _duration.value)
-                        } else if (currentPlaybackInstanceId == 0L) {
-                            Triple(false, _currentPosition.value, _duration.value)
-                        } else {
-                            val playbackPlayer = audioPlayer
-                            val playing = playbackPlayer.isPlaying()
-                            val position = playbackPlayer.getCurrentPosition()
-                            if (playing && position >= 30_000L && healthyPlaybackInstanceId != currentPlaybackInstanceId) {
-                                val resource = currentPlaybackResource.value
-                                val song = _currentSong.value
-                                if (resource != null && song != null && resource.videoId == song.id) {
-                                    healthyPlaybackInstanceId = currentPlaybackInstanceId
-                                    healthyPlayback = resource to song
+                    }
+                }
+                val (playing, position, duration) =
+                    if (sampleSnapshot.hasController) {
+                        Triple(_isPlaying.value, _currentPosition.value, _duration.value)
+                    } else if (sampleSnapshot.instanceId == 0L) {
+                        Triple(false, _currentPosition.value, _duration.value)
+                    } else {
+                        val playbackPlayer = sampleSnapshot.playbackPlayer
+                        val playing = playbackPlayer.isPlaying()
+                        val position = playbackPlayer.getCurrentPosition()
+                        val duration = playbackPlayer.getDuration()
+                        bufferedPosition = playbackPlayer.getBufferedPositionMs()
+                        synchronized(playerLock) {
+                            if (sampleSnapshot.controlGeneration != controlStateGeneration) {
+                                staleSample = true
+                            } else if (currentPlaybackInstanceId == sampleSnapshot.instanceId && audioPlayer === playbackPlayer) {
+                                if (playing && position >= 30_000L && healthyPlaybackInstanceId != currentPlaybackInstanceId) {
+                                    val resource = currentPlaybackResource.value
+                                    val song = _currentSong.value
+                                    if (resource != null && song != null && resource.videoId == song.id) {
+                                        healthyPlaybackInstanceId = currentPlaybackInstanceId
+                                        healthyPlayback = resource to song
+                                    }
                                 }
+                                reportingPositionForSample(currentPlaybackInstanceId, position)?.let { reportingPosition ->
+                                    if (playbackReporter === sampleSnapshot.currentReporter) {
+                                        sampleSnapshot.currentReporter.onPlaybackSample(
+                                            playbackInstanceId = sampleSnapshot.instanceId,
+                                            resource = currentPlaybackResource.value,
+                                            positionMs = reportingPosition,
+                                            isRendering = playing,
+                                            wantsPlayback = playbackPlayer.wantsPlayback,
+                                            playbackSpeed = _playbackSpeed.value,
+                                        )
+                                    }
+                                }
+                                val nowMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime())
+                                if (
+                                    progressWatchdog.observe(
+                                        playbackInstanceId = currentPlaybackInstanceId,
+                                        positionMs = position,
+                                        durationMs = duration,
+                                        expectProgress =
+                                            playbackPlayer.needsProgressSampling &&
+                                                activeDirectRenewals[playbackPlayer] == null,
+                                        nowMs = nowMs,
+                                    )
+                                ) {
+                                    stalledPlayer = playbackPlayer
+                                    stalledPlaybackInstanceId = currentPlaybackInstanceId
+                                }
+                                stalled = progressWatchdog.stalledForMs(nowMs) >= STALL_INDICATOR_MS
                             }
-                            reportingPositionForSample(currentPlaybackInstanceId, position)?.let { reportingPosition ->
-                                playbackReporter.onPlaybackSample(
-                                    playbackInstanceId = currentPlaybackInstanceId,
-                                    resource = currentPlaybackResource.value,
-                                    positionMs = reportingPosition,
-                                    isRendering = playing,
-                                    wantsPlayback = playbackPlayer.wantsPlayback,
-                                    playbackSpeed = _playbackSpeed.value,
-                                )
-                            }
-                            val duration = playbackPlayer.getDuration()
-                            bufferedPosition = playbackPlayer.getBufferedPositionMs()
-                            if (
-                                progressWatchdog.observe(
-                                    playbackInstanceId = currentPlaybackInstanceId,
-                                    positionMs = position,
-                                    durationMs = duration,
-                                    expectProgress = playbackPlayer.needsProgressSampling && activeDirectRenewals[playbackPlayer] == null,
-                                    nowMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime()),
-                                )
-                            ) {
-                                stalledPlayer = playbackPlayer
-                                stalledPlaybackInstanceId = currentPlaybackInstanceId
-                            }
-                            stalled = progressWatchdog.stalledForMs(TimeUnit.NANOSECONDS.toMillis(System.nanoTime())) >= STALL_INDICATOR_MS
-                            Triple(playing, position, duration)
                         }
-                    } ?: continue
+                        Triple(playing, position, duration)
+                    }
+                if (staleSample) {
+                    sampleChanges.trySend(Unit)
+                    stateChanged = true
+                    continue
+                }
                 healthyPlayback?.let { (resource, song) ->
                     scope.launch(Dispatchers.IO) {
                         GlobalYouTubeRepository.streamResolver?.reportPlaybackSuccess(
@@ -520,10 +652,16 @@ class MusicPlayer(
                 }
                 stalledPlayer?.let { playbackPlayer ->
                     synchronized(playerLock) {
-                        if (audioPlayer !== playbackPlayer || currentPlaybackInstanceId != stalledPlaybackInstanceId ||
+                        if (
+                            sampleSnapshot.controlGeneration != controlStateGeneration ||
+                            audioPlayer !== playbackPlayer ||
+                            currentPlaybackInstanceId != stalledPlaybackInstanceId ||
                             activeDirectRenewals[playbackPlayer] != null
                         ) {
                             progressWatchdog.rearm(TimeUnit.NANOSECONDS.toMillis(System.nanoTime()))
+                            if (sampleSnapshot.controlGeneration != controlStateGeneration) {
+                                staleSample = true
+                            }
                             return@synchronized
                         }
                         val resource = currentPlaybackResource.value
@@ -552,12 +690,19 @@ class MusicPlayer(
                 }
                 synchronized(playerLock) {
                     if (sampledInstanceId == currentPlaybackInstanceId && controllerClock == null) {
-                        _isPlaying.value = playing
-                        _isStalled.value = stalled
-                        _currentPosition.value = position
-                        _bufferedPosition.value = boundedBufferedPosition(position, bufferedPosition, duration)
-                        _duration.value = duration
+                        if (sampleSnapshot.controlGeneration == controlStateGeneration) {
+                            _isPlaying.value = playing
+                            _isStalled.value = stalled
+                            _currentPosition.value = position
+                            _bufferedPosition.value = boundedBufferedPosition(position, bufferedPosition, duration)
+                            _duration.value = duration
+                        } else {
+                            staleSample = true
+                        }
                     }
+                }
+                if (staleSample) {
+                    sampleChanges.trySend(Unit)
                 }
                 synchronized(playerLock) {
                     if (duration > 0L && sampledInstanceId == currentPlaybackInstanceId) {
@@ -619,6 +764,7 @@ class MusicPlayer(
         shouldCommit: () -> Boolean = { true },
     ): Boolean {
         if (!shouldCommit()) return false
+        finishFadingOut()
         cancelNext()
         val (playbackPlayer, playbackInstanceId) =
             replacePrimaryPlayer(song.id, resource = null, expectedPendingTransitionId, startPaused) ?: return false
@@ -654,6 +800,7 @@ class MusicPlayer(
         shouldCommit: () -> Boolean = { true },
     ): Boolean {
         if (!shouldCommit()) return false
+        finishFadingOut()
         cancelNext()
         val (playbackPlayer, playbackInstanceId) =
             replacePrimaryPlayer(resource.videoId, resource, expectedPendingTransitionId, startPaused) ?: return false
@@ -1136,6 +1283,7 @@ class MusicPlayer(
         if (playback == null) {
             synchronized(playerLock) {
                 if (controllerClock == null) return
+                controlStateGeneration++
                 _currentPosition.value = currentPlaybackPositionMs()
                 controllerClock = null
                 _isPlaying.value = false
@@ -1144,6 +1292,7 @@ class MusicPlayer(
         }
         if (controllerClock == null) stop()
         synchronized(playerLock) {
+            controlStateGeneration++
             controllerClock = DeviceConnectControllerClock(playback)
             _currentSong.value = playback.queue.displayedItems.getOrNull(playback.queue.currentIndex)
             _currentPosition.value = playback.positionMs
@@ -1164,8 +1313,11 @@ class MusicPlayer(
             profileId = currentPlaybackResource.value?.profileId,
         )
         synchronized(playerLock) {
+            controlStateGeneration++
             if (pendingPlaybackIntent != null) pendingPlaybackIntent = false
+            finishFadingOut()
             audioPlayer.pause()
+            if (controllerClock == null) _isPlaying.value = false
             if (isCrossfading) nextPlayer?.pause() else nextPlayer?.setOutputWarm(false)
             warmingCandidates.forEach { it.setOutputWarm(false) }
         }
@@ -1180,8 +1332,10 @@ class MusicPlayer(
             profileId = currentPlaybackResource.value?.profileId,
         )
         synchronized(playerLock) {
+            controlStateGeneration++
             if (pendingPlaybackIntent != null) pendingPlaybackIntent = true
             audioPlayer.resume()
+            if (controllerClock == null && audioPlayer.isPlaying()) _isPlaying.value = true
             if (isCrossfading && !nextStartsPaused) nextPlayer?.resume() else nextPlayer?.setOutputWarm(true)
             warmingCandidates.forEach { it.setOutputWarm(true) }
         }
@@ -1195,13 +1349,15 @@ class MusicPlayer(
 
     private fun stopPlayback(replacementSong: SongItem?): Long {
         controllerClock = null
+        finishFadingOut()
         cancelNext()
         var stoppedPlayback: Pair<Long, Long>? = null
         var pendingTransitionId = 0L
         synchronized(playerLock) {
+            controlStateGeneration++
             pendingTransitionId = pendingTransitionCounter.incrementAndGet()
             currentPendingTransitionId = pendingTransitionId
-            stoppedPlayback = currentPlaybackInstanceId.takeIf { it > 0L }?.let { it to audioPlayer.getCurrentPosition() }
+            stoppedPlayback = currentPlaybackInstanceId.takeIf { it > 0L }?.let { it to audioPlayer.getMeasuredCurrentPosition() }
             primaryVideoId = null
             currentPlaybackInstanceId = 0L
             recoveryReportingFloor = null
@@ -1233,18 +1389,25 @@ class MusicPlayer(
             clientName = currentPlaybackResource.value?.clientName,
             profileId = currentPlaybackResource.value?.profileId,
         )
-        val (playbackPlayer, playbackInstanceId) =
-            synchronized(playerLock) {
-                recoveryReportingFloor = null
-                audioPlayer to currentPlaybackInstanceId
+        finishFadingOut()
+        val normalizedPosition = position.coerceAtLeast(0L)
+        synchronized(playerLock) {
+            val playbackPlayer = audioPlayer
+            val playbackInstanceId = currentPlaybackInstanceId
+            val fromPositionMs = playbackPlayer.getMeasuredCurrentPosition()
+            if (!playbackPlayer.seekTo(position)) return
+            controlStateGeneration++
+            recoveryReportingFloor = null
+            playbackReporter.onSeek(
+                playbackInstanceId = playbackInstanceId,
+                fromPositionMs = fromPositionMs,
+                toPositionMs = normalizedPosition,
+                continuePlaying = playbackPlayer.wantsPlayback,
+            )
+            if (controllerClock == null) {
+                _currentPosition.value = normalizedPosition
             }
-        playbackReporter.onSeek(
-            playbackInstanceId = playbackInstanceId,
-            fromPositionMs = playbackPlayer.getCurrentPosition(),
-            toPositionMs = position,
-            continuePlaying = playbackPlayer.wantsPlayback,
-        )
-        playbackPlayer.seekTo(position)
+        }
     }
 
     fun finishInterruptedPlayback(
@@ -1310,6 +1473,10 @@ class MusicPlayer(
         nextPlayer?.setNormalizationGain(nextPlaybackResource.normalizationGain())
         audioPlayer.setVolume(outputGain(_currentPlaybackResource.value, transitionGain))
         nextPlayer?.setVolume(outputGain(nextPlaybackResource, nextTransitionGain))
+        fadingOut?.let { tail ->
+            tail.player.setNormalizationGain(tail.resource.normalizationGain())
+            tail.player.setVolume(outputGain(tail.resource, tail.gain), endOfFade = tail.gain == 0f)
+        }
     }
 
     fun setAudioOutputEnabled(enabled: Boolean) {
@@ -1318,6 +1485,7 @@ class MusicPlayer(
             audioOutputEnabled = enabled
             audioPlayer.setAudioOutputEnabled(enabled)
             nextPlayer?.setAudioOutputEnabled(enabled)
+            fadingOut?.player?.setAudioOutputEnabled(enabled)
         }
     }
 
@@ -1328,6 +1496,7 @@ class MusicPlayer(
         synchronized(playerLock) {
             audioPlayer.setPlaybackPitch(pitch)
             nextPlayer?.setPlaybackPitch(pitch)
+            fadingOut?.player?.setPlaybackPitch(pitch)
             _playbackPitch.value = pitch
         }
     }
@@ -1337,6 +1506,7 @@ class MusicPlayer(
         synchronized(playerLock) {
             audioPlayer.setPlaybackSpeed(speed)
             nextPlayer?.setPlaybackSpeed(speed)
+            fadingOut?.player?.setPlaybackSpeed(speed)
             _playbackSpeed.value = speed
             sampleChanges.trySend(Unit)
         }
@@ -1457,6 +1627,8 @@ class MusicPlayer(
     }
 
     fun setPreferredDevice(device: Any?) {
+        // A device switch reopens output streams, so the tail stops instead of moving with it.
+        finishFadingOut()
         synchronized(playerLock) {
             preferredDevice = device
             audioPlayer.setPreferredDevice(device)
@@ -1473,6 +1645,8 @@ class MusicPlayer(
     fun getAudioSessionId(): Int = audioPlayer.getAudioSessionId()
 
     fun release() {
+        // Cancelling the scope would interrupt the fade job before it closes the outgoing player.
+        finishFadingOut()
         var releasedPlayer: AudioPlayer? = null
         val playback =
             synchronized(playerLock) {
@@ -1648,11 +1822,16 @@ class MusicPlayer(
         resource: PlaybackResource? = null,
         initialTransitionGain: Float = 1f,
         startPlaying: Boolean? = null,
+        fadeOutDurationMs: Long? = null,
         beforeResume: () -> Unit = {},
     ): Boolean {
+        finishFadingOut()
         var stoppedPlayback: Pair<Long, Long>? = null
+        var tail: FadingOutPlayer? = null
         var previousPlayer: AudioPlayer? = null
         var previousReporter: YouTubePlaybackReporter? = null
+        var previousResource: PlaybackResource? = null
+        var previousSongId: String? = null
         var resumePromotedPlayer = false
         synchronized(playerLock) {
             val next = nextPlayer ?: return false
@@ -1667,9 +1846,11 @@ class MusicPlayer(
             val requestedResource = resource ?: nextPlaybackResource ?: return false
             val activeResource = renewedResources.remove(next) ?: requestedResource
             val promotedReporter = nextPlaybackReporter ?: return false
-            stoppedPlayback = currentPlaybackInstanceId.takeIf { it > 0L }?.let { it to audioPlayer.getCurrentPosition() }
+            stoppedPlayback = currentPlaybackInstanceId.takeIf { it > 0L }?.let { it to audioPlayer.getMeasuredCurrentPosition() }
             previousPlayer = audioPlayer
             previousReporter = playbackReporter
+            previousResource = _currentPlaybackResource.value
+            previousSongId = _currentSong.value?.id
 
             next.setAudioOutputEnabled(audioOutputEnabled)
             next.setPreferredDevice(preferredDevice)
@@ -1696,14 +1877,41 @@ class MusicPlayer(
             nextTransitionGain = 0f
             applyPlaybackGains()
             beforeResume()
-            _currentPosition.value = next.getCurrentPosition()
+            _currentPosition.value = next.getFastCurrentPosition()
             _bufferedPosition.value = next.getBufferedPositionMs()
             _duration.value = next.getDuration()
-            previousPlayer.closeAsync()
+            val outgoing = previousPlayer
+            if (fadeOutDurationMs != null && fadeOutDurationMs > 0L && outgoing.isPlaying()) {
+                tail =
+                    FadingOutPlayer(
+                        player = outgoing,
+                        songId = previousSongId,
+                        reporter = previousReporter,
+                        instanceId = stoppedPlayback?.first ?: 0L,
+                        resource = previousResource,
+                        startPositionMs = outgoing.getCurrentPosition(),
+                        fadeDurationMs = fadeOutDurationMs,
+                    )
+                fadingOut = tail
+                applyPlaybackGains()
+            } else {
+                outgoing.closeAsync()
+                // Without a tail nothing would ramp the incoming gain, so it plays at full volume.
+                if (fadeOutDurationMs != null) {
+                    transitionGain = 1f
+                    applyPlaybackGains()
+                }
+            }
             if (resumePromotedPlayer) next.resume() else next.setOutputWarm(false)
+            controlStateGeneration++
             _isPlaying.value = resumePromotedPlayer || next.isPlaying()
         }
-        isCrossfading = initialTransitionGain < 1f
+        isCrossfading = initialTransitionGain < 1f && tail == null && fadeOutDurationMs == null
+        val fading = tail
+        if (fading != null) {
+            fading.job = scope.launch { runFadeOut(fading) }
+            return true
+        }
         stoppedPlayback?.let { (instanceId, positionMs) ->
             previousReporter?.let { reporter ->
                 reporter.onPlaybackStopped(instanceId, positionMs)
@@ -1711,6 +1919,77 @@ class MusicPlayer(
             }
         }
         return true
+    }
+
+    // Runs on the outgoing player's own clock so the fade still completes if the promoted player stalls.
+    private suspend fun runFadeOut(tail: FadingOutPlayer) {
+        var lastPositionMs = tail.startPositionMs
+        var stalledSinceMs: Long? = null
+        while (currentCoroutineContext().isActive) {
+            val progress =
+                synchronized(playerLock) {
+                    if (fadingOut !== tail) return
+                    val positionMs = tail.player.getCurrentPosition()
+                    val nowMs = System.nanoTime() / 1_000_000L
+                    if (positionMs > lastPositionMs) {
+                        stalledSinceMs = null
+                    } else if (stalledSinceMs == null) {
+                        stalledSinceMs = nowMs
+                    }
+                    // A tail whose stream stops advancing would hold the promoted track at reduced gain.
+                    if (stalledSinceMs?.let { nowMs - it >= FADE_OUT_STALL_TIMEOUT_MS } == true) return@synchronized null
+                    if (tail.player.isPlaying()) {
+                        tail.fadeElapsedMs +=
+                            (positionMs - lastPositionMs).coerceAtLeast(0L) / _playbackSpeed.value.toDouble()
+                    }
+                    lastPositionMs = positionMs
+                    val progress = (tail.fadeElapsedMs / tail.fadeDurationMs).toFloat().coerceIn(0f, 1f)
+                    val (outgoingGain, incomingGain) = playbackCrossfadeGains(progress)
+                    tail.gain = outgoingGain
+                    transitionGain = incomingGain
+                    applyPlaybackGains()
+                    tail.reporter?.onPlaybackSample(
+                        playbackInstanceId = tail.instanceId,
+                        resource = tail.resource,
+                        positionMs = positionMs,
+                        isRendering = tail.player.isPlaying(),
+                        wantsPlayback = tail.player.wantsPlayback,
+                        playbackSpeed = _playbackSpeed.value,
+                    )
+                    progress
+                }
+            if (progress == null) {
+                finishFadingOut(tail)
+                return
+            }
+            if (progress >= 1f) break
+            delay(FADE_OUT_FRAME_MS)
+        }
+        // Gains apply when PCM is queued, so the muted tail stays open until its queued audio has played.
+        delay(tail.player.queuedOutputMs().coerceIn(0L, 1_000L))
+        finishFadingOut(tail)
+    }
+
+    private fun finishFadingOut(expected: FadingOutPlayer? = null) {
+        val tail =
+            synchronized(playerLock) {
+                val tail = fadingOut ?: return
+                if (expected != null && tail !== expected) return
+                // Clearing the tail lets history and scrobbling consume its final reading.
+                tail.player.pause()
+                tail.stopSampling()
+                fadingOut = null
+                transitionGain = 1f
+                applyPlaybackGains()
+                tail
+            }
+        // The fade job finishes its own tail, so only an external stop cancels it.
+        if (expected == null) tail.job?.cancel()
+        tail.reporter?.let { reporter ->
+            if (tail.instanceId > 0L) reporter.onPlaybackStopped(tail.instanceId, tail.player.getCurrentPosition())
+            retirePlaybackReporter(reporter)
+        }
+        tail.player.closeAsync()
     }
 
     fun swapToPreloadedQueueNext(
@@ -1748,7 +2027,8 @@ class MusicPlayer(
                 nextStartsPaused = false
                 nextPlaybackInstanceId = 0L
                 reportedNextPlayerFailure = false
-                transitionGain = 1f
+                // An outgoing tail owns the promoted track's gain until it finishes.
+                if (fadingOut == null) transitionGain = 1f
                 nextTransitionGain = 0f
                 applyPlaybackGains()
                 player
@@ -1854,16 +2134,13 @@ class MusicPlayer(
         }
     }
 
-    fun currentPlaybackPositionMs(): Long =
-        synchronized(playerLock) {
-            controllerClock?.positionMs()
-                ?: if (currentPlaybackInstanceId == 0L) _currentPosition.value else audioPlayer.getCurrentPosition()
-        }
+    fun currentPlaybackPositionMs(): Long {
+        controllerClock?.let { return it.positionMs() }
+        val player = audioPlayer
+        return if (currentPlaybackInstanceId == 0L) _currentPosition.value else player.getFastCurrentPosition()
+    }
 
-    fun currentAudioPtsMs(): Long? =
-        synchronized(playerLock) {
-            audioPlayer.currentAudioPtsMs()
-        }
+    fun currentAudioPtsMs(): Long? = audioPlayer.currentAudioPtsMs()
 
     private fun reportPrepareFailure(
         videoId: String,
@@ -1966,9 +2243,16 @@ class MusicPlayer(
                         synchronized(playerLock) {
                             when (completedPlayer) {
                                 audioPlayer -> {
+                                    // The promoted track can end before the outgoing tail does.
+                                    finishFadingOut()
                                     currentPlaybackInstanceId
                                         .takeIf { it > 0L && primaryVideoId != null }
                                         ?.let { Triple(it, playbackReporter, true) }
+                                }
+
+                                fadingOut?.player -> {
+                                    finishFadingOut()
+                                    null
                                 }
 
                                 nextPlayer -> {
@@ -2014,6 +2298,11 @@ class MusicPlayer(
                                             earlyStreamFailureInstanceId == currentPlaybackInstanceId &&
                                                 failedPlayer.failureSource == AudioPlayerFailureSource.STREAM
                                         }?.let { it to currentPlaybackInstanceId }
+                                }
+
+                                fadingOut?.player -> {
+                                    finishFadingOut()
+                                    null
                                 }
 
                                 nextPlayer -> {
@@ -2128,7 +2417,7 @@ class MusicPlayer(
                 ) {
                     return@synchronized null
                 }
-                stoppedPlayback = currentPlaybackInstanceId.takeIf { it > 0L }?.let { it to audioPlayer.getCurrentPosition() }
+                stoppedPlayback = currentPlaybackInstanceId.takeIf { it > 0L }?.let { it to audioPlayer.getMeasuredCurrentPosition() }
                 previousPlayer = audioPlayer
                 pendingPlaybackIntent = !startPaused
                 recoveryStates.remove(audioPlayer)
@@ -2448,6 +2737,8 @@ class MusicPlayer(
 
     companion object {
         private const val STALL_INDICATOR_MS = 1_000L
+        private const val FADE_OUT_FRAME_MS = 16L
+        private const val FADE_OUT_STALL_TIMEOUT_MS = 1_000L
         private const val DEFAULT_HTTP_RANGE_CHUNK_BYTES = 1_048_576L
         private const val HTTP_AUDIO_READ_AHEAD_CHUNK_BYTES = 524_288L
         private const val RELEASE_STATS_TIMEOUT_MS = 1_000L
