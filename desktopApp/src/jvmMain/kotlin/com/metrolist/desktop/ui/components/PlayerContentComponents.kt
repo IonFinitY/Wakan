@@ -391,7 +391,7 @@ fun PlayerSecondaryButtons(
         modifier = modifier,
         sectioned = sectioned,
         touchTarget = 40.dp,
-        onShuffleClick = if (!isListenTogetherGuest) ({ PlayerState.toggleShuffle() }) else null,
+        onShuffleClick = if (!isListenTogetherGuest) ({ PlayerState.tapShuffle() }) else null,
         isShuffled = PlayerState.shuffleEnabled,
         onRepeatClick = if (!isListenTogetherGuest) ({ PlayerState.cycleRepeatMode() }) else null,
         repeatMode = PlayerState.repeatMode,

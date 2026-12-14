@@ -56,6 +56,9 @@ object DeviceSoundOutputKinds {
 
     fun isBluetooth(type: Int): Boolean = type in BLUETOOTH
 
+    /** A Bluetooth output that plays media: not the call link (SCO), which only carries calls. */
+    fun isBluetoothMedia(type: Int): Boolean = type in BLUETOOTH_MEDIA
+
     fun isWiredOrUsb(type: Int): Boolean = type in WIRED || type in USB
 
     // Android's output kinds, as numbers: the newer ones do not exist on the oldest Android versions.
@@ -63,8 +66,15 @@ object DeviceSoundOutputKinds {
     private const val TYPE_BLE_SPEAKER = 27
     private const val TYPE_BLE_BROADCAST = 30
     private const val TYPE_BUILTIN_SPEAKER_SAFE = 24
+    private const val TYPE_HEARING_AID = 23
     private val PHONE = setOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, TYPE_BUILTIN_SPEAKER_SAFE)
-    private val BLUETOOTH = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, TYPE_BLE_HEADSET, TYPE_BLE_SPEAKER, TYPE_BLE_BROADCAST)
+
+    // Classic (A2DP), LE Audio (headset, speaker, broadcast) and hearing aids: all known by their address.
+    private val BLUETOOTH_MEDIA =
+        setOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, TYPE_BLE_HEADSET, TYPE_BLE_SPEAKER, TYPE_BLE_BROADCAST, TYPE_HEARING_AID)
+
+    // The same earbuds or car during a call: the same id, so the same profile.
+    private val BLUETOOTH = BLUETOOTH_MEDIA + AudioDeviceInfo.TYPE_BLUETOOTH_SCO
     private val WIRED =
         setOf(
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES,

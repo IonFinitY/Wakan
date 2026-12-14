@@ -143,6 +143,7 @@ import com.metrolist.shared.generated.resources.import_tracks_found
 import com.metrolist.shared.generated.resources.local_playlist
 import com.metrolist.shared.generated.resources.menu_paste
 import com.metrolist.shared.generated.resources.n_song
+import com.metrolist.shared.generated.resources.ok
 import com.metrolist.shared.generated.resources.or
 import com.metrolist.shared.generated.resources.or_choose_existing_playlist
 import com.metrolist.shared.generated.resources.playlist_imports_title
@@ -156,6 +157,7 @@ import com.metrolist.shared.generated.resources.restore_failed
 import com.metrolist.shared.generated.resources.restore_replaces_data
 import com.metrolist.shared.generated.resources.restoring_backup
 import com.metrolist.shared.generated.resources.sensitive_backup
+import com.metrolist.shared.generated.resources.wakan_backup_saved
 import com.metrolist.shared.generated.resources.youtube_music
 import com.metrolist.shared.playlistimport.ImportErrorKey
 import com.metrolist.shared.playlistimport.ImportException
@@ -340,6 +342,8 @@ fun BackupRestoreSettingsScreen(colorScheme: ColorScheme) {
     var showAutomaticBackupPicker by remember { mutableStateOf(false) }
     var isRestoring by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
+    // Wakan: where the backup went, said plainly as on the phone; the line at the foot of the list was out of sight.
+    var savedBackup by remember { mutableStateOf<File?>(null) }
 
     var showSpotifyAccountFlow by remember { mutableStateOf(false) }
     var showSpotifyProviderDialog by remember { mutableStateOf(false) }
@@ -803,6 +807,7 @@ fun BackupRestoreSettingsScreen(colorScheme: ColorScheme) {
                                 val destination = selected ?: return@onSuccess
                                 val result = withContext(Dispatchers.IO) { DesktopBackupRestoreManager.backup(destination) }
                                 status = result.fold({ backupCreated }, { getString(Res.string.backup_failed, it.message ?: "") })
+                                if (result.isSuccess) savedBackup = destination
                             }.onFailure { status = getString(Res.string.could_not_open_file_picker, it.message ?: "") }
                         }
                     },
@@ -822,6 +827,17 @@ fun BackupRestoreSettingsScreen(colorScheme: ColorScheme) {
                     onClick = { showBackupWarning = false },
                     shapes = ButtonDefaults.shapes(),
                 ) { Text(stringResource(Res.string.cancel)) }
+            },
+        )
+    }
+
+    PopupContent(savedBackup) { file ->
+        AlertDialog(
+            onDismissRequest = { savedBackup = null },
+            title = { Text(backupCreated) },
+            text = { Text(stringResource(Res.string.wakan_backup_saved, file.absolutePath)) },
+            confirmButton = {
+                TextButton(onClick = { savedBackup = null }, shapes = ButtonDefaults.shapes()) { Text(stringResource(Res.string.ok)) }
             },
         )
     }

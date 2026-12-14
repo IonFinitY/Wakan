@@ -26,12 +26,18 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,10 +46,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.cancel
+import com.metrolist.shared.generated.resources.unsubscribe
 import com.metrolist.shared.generated.resources.wakan_live
 import com.metrolist.shared.generated.resources.wakan_retry
 import com.metrolist.shared.generated.resources.wakan_shorts
+import com.metrolist.shared.generated.resources.wakan_unsubscribe_confirm
+import com.metrolist.shared.generated.resources.wakan_unsubscribe_confirm_channel
 import com.metrolist.shared.ui.components.images.AsyncImage
+import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.wakan.WakanVideo
 import org.jetbrains.compose.resources.stringResource
 
@@ -255,7 +266,7 @@ fun WakanMessage(
         Text(text, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(16.dp))
-            Button(onClick = onAction) { Text(actionLabel) }
+            Button(onClick = onAction, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(50))) { Text(actionLabel) }
         }
     }
 }
@@ -273,10 +284,34 @@ fun WakanSubscribeButton(
     subscribed: Boolean,
     subscribeLabel: String,
     subscribedLabel: String,
+    /** Named in the question asked before unsubscribing: one tap on "Subscribed" must not drop the channel. */
+    channelName: String?,
     onClick: () -> Unit,
 ) {
+    var confirming by remember { mutableStateOf(false) }
+    if (confirming) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            text = {
+                Text(
+                    if (channelName.isNullOrBlank()) {
+                        stringResource(Res.string.wakan_unsubscribe_confirm_channel)
+                    } else {
+                        stringResource(Res.string.wakan_unsubscribe_confirm, channelName)
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirming = false
+                    onClick()
+                }) { Text(stringResource(Res.string.unsubscribe)) }
+            },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(Res.string.cancel)) } },
+        )
+    }
     if (subscribed) {
-        FilledTonalButton(onClick = onClick) { Text(subscribedLabel) }
+        FilledTonalButton(onClick = { confirming = true }) { Text(subscribedLabel) }
     } else {
         Button(onClick = onClick) { Text(subscribeLabel) }
     }

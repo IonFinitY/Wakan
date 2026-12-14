@@ -36,6 +36,7 @@ import com.metrolist.shared.generated.resources.see_all
 import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.utils.artistArtworkShape
+import com.metrolist.shared.wakan.wakanTvFocusMemory
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -47,7 +48,7 @@ fun GenreCard(
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.height(52.dp),
+        modifier = modifier.wakanTvFocusMemory().height(52.dp),
         shape = shape,
         color = MaterialTheme.colorScheme.secondaryContainer,
         tonalElevation = 1.dp,
@@ -95,7 +96,8 @@ fun SectionTitle(
                 .heightIn(min = rowHeight)
                 .then(
                     if (onClick != null) {
-                        Modifier.clip(RoundedCornerShape(12.dp)).clickable(
+                        // Wakan: Back from the page it opens lands on it again (TV).
+                        Modifier.wakanTvFocusMemory().clip(RoundedCornerShape(12.dp)).clickable(
                             role = Role.Button,
                             onClickLabel = seeAllLabel ?: stringResource(Res.string.see_all),
                             onClick = onClick,

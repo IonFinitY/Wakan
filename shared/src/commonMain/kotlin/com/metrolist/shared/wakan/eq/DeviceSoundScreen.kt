@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -94,9 +95,14 @@ import com.metrolist.shared.generated.resources.wakan_eq_screen_transparent_desc
 import com.metrolist.shared.generated.resources.wakan_eq_screen_type_note
 import com.metrolist.shared.generated.resources.wakan_eq_screen_waiting
 import com.metrolist.shared.generated.resources.wakan_eq_type_title
+import com.metrolist.shared.generated.resources.wakan_remaster_intensity
+import com.metrolist.shared.generated.resources.wakan_remaster_intensity_desc
+import com.metrolist.shared.generated.resources.wakan_remaster_on
+import com.metrolist.shared.generated.resources.wakan_remaster_on_desc
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.settings.LocalSettingsPageBottomPadding
+import com.metrolist.shared.ui.tv.tvFocusHighlight
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -113,6 +119,10 @@ private const val CURVE_POINTS = 160
 
 /** The 0–100 controls move by 5. */
 private const val SLIDER_STEPS = 19
+
+/** « Remaster auto »: 0 to 160 %, by 10. */
+private const val REMASTER_MAX_PERCENT = 160
+private const val REMASTER_STEPS = 15
 
 /** Frequencies marked on the curve, with their label: units only, the same in every language. */
 private val GRID = listOf(100.0 to "100 Hz", 1_000.0 to "1 kHz", 10_000.0 to "10 kHz")
@@ -133,6 +143,8 @@ fun DeviceSoundScreen(modifier: Modifier = Modifier) {
     LaunchedEffect(canCompare) { if (!canCompare) DeviceSoundProfiles.setComparing(false) }
 
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)) {
+        RemasterControl()
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
         SwitchLine(
             stringResource(Res.string.wakan_eq_screen_on),
             stringResource(Res.string.wakan_eq_screen_on_desc),
@@ -169,6 +181,35 @@ fun DeviceSoundScreen(modifier: Modifier = Modifier) {
         }
         // Clear of the music bar, which covers the end of a settings page.
         Spacer(Modifier.padding(bottom = 24.dp + LocalSettingsPageBottomPadding.current))
+    }
+}
+
+/** « Remaster auto »: its switch and its intensity, 0 to 160 %, for every device. */
+@Composable
+private fun RemasterControl() {
+    val settings = Settings.shared
+    SwitchLine(
+        stringResource(Res.string.wakan_remaster_on),
+        stringResource(Res.string.wakan_remaster_on_desc),
+        settings.wakanRemasterOn,
+    ) { settings.wakanRemasterOn = it }
+    if (!settings.wakanRemasterOn) return
+    var intensity by remember { mutableFloatStateOf(settings.wakanRemasterIntensity.toFloat()) }
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Text(stringResource(Res.string.wakan_remaster_intensity, intensity.roundToInt()), style = MaterialTheme.typography.bodyLarge)
+        Text(
+            stringResource(Res.string.wakan_remaster_intensity_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Slider(
+            value = intensity,
+            onValueChange = { intensity = it },
+            valueRange = 0f..REMASTER_MAX_PERCENT.toFloat(),
+            steps = REMASTER_STEPS,
+            onValueChangeFinished = { settings.wakanRemasterIntensity = intensity.roundToInt() },
+            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp)),
+        )
     }
 }
 
@@ -249,6 +290,8 @@ private fun CorrectionControl(profile: DeviceSoundProfile) {
                     ) { it.copy(correction = chosen, source = DeviceSoundSetup.SOURCE_USER) }
                 }
             },
+            // A slider shows no focus of its own: on a TV the remote would not see where it is.
+            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp)),
         )
         val curve = remember(profile, percent) { SoundCurve.of(profile.sound.copy(correction = percent), SHOWN_RATE) }
         ResponseCurve(curve, Modifier.fillMaxWidth().height(120.dp))
@@ -398,7 +441,7 @@ private fun EffectControl(
             steps = SLIDER_STEPS,
             enabled = on,
             onValueChangeFinished = { onAmount(shown.roundToInt()) },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).tvFocusHighlight(RoundedCornerShape(12.dp)),
         )
         Text(
             stringResource(Res.string.wakan_eq_screen_amount, shown.roundToInt()),

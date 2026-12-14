@@ -18,9 +18,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -54,12 +58,16 @@ fun <T> ChipShelf(
     scrollState: ScrollState = rememberScrollState(),
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
+    val selectedFocus = remember { FocusRequester() }
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
                 .height(ChipShelfHeight)
                 .clipToBounds()
+                // Wakan: coming to the chips from the list above or below, the remote lands on the chosen chip,
+                // not on whichever chip happens to face it.
+                .focusProperties { onEnter = { runCatching { selectedFocus.requestFocus() } } }
                 .focusGroup()
                 .selectableGroup()
                 .carouselScroll(scrollState)
@@ -81,6 +89,7 @@ fun <T> ChipShelf(
                 text = text,
                 selected = selectedOption == null,
                 onClick = { onSelectionChange(null) },
+                focusRequester = selectedFocus.takeIf { selectedOption == null },
             )
         }
         options.forEach { option ->
@@ -88,6 +97,7 @@ fun <T> ChipShelf(
             ShelfChip(
                 text = label(option),
                 selected = selected,
+                focusRequester = selectedFocus.takeIf { selected },
                 onClick = {
                     onSelectionChange(
                         if (selected && !selectionRequired) null else option,
@@ -105,6 +115,7 @@ private fun ShelfChip(
     text: String,
     selected: Boolean,
     onClick: () -> Unit,
+    focusRequester: FocusRequester? = null,
 ) {
     val containerHeight = ButtonDefaults.ExtraSmallContainerHeight
     val chipDescription = stringResource(Res.string.chip_content_description, text)
@@ -112,15 +123,18 @@ private fun ShelfChip(
         selected = selected,
         onClick = onClick,
         modifier =
-            Modifier.height(containerHeight).clearAndSetSemantics {
-                contentDescription = chipDescription
-                role = Role.Button
-                this.selected = selected
-                onClick {
-                    onClick()
-                    true
-                }
-            },
+            Modifier
+                .height(containerHeight)
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                .clearAndSetSemantics {
+                    contentDescription = chipDescription
+                    role = Role.Button
+                    this.selected = selected
+                    onClick {
+                        onClick()
+                        true
+                    }
+                },
         label = {
             Text(
                 text = text,

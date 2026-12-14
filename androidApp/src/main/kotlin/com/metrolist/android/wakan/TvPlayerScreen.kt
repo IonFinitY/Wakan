@@ -6,8 +6,12 @@
 
 package com.metrolist.android.wakan
 
+import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.provider.Settings
 import android.view.KeyEvent
+import android.view.OrientationEventListener
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
@@ -110,8 +114,8 @@ import java.util.Date
 /**
  * Live TV, full screen. Zapping as on a TV box: down (remote) or the list button opens the channel list
  * on the left over the picture; choosing a channel shows what it is airing, choosing it again switches.
- * Left/right (or a sideways swipe) go to the previous/next channel straight away. Up and down swipes
- * set the sound (right half) and the brightness (left half), as over every Wakan video.
+ * Left/right (or a sideways swipe) go to the previous/next channel straight away. Up and down swipes on
+ * the left half set the brightness; the sound is the phone's own keys'.
  */
 @Composable
 fun TvPlayerScreen(
@@ -150,6 +154,9 @@ fun TvPlayerScreen(
     var preview by remember { mutableStateOf<IptvChannel?>(null) }
     var infoVisible by remember { mutableIntStateOf(1) }
     var failed by remember { mutableStateOf(false) }
+    // The channel's picture showed once: until then (loading, a channel that does not answer) the bar stays up; a
+    // later pause to load more leaves the picture alone.
+    var pictureShown by remember { mutableStateOf(false) }
     var favoriteVersion by remember { mutableIntStateOf(0) }
 
     if (!reduced) FullscreenLandscape()
@@ -212,6 +219,7 @@ fun TvPlayerScreen(
     LaunchedEffect(current.key, onPc, onTv, resend) {
         IptvLive.markWatched(current)
         failed = false
+        pictureShown = false
         infoVisible++
         val candidates = IptvLive.versions(current, quality).flatMap { stream -> api.liveUrls(stream) }
         onTv?.let { tv ->
@@ -278,6 +286,7 @@ fun TvPlayerScreen(
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     if (playbackState == Player.STATE_READY) {
+                        pictureShown = true
                         failures = 0
                         failed = false
                     }
@@ -349,7 +358,7 @@ fun TvPlayerScreen(
         onPrevious = { onStep(-1) },
     )
     val zapSwipe = remember { WakanSideSwipe.Step { onStep(it) } }
-    val swipes = rememberWakanSwipes()
+    val swipes = rememberWakanSwipes(volume = false)
 
     BackHandler(enabled = listOpen && !reduced) {
         listOpen = false
@@ -480,6 +489,8 @@ fun TvPlayerScreen(
             channel = current,
             visibleToken = infoVisible,
             hidden = listOpen,
+            // While nothing shows, its buttons (the channel list first) stay where the user reaches for them.
+            waiting = !pictureShown && onTv == null && !onPc,
             isFavorite = remember(current.key, favoriteVersion) { IptvLive.isFavorite(current) },
             onToggleFavorite = {
                 IptvLive.toggleFavorite(current)
@@ -636,6 +647,7 @@ private fun InfoBar(
     channel: IptvChannel,
     visibleToken: Int,
     hidden: Boolean,
+    waiting: Boolean,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
     onPrevious: (() -> Unit)?,
@@ -650,10 +662,10 @@ private fun InfoBar(
     modifier: Modifier = Modifier,
 ) {
     var visible by remember { mutableStateOf(true) }
-    LaunchedEffect(visibleToken, focused) {
+    LaunchedEffect(visibleToken, focused, waiting) {
         visible = true
         // It stays while the remote is on its buttons: hiding them would leave the focus nowhere.
-        if (focused) return@LaunchedEffect
+        if (focused || waiting) return@LaunchedEffect
         delay(5_000)
         visible = false
     }
@@ -734,9 +746,12 @@ internal fun FullscreenLandscape() {
     val activity = LocalActivity.current
     val view = LocalView.current
     val tv = LocalIsTv.current
+    // The way the page was held when the player opened: leaving gives it back.
+    val portraitBefore = remember { activity?.resources?.configuration?.orientation == Configuration.ORIENTATION_PORTRAIT }
     WakanImmersiveScreen()
     DisposableEffect(activity, view) {
         WakanScreenHolders.landscape++
+        WakanScreenHolders.stopOrientationWatch()
         if (!tv) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         val controller = activity?.window?.let { WindowCompat.getInsetsController(it, view) }
         controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -747,7 +762,7 @@ internal fun FullscreenLandscape() {
             // One player can replace another (a Listen Together guest following the host): the one
             // leaving last must not undo the one that just came.
             if (--WakanScreenHolders.landscape == 0) {
-                if (!tv) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                if (!tv) activity?.let { restoreOrientation(it, portraitBefore) }
                 controller?.show(WindowInsetsCompat.Type.systemBars())
                 window?.let(WakanScreenHolders::restoreNotch)
             }
@@ -759,6 +774,44 @@ internal fun FullscreenLandscape() {
         if (tv) return@LaunchedEffect
         repeat(3) { withFrameNanos { } }
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    }
+}
+
+/**
+ * Back to how the page was held. A phone lying flat never tells the sensor it turned, so freeing the
+ * orientation alone would leave the app sideways: a page opened upright is put upright, and the sensor
+ * takes over again once the phone is held upright (or at once when auto-rotate is off), as YouTube's
+ * full screen does.
+ */
+private fun restoreOrientation(
+    activity: Activity,
+    portraitBefore: Boolean,
+) {
+    if (!portraitBefore) {
+        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        return
+    }
+    activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    val autoRotate = Settings.System.getInt(activity.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 1
+    if (!autoRotate) {
+        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        return
+    }
+    val listener =
+        object : OrientationEventListener(activity) {
+            override fun onOrientationChanged(degrees: Int) {
+                if (degrees == ORIENTATION_UNKNOWN || (degrees in 31..329)) return
+                WakanScreenHolders.stopOrientationWatch()
+                // Another player may have taken landscape since: it keeps it.
+                if (WakanScreenHolders.landscape == 0 && !activity.isDestroyed) {
+                    activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                }
+            }
+        }
+    if (listener.canDetectOrientation()) {
+        WakanScreenHolders.watchOrientation(activity, listener)
+    } else {
+        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
 }
 

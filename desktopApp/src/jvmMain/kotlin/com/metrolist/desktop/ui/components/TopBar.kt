@@ -202,6 +202,7 @@ import com.metrolist.shared.ui.utils.verticalScrollWithDrag
 import com.metrolist.shared.utils.OsUtil
 import com.metrolist.shared.wakan.WakanParty
 import com.metrolist.shared.wakan.WakanPartyIcon
+import com.metrolist.shared.wakan.wakanShuffleIcon
 import org.jetbrains.compose.resources.stringResource
 
 val LocalCaptionBarInsets = staticCompositionLocalOf { WindowInsets(0) }
@@ -435,12 +436,12 @@ fun DesktopWindowScope.TopBarWithPlayer(
                             ) {
                                 if (!isWindowTight) {
                                     IconButton(
-                                        onClick = { PlayerState.toggleShuffle() },
+                                        onClick = { PlayerState.tapShuffle() },
                                         modifier = Modifier.size(40.dp).semantics { stateDescription = shuffleStateDescription },
                                         shapes = IconButtonDefaults.shapes(),
                                     ) {
                                         Icon(
-                                            MetrolistIcons.Rounded.Shuffle,
+                                            wakanShuffleIcon(PlayerState.shuffleEnabled),
                                             contentDescription = stringResource(Res.string.shuffle),
                                             tint = if (PlayerState.shuffleEnabled) colorScheme.primary else colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(18.dp),

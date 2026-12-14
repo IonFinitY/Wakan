@@ -32,6 +32,7 @@ import com.metrolist.shared.model.filterEpisodeSearchResults
 import com.metrolist.shared.model.isVideoSong
 import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.SongBlockSnapshot
+import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.ui.toYouTubeRequestError
 import com.metrolist.shared.utils.Logger
 import io.ktor.client.request.get
@@ -65,11 +66,14 @@ internal class YouTubeSearchOperations(
     ): List<YTItem>? =
         withContext(responseDecodeDispatcher) {
             try {
+                val voteRevision = SongLikeState.voteObservationRevision()
+                val voteSession = innerTube.sessionSnapshot()
                 val response =
                     innerTube
                         .search(YouTubeClient.WEB_REMIX, query = query, setLogin = recordSearchHistory)
                         .also { check(it.status.isSuccess()) { "Search failed with HTTP ${it.status.value}" } }
                         .bodyLimited<JsonObject>(FEED_RESPONSE_LIMIT)
+                        .withSongVotes(voteSession, voteRevision, recordSearchHistory)
                 BlockedContent.filterItems(parseSearchResponse(response))
             } catch (e: CancellationException) {
                 throw e
@@ -84,11 +88,14 @@ internal class YouTubeSearchOperations(
     ): SearchSummaryPage? =
         withContext(responseDecodeDispatcher) {
             try {
+                val voteRevision = SongLikeState.voteObservationRevision()
+                val voteSession = innerTube.sessionSnapshot()
                 val response =
                     innerTube
                         .search(YouTubeClient.WEB_REMIX, query = query, setLogin = recordSearchHistory)
                         .also { check(it.status.isSuccess()) { "Search failed with HTTP ${it.status.value}" } }
                         .bodyLimited<JsonObject>(FEED_RESPONSE_LIMIT)
+                        .withSongVotes(voteSession, voteRevision, recordSearchHistory)
                 // Merge inferred and API shelves by title to avoid duplicate LazyColumn header keys.
                 val blockSnapshot = lazy { BlockedContent.snapshot() }
                 val summaries = LinkedHashMap<String, MutableList<YTItem>>()
@@ -276,6 +283,23 @@ internal class YouTubeSearchOperations(
                 )
             }
         }
+
+    /**
+     * Wakan: a signed-in search says which songs the account disliked (each row's like button), as browse
+     * pages do; without this, a song disliked elsewhere showed "Dislike" in its search menu.
+     */
+    private fun JsonObject.withSongVotes(
+        session: InnerTube.SessionSnapshot,
+        revision: Long,
+        signedIn: Boolean,
+    ): JsonObject {
+        // As the browse callers: a session that changed mid-request or a signed-out answer (expired cookie)
+        // lists every song as unvoted, which would take them out of the local Liked songs.
+        if (!signedIn || !innerTube.hasSapCookieAuth(session)) return this
+        if (innerTube.sessionSnapshot() != session || isYouTubeLoggedOut()) return this
+        reconcileSongVotes(this, revision)
+        return this
+    }
 
     // Wakan: a user's channel ("Profile"), told apart whatever the content language.
     private fun JsonObject?.isUserChannel(): Boolean =
@@ -546,6 +570,8 @@ internal class YouTubeSearchOperations(
         applyContentFilters: Boolean = true,
     ): SearchResultPage? =
         try {
+            val voteRevision = SongLikeState.voteObservationRevision()
+            val voteSession = innerTube.sessionSnapshot()
             val response =
                 if (continuation != null) {
                     innerTube
@@ -555,6 +581,7 @@ internal class YouTubeSearchOperations(
                             setLogin = recordSearchHistory,
                         ).also { check(it.status.isSuccess()) { "Search failed with HTTP ${it.status.value}" } }
                         .bodyLimited<JsonObject>(FEED_RESPONSE_LIMIT)
+                        .withSongVotes(voteSession, voteRevision, recordSearchHistory)
                 } else {
                     innerTube
                         .search(
@@ -564,6 +591,7 @@ internal class YouTubeSearchOperations(
                             setLogin = recordSearchHistory,
                         ).also { check(it.status.isSuccess()) { "Search failed with HTTP ${it.status.value}" } }
                         .bodyLimited<JsonObject>(FEED_RESPONSE_LIMIT)
+                        .withSongVotes(voteSession, voteRevision, recordSearchHistory)
                 }
 
             val items = mutableListOf<YTItem>()

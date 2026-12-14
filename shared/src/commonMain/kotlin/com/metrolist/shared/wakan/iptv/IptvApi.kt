@@ -66,6 +66,8 @@ data class IptvDetails(
     val genre: String?,
     val released: String?,
     val duration: String?,
+    /** The sheet's own poster, for a film the lists show without one. */
+    val poster: String? = null,
     val backdrop: String?,
 )
 
@@ -77,7 +79,23 @@ data class IptvEpisode(
     val extension: String?,
     val image: String?,
     val plot: String?,
-)
+) {
+    /**
+     * "S01E02 · Its name". Providers often name an episode "FR - The Show (2026) - S01E02 - Its name": the
+     * show and the number are already known, only what follows them is kept.
+     */
+    val label: String
+        get() {
+            val code = "S${season.toString().padStart(2, '0')}E${number.toString().padStart(2, '0')}"
+            val marker = EPISODE_MARKER.find(title)
+            val name = (if (marker != null) title.substring(marker.range.last + 1) else title).trim(' ', '-', '–', ':', '·', '|')
+            return if (name.isEmpty()) code else "$code · $name"
+        }
+
+    private companion object {
+        val EPISODE_MARKER = Regex("""S\d{1,2}\s*E\d{1,3}""", RegexOption.IGNORE_CASE)
+    }
+}
 
 /** Reads the provider's lists, as downloaded or as kept on the device. */
 internal object IptvParse {
@@ -118,7 +136,7 @@ internal object IptvParse {
             IptvShow.of(
                 id = id,
                 rawName = name,
-                poster = item.string("stream_icon"),
+                poster = item.string("stream_icon")?.picture(),
                 categoryId = item.string("category_id"),
                 rating = item.string("rating")?.toDoubleOrNull(),
                 added = item.long("added"),
@@ -135,7 +153,7 @@ internal object IptvParse {
             IptvShow.of(
                 id = id,
                 rawName = name,
-                poster = item.string("cover"),
+                poster = item.string("cover")?.picture(),
                 categoryId = item.string("category_id"),
                 rating = item.string("rating")?.toDoubleOrNull(),
                 added = item.long("last_modified"),
@@ -200,6 +218,7 @@ class IptvApi(
             genre = info.string("genre"),
             released = info.string("releasedate") ?: info.string("release_date"),
             duration = info.string("duration"),
+            poster = (info.string("movie_image") ?: info.string("cover_big"))?.picture(),
             backdrop =
                 (info["backdrop_path"] as? JsonArray)?.firstNotNullOfOrNull { (it as? JsonPrimitive)?.contentOrNull }
                     ?: info.string("backdrop_path"),
@@ -311,6 +330,9 @@ class IptvApi(
 }
 
 // Xtream servers write numbers as strings or as numbers, depending on the panel.
+/** A picture's address, or none: providers send "", "null" or a bare file name for a missing poster. */
+private fun String.picture(): String? = trim().takeIf { it.startsWith("http://") || it.startsWith("https://") }
+
 internal fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it != "null" }
 
 internal fun JsonObject.long(key: String): Long? = string(key)?.toDoubleOrNull()?.toLong()

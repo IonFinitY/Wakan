@@ -625,6 +625,7 @@ class MusicPlayer(
         _loadError.value = null
         _loadFailure.value = null
         _currentSong.value = song
+        playbackPlayer.songId = song.id
         val prepared = playbackPlayer.prepareFile(url, startPaused = true)
         return finishPreparingPlayback(playbackPlayer, playbackInstanceId, song.id, prepared, startPaused, shouldCommit)
     }
@@ -2175,6 +2176,8 @@ class MusicPlayer(
         recoveryState: RecoveryState? = null,
     ): Boolean {
         val state = recoveryState ?: RecoveryState()
+        // Wakan « Remaster auto »: a song heard before starts from its curve.
+        songId = resource.videoId
         synchronized(playerLock) {
             recoveryStates[this] = state
             pendingRecoveryResources.remove(this)

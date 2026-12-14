@@ -93,6 +93,7 @@ import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.utils.normalizePlaybackTempo
 import com.metrolist.shared.wakan.eq.DeviceSoundProfiles
+import com.metrolist.shared.wakan.remaster.RemasterSetting
 import com.metrolist.shared.youtube.benchmark.PlaybackBenchmarkPlayer
 import com.metrolist.shared.youtube.logging.MetrolistInnerTubeLogger
 import com.metrolist.shared.youtube.playback.PlaybackBandwidthMeter
@@ -141,6 +142,30 @@ import kotlin.time.Duration.Companion.milliseconds
 private const val PREPARATION_TIMEOUT_MS = 15_000L
 private const val RELEASE_STATS_TIMEOUT_MS = 2_000L
 private const val MUSIC_VIDEO_TAG = "MusicVideo"
+private const val NO_PREFERRED_DEVICE = 0
+private const val ROUTE_REBUILD_INTERVAL_MS = 5_000L
+
+/** Outputs only the host hears: the party must never play there while it has a speaker of its own. */
+private val HOST_HEADPHONES =
+    setOf(
+        AudioDeviceInfo.TYPE_WIRED_HEADSET,
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+        AudioDeviceInfo.TYPE_USB_HEADSET,
+    )
+
+/** Outputs that can be pulled out or go out of range, for which Android sends its "becoming noisy" pause. */
+private val REMOVABLE_OUTPUTS =
+    setOf(
+        AudioDeviceInfo.TYPE_WIRED_HEADSET,
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+        AudioDeviceInfo.TYPE_USB_HEADSET,
+        AudioDeviceInfo.TYPE_USB_DEVICE,
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+        AudioDeviceInfo.TYPE_BLE_HEADSET,
+        AudioDeviceInfo.TYPE_BLE_SPEAKER,
+        AudioDeviceInfo.TYPE_HEARING_AID,
+    )
+
 private const val RESTART_CURRENT_ITEM_THRESHOLD_MS = 5_000L
 private const val SWITCH_READY_BUFFER_MS = 500L
 private const val SWITCH_RETARGET_THRESHOLD_MS = 100L
@@ -406,6 +431,8 @@ class ExoPlaybackPlayer(
     private val eventLogger = EventLogger(MUSIC_VIDEO_TAG)
     private val forwardedPlayerListeners = linkedSetOf<Player.Listener>()
     private var preferredAudioDevice: AudioDeviceInfo? = null
+    private val preferredDeviceIds = WeakHashMap<Player, Int>()
+    private var lastRouteRebuildMs = Long.MIN_VALUE / 2
 
     // Some devices fail offloaded writes mid-track; keep offload off until the system build changes.
     private var offloadFailed = Settings.shared.audioOffloadFailedBuild == Build.FINGERPRINT
@@ -424,7 +451,7 @@ class ExoPlaybackPlayer(
     ): ExoPlayer {
         // Wakan: the equalizer per device applies the normalization boost, so the limiter comes last.
         val normalization = NormalizationAudioProcessor(appliesBoost = false) { it.normalizationGain().coerceAtLeast(1f) }
-        val deviceSound = DeviceSoundAudioProcessor(boost = { normalization.streamBoost })
+        val deviceSound = DeviceSoundAudioProcessor(boost = { normalization.streamBoost }, remaster = RemasterSetting::intensity)
         lateinit var createdPlayer: ExoPlayer
         var routeObserved = false
         val silence =
@@ -443,6 +470,7 @@ class ExoPlaybackPlayer(
                 onOutputSignal = { signal ->
                     scope.launch {
                         if (createdPlayer === exo) {
+                            keepOnPreferredDevice(createdPlayer, signal.routeId)
                             val initialRoute = !routeObserved
                             if (signal.routeId != null) routeObserved = true
                             maybeRecoverAudioOutput(signal.copy(initialRoute = initialRoute))
@@ -462,7 +490,7 @@ class ExoPlaybackPlayer(
             .apply {
                 createdPlayer = this
                 setAudioSessionId(audioSessionId)
-                setHandleAudioBecomingNoisy(true)
+                setHandleAudioBecomingNoisy(handlesBecomingNoisy())
                 repeatMode =
                     if (role == AndroidPlaybackPlayerRole.PRIMARY && repeatOneEnabled) {
                         Player.REPEAT_MODE_ONE
@@ -482,6 +510,17 @@ class ExoPlaybackPlayer(
                             "playerRole" to role.name,
                             "handleAudioFocus" to handleAudioFocus.toString(),
                         ),
+                )
+                // Wakan « Remaster auto »: each song is learnt again, or starts from its curve kept in memory.
+                addListener(
+                    object : Player.Listener {
+                        override fun onMediaItemTransition(
+                            mediaItem: MediaItem?,
+                            reason: Int,
+                        ) {
+                            deviceSound.newSong(mediaItem?.mediaId)
+                        }
+                    },
                 )
                 addListener(
                     object : Player.Listener {
@@ -1585,10 +1624,76 @@ class ExoPlaybackPlayer(
         exo.repeatMode = if (enabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
 
+    private fun outputDevices() = context.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+
+    /**
+     * Android's "becoming noisy" pause fires when the only removable output goes, whichever it is. With the
+     * Wakan party on a speaker of its own, that output may be the host's pre-listen headphones, which must
+     * not pause the guests' music. It is left to Android only when the party's own speaker is the one
+     * removable output, so it pauses before any sound moves to the phone. Otherwise the party's speaker
+     * going away is only seen once Android has removed it, in [setPreferredDevice]: the party pauses
+     * then, after a moment of sound in the host's headphones that nothing can prevent.
+     */
+    private fun handlesBecomingNoisy(): Boolean {
+        val device = preferredAudioDevice ?: return true
+        if (device.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) return false
+        return outputDevices().none { it.id != device.id && it.type in REMOVABLE_OUTPUTS }
+    }
+
+    /**
+     * Asks [player] for the Wakan party's output. Android leaves an audio track already built where it is:
+     * the party stayed in headphones plugged in mid-song, and a song blended in from a player got ready
+     * earlier went to them too (14/12). A seek to where the player is builds its track again. Never when the
+     * party gives the choice back: a track built again then would go to the host's headphones at full volume
+     * before the music from before the party takes over; it stays where it is until the next song.
+     */
+    private fun applyPreferredDevice(player: ExoPlayer) {
+        val device = preferredAudioDevice?.id ?: NO_PREFERRED_DEVICE
+        val previous = preferredDeviceIds.put(player, device) ?: NO_PREFERRED_DEVICE
+        player.setPreferredAudioDevice(preferredAudioDevice)
+        if (previous != device && device != NO_PREFERRED_DEVICE &&
+            (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)
+        ) {
+            player.seekTo(player.currentPosition)
+        }
+    }
+
+    /**
+     * Wakan party: the song playing went to the host's headphones instead of the party's speaker. Android
+     * did so after a blend on the emulator (14/12), with the speaker asked for. The track is built again,
+     * at most every few seconds, rather than leave the guests without music.
+     */
+    private fun keepOnPreferredDevice(
+        player: ExoPlayer,
+        routeId: Int?,
+    ) {
+        val device = preferredAudioDevice ?: return
+        if (routeId == null || routeId == device.id || !player.isPlaying) return
+        val outputs = outputDevices()
+        if (outputs.none { it.id == device.id }) return
+        val routed = outputs.firstOrNull { it.id == routeId } ?: return
+        if (routed.type !in HOST_HEADPHONES) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastRouteRebuildMs < ROUTE_REBUILD_INTERVAL_MS) return
+        lastRouteRebuildMs = now
+        logCommand("party output rebuilt: routed to ${routed.type} instead of ${device.type}")
+        player.seekTo(player.currentPosition)
+    }
+
     override fun setPreferredDevice(device: Any?) {
+        val previous = preferredAudioDevice
         preferredAudioDevice = device as? AudioDeviceInfo
-        exo.setPreferredAudioDevice(preferredAudioDevice)
-        nextPlayer?.setPreferredAudioDevice(preferredAudioDevice)
+        // Wakan party: the speaker that carried it is gone (Bluetooth out of range or switched off). It pauses,
+        // as music does when headphones go, instead of carrying on out loud from the phone.
+        if (previous != null && previous.type != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER && exo.playWhenReady &&
+            outputDevices().none { it.id == previous.id }
+        ) {
+            pause()
+        }
+        applyPreferredDevice(exo)
+        nextPlayer?.let(::applyPreferredDevice)
+        exo.setHandleAudioBecomingNoisy(handlesBecomingNoisy())
+        nextPlayer?.setHandleAudioBecomingNoisy(handlesBecomingNoisy())
         applyAudioPreferences()
     }
 
@@ -1946,7 +2051,7 @@ class ExoPlaybackPlayer(
                 )
                 candidate.volume = 0f
                 setPlaybackParameters(candidate, currentTempoPitch())
-                candidate.setPreferredAudioDevice(preferredAudioDevice)
+                applyPreferredDevice(candidate)
                 setVideoTrackEnabled(
                     candidate,
                     shouldEnableVideoTrack(
@@ -2081,7 +2186,7 @@ class ExoPlaybackPlayer(
                     }
                 playbackReporters += reporter
                 setPlaybackParameters(candidate, currentTempoPitch())
-                candidate.setPreferredAudioDevice(preferredAudioDevice)
+                applyPreferredDevice(candidate)
                 nextPlayer = candidate
                 nextAudioSource = candidateAudioSource
                 nextVideoSource = candidateVideoSource
@@ -2930,7 +3035,7 @@ class ExoPlaybackPlayer(
                 if (prepareInBackground) {
                     candidate.volume = 0f
                     setPlaybackParameters(candidate, currentTempoPitch())
-                    candidate.setPreferredAudioDevice(preferredAudioDevice)
+                    applyPreferredDevice(candidate)
                     candidate.playWhenReady = !stalledSourceReplacement && warmingPlayback()
                     val preparation =
                         if (stalledSourceReplacement) {
@@ -3140,7 +3245,7 @@ class ExoPlaybackPlayer(
 
                 if (prepareInBackground) {
                     setPlaybackParameters(candidate, currentTempoPitch())
-                    candidate.setPreferredAudioDevice(preferredAudioDevice)
+                    applyPreferredDevice(candidate)
                     nextAudioSource?.updatePlaybackPosition(committedPosition)
                     nextVideoSource?.updatePlaybackPosition(committedPosition)
                     if (stalledSourceReplacement) {

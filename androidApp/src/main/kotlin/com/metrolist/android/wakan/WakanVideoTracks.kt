@@ -6,8 +6,10 @@
 
 package com.metrolist.android.wakan
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -16,11 +18,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -33,7 +41,12 @@ import com.metrolist.shared.generated.resources.subtitles
 import com.metrolist.shared.generated.resources.wakan_sub_sync_title
 import com.metrolist.shared.generated.resources.wakan_video_audio
 import com.metrolist.shared.generated.resources.wakan_video_track
+import com.metrolist.shared.generated.resources.wakan_subtitles_off
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.wakan.WakanCaptionCue
+import com.metrolist.shared.wakan.WakanCaptionTrack
+import com.metrolist.shared.wakan.WakanVideoCaptions
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 import java.util.Locale
 
@@ -157,3 +170,101 @@ private fun Tracks.choices(type: Int): List<TrackChoice> =
     groups
         .filter { it.type == type }
         .flatMap { group -> (0 until group.length).filter(group::isTrackSupported).map { TrackChoice(group, it) } }
+
+/** A YouTube video's subtitles: the tracks it has, the one chosen (null: off) and its cues. */
+@Stable
+class WakanCaptionsState {
+    var tracks by mutableStateOf<List<WakanCaptionTrack>>(emptyList())
+        internal set
+    var chosen by mutableStateOf<WakanCaptionTrack?>(null)
+    internal var cues by mutableStateOf<List<WakanCaptionCue>>(emptyList())
+}
+
+/**
+ * Loads [videoId]'s subtitles (none for null). They start off, unless the video is spoken in another
+ * language than the app's and has a track in the app's language.
+ */
+@Composable
+fun rememberWakanCaptions(videoId: String?): WakanCaptionsState {
+    val state = remember(videoId) { WakanCaptionsState() }
+    // The app's own language (Wakan may speak French on a phone set to English).
+    val language = appLanguage()
+    LaunchedEffect(state, videoId) {
+        if (videoId == null) return@LaunchedEffect
+        val tracks = WakanVideoCaptions.tracks(videoId)
+        state.tracks = tracks
+        state.chosen = WakanVideoCaptions.defaultTrack(tracks, language)
+    }
+    val chosen = state.chosen
+    LaunchedEffect(state, chosen) {
+        state.cues = emptyList()
+        if (chosen != null) state.cues = WakanVideoCaptions.cues(chosen)
+    }
+    return state
+}
+
+/** The line being said, over the bottom of the picture. */
+@Composable
+fun WakanCaptionText(
+    captions: WakanCaptionsState,
+    target: WakanVideoTarget,
+    /** Full screen: bigger, as on a TV; in the page's small picture, smaller so the picture stays visible. */
+    large: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val cues = captions.cues
+    if (captions.chosen == null || cues.isEmpty()) return
+    // The position as it runs: the reported one only moves every so often.
+    var now by remember { mutableLongStateOf(target.currentPosition()) }
+    LaunchedEffect(target, cues) {
+        while (true) {
+            now = target.currentPosition()
+            delay(CAPTION_TICK_MS)
+        }
+    }
+    // Automatic tracks overlap their lines: the latest started wins.
+    val text = cues.lastOrNull { now >= it.startMs && now < it.endMs }?.text ?: return
+    Text(
+        text,
+        color = Color.White,
+        style = if (large) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+        textAlign = TextAlign.Center,
+        modifier =
+            modifier
+                .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+    )
+}
+
+/** The subtitles page of the video settings: off, then the video's tracks. */
+@Composable
+fun WakanCaptionChoices(
+    captions: WakanCaptionsState,
+    onChosen: () -> Unit,
+) {
+    MenuHeader(stringResource(Res.string.subtitles))
+    fun choose(track: WakanCaptionTrack?) {
+        captions.chosen = track
+        onChosen()
+    }
+    DropdownMenuItem(
+        text = { Text(stringResource(Res.string.wakan_subtitles_off)) },
+        onClick = { choose(null) },
+        trailingIcon = { if (captions.chosen == null) Icon(MetrolistIcons.Filled.Check, contentDescription = null) },
+    )
+    captions.tracks.forEach { track ->
+        DropdownMenuItem(
+            text = { Text(track.name) },
+            onClick = { choose(track) },
+            trailingIcon = { if (captions.chosen == track) Icon(MetrolistIcons.Filled.Check, contentDescription = null) },
+        )
+    }
+}
+
+@Composable
+private fun appLocale(): Locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+
+@Composable
+private fun appLanguage(): String = appLocale().language
+
+private const val CAPTION_TICK_MS = 100L

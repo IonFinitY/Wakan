@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.close
@@ -56,10 +57,14 @@ internal fun SubtitleSyncDialog(
                     FilledTonalButton(onClick = { shift -= SUB_SHIFT_STEP_MS }) { Text(stringResource(Res.string.wakan_sub_sync_earlier)) }
                     FilledTonalButton(onClick = { shift += SUB_SHIFT_STEP_MS }) { Text(stringResource(Res.string.wakan_sub_sync_later)) }
                 }
-                if (shift != 0L) {
-                    TextButton(onClick = { shift = 0 }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                        Text(stringResource(Res.string.wakan_sub_sync_reset))
-                    }
+                // Always there, only shown once something moved: the buttons never jump under the finger.
+                val moved = shift != 0L
+                TextButton(
+                    onClick = { shift = 0 },
+                    enabled = moved,
+                    modifier = Modifier.align(Alignment.CenterHorizontally).alpha(if (moved) 1f else 0f),
+                ) {
+                    Text(stringResource(Res.string.wakan_sub_sync_reset))
                 }
             }
         },

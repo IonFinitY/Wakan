@@ -6,6 +6,7 @@
 
 package com.metrolist.android.wakan
 
+import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Build
@@ -28,6 +29,10 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import com.metrolist.android.ui.LocalImmersiveContent
 import com.metrolist.shared.ui.LocalIsTv
 
@@ -199,6 +204,36 @@ internal object WakanScreenHolders {
 
     // How the window treated the camera notch before the first screen put the picture beside it.
     private var notchBefore: Int? = null
+
+    // The sensor waiting for the phone to be held upright again after a player, and what stops it with the app.
+    private var orientationWatch: OrientationEventListener? = null
+    private var watchObserver: Pair<Lifecycle, LifecycleObserver>? = null
+
+    /** Watches the sensor with [listener] until it stops itself, a player takes landscape, or the app closes. */
+    fun watchOrientation(
+        activity: Activity,
+        listener: OrientationEventListener,
+    ) {
+        stopOrientationWatch()
+        orientationWatch = listener
+        (activity as? LifecycleOwner)?.lifecycle?.let { lifecycle ->
+            val observer =
+                object : DefaultLifecycleObserver {
+                    override fun onDestroy(owner: LifecycleOwner) = stopOrientationWatch()
+                }
+            lifecycle.addObserver(observer)
+            watchObserver = lifecycle to observer
+        }
+        listener.enable()
+    }
+
+    /** The sensor no longer watched: the player is closed for good, or another one takes landscape. */
+    fun stopOrientationWatch() {
+        orientationWatch?.disable()
+        orientationWatch = null
+        watchObserver?.let { (lifecycle, observer) -> lifecycle.removeObserver(observer) }
+        watchObserver = null
+    }
 
     /** The picture also goes beside the camera notch, which otherwise stays an empty pale band. */
     fun pictureBesideNotch(window: Window) {

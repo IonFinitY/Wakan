@@ -63,18 +63,21 @@ import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.wakan_iptv_add_favorite
 import com.metrolist.shared.generated.resources.wakan_iptv_director
-import com.metrolist.shared.generated.resources.wakan_iptv_episode
 import com.metrolist.shared.generated.resources.wakan_iptv_episodes_error
 import com.metrolist.shared.generated.resources.wakan_iptv_no_episodes
 import com.metrolist.shared.generated.resources.wakan_iptv_play
 import com.metrolist.shared.generated.resources.wakan_iptv_remove_favorite
+import com.metrolist.shared.generated.resources.wakan_iptv_resume_at
 import com.metrolist.shared.generated.resources.wakan_iptv_season
 import com.metrolist.shared.generated.resources.wakan_iptv_show_error
 import com.metrolist.shared.generated.resources.wakan_iptv_show_gone
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.ChipShelf
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.navigation.Screen
 import com.metrolist.shared.ui.tv.tvFocusHighlight
+import com.metrolist.shared.utils.formatDuration
+import com.metrolist.shared.wakan.LocalWakanTvFocusMemory
 import com.metrolist.shared.wakan.iptv.IptvAccounts
 import com.metrolist.shared.wakan.iptv.IptvApi
 import com.metrolist.shared.wakan.iptv.IptvDetails
@@ -125,7 +128,7 @@ fun TvShowScreen(
                 episode.id,
                 true,
                 IptvResume.Info(
-                    "${current.title} · ${episode.title}",
+                    "${current.title} · ${episode.label}",
                     episode.extension,
                     IptvSubtitles.Ref.episode(id, episode.season, episode.number, current.year),
                 ),
@@ -165,7 +168,7 @@ fun TvShowScreen(
                         .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)),
                 ) {
                     TvImage(
-                        url = current.poster,
+                        url = current.poster ?: details?.poster,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)),
                     )
@@ -208,11 +211,27 @@ fun TvShowScreen(
                                 WakanTvSession.opening("play-${current.id}")
                                 onPlay(current.id, false, current.extension, current.title, IptvSubtitles.Ref.movie(current.id, current.year))
                             },
-                            modifier = Modifier.focusReturn("play-${current.id}", first = true).tvFocusHighlight(RoundedCornerShape(20.dp)),
+                            // Back from an actor's page, the remote lands on that actor, not here.
+                            modifier =
+                                Modifier
+                                    .focusReturn("play-${current.id}", first = remember { !WakanTvSession.returningAny("actor-${current.id}-") })
+                                    .tvFocusHighlight(RoundedCornerShape(20.dp)),
                         ) {
                             Icon(MetrolistIcons.Rounded.PlayArrow, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
-                            Text(stringResource(Res.string.wakan_iptv_play))
+                            // Started before: where it stands, from the player still open or the place saved.
+                            val playingHere = (WakanTvPlaying.route as? Screen.TvVodPlayer)?.takeIf { it.id == current.id && !it.episode }
+                            val resumeMs =
+                                remember(current.id, playingHere) {
+                                    playingHere?.let { WakanTvPlaying.player?.currentPosition } ?: IptvResume.position(current.id, false)
+                                }
+                            Text(
+                                if (resumeMs > 0) {
+                                    stringResource(Res.string.wakan_iptv_resume_at, formatDuration(resumeMs))
+                                } else {
+                                    stringResource(Res.string.wakan_iptv_play)
+                                },
+                            )
                         }
                     }
                 }
@@ -234,7 +253,10 @@ fun TvShowScreen(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         names.forEach { name ->
                             AssistChip(
-                                onClick = { onOpenActor(name) },
+                                onClick = {
+                                    WakanTvSession.opening("actor-${current.id}-$name")
+                                    onOpenActor(name)
+                                },
                                 label = { Text(name) },
                                 leadingIcon = {
                                     Icon(
@@ -243,7 +265,7 @@ fun TvShowScreen(
                                         modifier = Modifier.size(18.dp),
                                     )
                                 },
-                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(8.dp)),
+                                modifier = Modifier.focusReturn("actor-${current.id}-$name").tvFocusHighlight(RoundedCornerShape(8.dp)),
                             )
                         }
                     }
@@ -288,7 +310,8 @@ fun TvShowScreen(
                             episode.id,
                             true,
                             episode.extension,
-                            "${current.title} · ${episode.title}",
+                            // The series' name too: the "Continue" list and the player show it with the episode.
+                            "${current.title} · ${episode.label}",
                             IptvSubtitles.Ref.episode(id, episode.season, episode.number, current.year),
                         )
                     })
@@ -311,8 +334,17 @@ internal fun Modifier.focusReturn(
     var focused by remember { mutableStateOf(false) }
     // Once the user presses a key here, where the focus goes is theirs.
     var moved by remember { mutableStateOf(false) }
+    val memory = LocalWakanTvFocusMemory.current
     LaunchedEffect(key) {
-        if (WakanTvSession.returningTo(key) || first) {
+        val returning = WakanTvSession.returningTo(key)
+        // Back on the sheet, the element named here (the episode now playing) wins over the one the screen
+        // remembered; a mere first focus gives way to it.
+        if (returning) {
+            memory?.moved()
+        } else if (memory?.restoring == true) {
+            return@LaunchedEffect
+        }
+        if (returning || first) {
             // The screen we leave hands focus to the first button when it goes, at the end of the
             // transition: keep it here until then.
             repeat(15) {
@@ -355,7 +387,7 @@ private fun EpisodeRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                stringResource(Res.string.wakan_iptv_episode, episode.number, episode.title),
+                episode.label,
                 style = MaterialTheme.typography.bodyLarge,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

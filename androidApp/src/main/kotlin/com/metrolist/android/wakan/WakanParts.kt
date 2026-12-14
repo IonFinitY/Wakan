@@ -32,7 +32,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.metrolist.shared.generated.resources.Res
@@ -124,7 +123,8 @@ class WakanPartTab(
 
 /**
  * The app bar's title in each part: its name and, beside it, its tabs. On an upright phone with little
- * room, the tabs not chosen keep only their icon, and then the part's name goes.
+ * room, every tab keeps only its icon, all the same size (the chosen one coloured), so choosing one never
+ * moves the others; the part's name goes when even that does not fit.
  */
 @Composable
 fun WakanPartTitle(
@@ -139,24 +139,17 @@ fun WakanPartTitle(
     val labelStyle = MaterialTheme.typography.labelLarge
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val selectedLabel = stringResource(tabs[selected.coerceIn(tabs.indices)].label)
     BoxWithConstraints {
-        fun width(
-            text: String,
-            style: TextStyle,
-        ) = with(density) {
-            measurer
-                .measure(text, style, maxLines = 1)
-                .size.width
-                .toDp()
-        }
-        // On an upright phone the tabs not chosen are slimmer, which leaves room for the chosen one's name.
-        val idlePadding = if (narrow) 8.dp else 12.dp
-        val chips = (12.dp * 2 + 18.dp) + (idlePadding * 2 + 18.dp) * (tabs.size - 1) + 6.dp * (tabs.size - 1)
-        val withLabel = chips + 6.dp + width(selectedLabel, labelStyle)
-        val showTitle = !narrow || maxWidth >= withLabel + 16.dp + width(title, titleStyle)
-        val showLabel = !narrow || maxWidth >= withLabel
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val titleWidth =
+            with(density) {
+                measurer
+                    .measure(title, titleStyle, maxLines = 1)
+                    .size.width
+                    .toDp()
+            }
+        val chips = (TAB_PADDING * 2 + TAB_ICON) * tabs.size + TAB_GAP * (tabs.size - 1)
+        val showTitle = !narrow || maxWidth >= chips + 16.dp + titleWidth
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TAB_GAP)) {
             if (showTitle) Text(title, style = titleStyle, maxLines = 1, modifier = Modifier.padding(end = 10.dp))
             tabs.forEachIndexed { index, tab ->
                 val isSelected = index == selected
@@ -170,12 +163,12 @@ fun WakanPartTitle(
                             ).then(tabModifier)
                             .tvFocusHighlight(RoundedCornerShape(50))
                             .clickable { onSelect(index) }
-                            .padding(horizontal = if (isSelected) 12.dp else idlePadding, vertical = 8.dp),
+                            .padding(horizontal = TAB_PADDING, vertical = 8.dp),
                 ) {
                     val color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                     val label = stringResource(tab.label)
-                    Icon(tab.icon, contentDescription = label, tint = color, modifier = Modifier.size(18.dp))
-                    if ((isSelected && showLabel) || !narrow) {
+                    Icon(tab.icon, contentDescription = label, tint = color, modifier = Modifier.size(TAB_ICON))
+                    if (!narrow) {
                         Spacer(Modifier.width(6.dp))
                         Text(label, color = color, style = labelStyle, maxLines = 1)
                     }
@@ -184,3 +177,7 @@ fun WakanPartTitle(
         }
     }
 }
+
+private val TAB_PADDING = 12.dp
+private val TAB_ICON = 18.dp
+private val TAB_GAP = 6.dp

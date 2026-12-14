@@ -248,6 +248,7 @@ import com.metrolist.android.utils.isAndroidTv
 import com.metrolist.android.utils.startActivitySafely
 import com.metrolist.android.viewmodels.LibraryViewModel
 import com.metrolist.android.viewmodels.PlaybackViewModel
+import com.metrolist.android.wakan.WakanTopBarFocus
 import com.metrolist.android.wakan.WakanConnections
 import com.metrolist.android.wakan.WakanLocalVideos
 import com.metrolist.android.wakan.WakanPartTitle
@@ -407,6 +408,7 @@ import com.metrolist.shared.utils.parseYouTubeStartPositionMs
 import com.metrolist.shared.utils.parseYouTubeUrl
 import com.metrolist.shared.viewmodels.PlayerViewModel
 import com.metrolist.shared.wakan.WakanReleaseNotes
+import com.metrolist.shared.wakan.WakanTvFocusMemory
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -443,6 +445,7 @@ fun MetrolistApp(
 ) {
     val context = LocalContext.current
     val directionToNavigationRail = if (LocalLayoutDirection.current == LayoutDirection.Ltr) FocusDirection.Left else FocusDirection.Right
+    val directionFromNavigationRail = if (directionToNavigationRail == FocusDirection.Left) FocusDirection.Right else FocusDirection.Left
     val stopPlaybackLabel = stringResource(Res.string.menu_stop)
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val authManager = remember { AuthManager() }
@@ -903,6 +906,9 @@ fun MetrolistApp(
         val topAppBarScrollBehavior = appBarScrollBehavior()
         val selectedRailFocusRequester = remember { FocusRequester() }
         val contentFocusRequester = remember { FocusRequester() }
+        // Wakan: the element Left to the side menu came from; another screen forgets it.
+        val railReturn = remember { mutableStateOf<FocusRequester?>(null) }
+        LaunchedEffect(navigationState.topLevelRoute, currentRoute) { railReturn.value = null }
 
         LaunchedEffect(usesDirectionalNavigation, useNavigationRail, shouldShowNavigationBar) {
             if (usesDirectionalNavigation && useNavigationRail && shouldShowNavigationBar) {
@@ -1065,7 +1071,9 @@ fun MetrolistApp(
                                 CircleShape,
                                 scale = 1.08f,
                                 bringIntoView = false,
-                            ).navigationPopupSource(),
+                            ).navigationPopupSource()
+                            // Wakan: the remote comes back here after the menu, or after the screen it opened.
+                            .then(with(WakanTopBarFocus) { Modifier.returnsFocus(WakanTopBarFocus.ACCOUNT, currentRoute, navigationState.topLevelRoute) }),
                         shapes = IconButtonDefaults.shapes(),
                     ) {
                         TopBarProfileAvatar(
@@ -1076,7 +1084,10 @@ fun MetrolistApp(
                     }
                     if (showAccountMenu) {
                         AccountMenu(
-                            onClose = { showAccountMenu = false },
+                            onClose = {
+                                showAccountMenu = false
+                                WakanTopBarFocus.left(WakanTopBarFocus.ACCOUNT, currentRoute, navigationState.topLevelRoute)
+                            },
                             onNavigateToLogin = { navigator.navigate(Screen.Login) },
                             onNavigateToTokenLogin = { navigator.navigate(Screen.TokenLogin) },
                             onNavigateToSwitchChannel = {
@@ -1597,6 +1608,24 @@ fun MetrolistApp(
                                         topBar = {
                                             AnimatedVisibility(
                                                 visible = shouldShowTopBar,
+                                                // Wakan: Down from the app bar's buttons goes into the page below, not to the
+                                                // side menu (the parts with tabs send their tabs down themselves).
+                                                modifier =
+                                                    Modifier
+                                                        .focusProperties {
+                                                            onExit = {
+                                                                if (requestedFocusDirection == FocusDirection.Down &&
+                                                                    displayedTopBarRoute in setOf(Screen.Home, Screen.Library) &&
+                                                                    useNavigationRail &&
+                                                                    shouldShowNavigationBar
+                                                                ) {
+                                                                    cancelFocusChange()
+                                                                    coroutineScope.launch {
+                                                                        val _ = runCatching { contentFocusRequester.requestFocus() }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }.focusGroup(),
                                                 enter = if (navigationMotion.enabled) fadeIn(topBarEffectsSpec) else EnterTransition.None,
                                                 exit = if (navigationMotion.enabled) fadeOut(topBarEffectsSpec) else ExitTransition.None,
                                             ) {
@@ -1613,6 +1642,8 @@ fun MetrolistApp(
                                                                 tabs = WakanParts.videoTabs,
                                                                 selected = WakanParts.videoTab,
                                                                 onSelect = { WakanParts.videoTab = it },
+                                                                // Down from the tabs goes into the page, not to the side menu below them.
+                                                                tabModifier = Modifier.focusProperties { down = contentFocusRequester },
                                                             )
                                                         }
 
@@ -1669,13 +1700,25 @@ fun MetrolistApp(
                                                     ) {
                                                         TopBarIconButton(
                                                             floating = useFloatingTopBar,
-                                                            onClick = { navigator.navigate(Screen.History) },
+                                                            onClick = {
+                                                                WakanTopBarFocus.left(WakanTopBarFocus.HISTORY, currentRoute, navigationState.topLevelRoute)
+                                                                navigator.navigate(Screen.History)
+                                                            },
                                                             modifier =
-                                                                Modifier.tvFocusHighlight(
-                                                                    CircleShape,
-                                                                    scale = 1.08f,
-                                                                    bringIntoView = false,
-                                                                ),
+                                                                Modifier
+                                                                    .tvFocusHighlight(
+                                                                        CircleShape,
+                                                                        scale = 1.08f,
+                                                                        bringIntoView = false,
+                                                                    ).then(
+                                                                        with(WakanTopBarFocus) {
+                                                                            Modifier.returnsFocus(
+                                                                                WakanTopBarFocus.HISTORY,
+                                                                                currentRoute,
+                                                                                navigationState.topLevelRoute,
+                                                                            )
+                                                                        },
+                                                                    ),
                                                         ) {
                                                             Icon(
                                                                 MetrolistIcons.Outlined.MusicHistory,
@@ -1787,21 +1830,45 @@ fun MetrolistApp(
                                                                 } else {
                                                                     Modifier
                                                                 },
-                                                            ).focusRequester(contentFocusRequester)
-                                                            .focusRestorer()
-                                                            .then(
+                                                            ).then(
                                                                 if (useNavigationRail && shouldShowNavigationBar) {
-                                                                    Modifier.focusProperties {
-                                                                        onExit = {
-                                                                            if (requestedFocusDirection == directionToNavigationRail) {
-                                                                                selectedRailFocusRequester.requestFocus()
+                                                                    // Wakan: a group of its own, outside the restorer's, whose
+                                                                    // exit handling would otherwise replace this one: Left from the
+                                                                    // page went to the nearest item (Music), not to the lit part.
+                                                                    Modifier
+                                                                        .focusProperties {
+                                                                            // Back from the side menu, the element left (a channel, a shelf…),
+                                                                            // not the screen's first group (the TV's filters).
+                                                                            onEnter = {
+                                                                                val back = railReturn.value
+                                                                                railReturn.value = null
+                                                                                if (back != null && requestedFocusDirection == directionFromNavigationRail) {
+                                                                                    cancelFocusChange()
+                                                                                    coroutineScope.launch {
+                                                                                        if (!runCatching { back.requestFocus() }.getOrDefault(false)) {
+                                                                                            val _ = runCatching { contentFocusRequester.requestFocus() }
+                                                                                        }
+                                                                                    }
+                                                                                }
                                                                             }
-                                                                        }
-                                                                    }
+                                                                            onExit = {
+                                                                                if (requestedFocusDirection == directionToNavigationRail) {
+                                                                                    // Kept for Right to come back to it, as the restorer would.
+                                                                                    railReturn.value = WakanTvFocusMemory.focusedElement
+                                                                                    val _ = contentFocusRequester.saveFocusedChild()
+                                                                                    cancelFocusChange()
+                                                                                    coroutineScope.launch {
+                                                                                        val _ = runCatching { selectedRailFocusRequester.requestFocus() }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }.focusGroup()
                                                                 } else {
                                                                     Modifier
                                                                 },
-                                                            ).focusGroup(),
+                                                            ).focusRequester(contentFocusRequester)
+                                                            .focusRestorer()
+                                                            .focusGroup(),
                                                 ) {
                                                     val navEntryProvider =
                                                         remember(

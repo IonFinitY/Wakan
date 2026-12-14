@@ -6,7 +6,10 @@ import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.ripple.RippleAlpha
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RippleConfiguration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
@@ -35,6 +38,7 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.metrolist.shared.ui.theme.contrastRatio
+import com.metrolist.shared.wakan.wakanTvFocusMemory
 import kotlinx.coroutines.launch
 
 @Composable
@@ -56,8 +60,17 @@ fun FocusOutlineProvider(
                 fallback
             }
         }
-    CompositionLocalProvider(LocalIndication provides indication, content = content)
+    // Wakan: Material buttons, chips and cards draw their own ripple rather than this outline. On a TV their faint
+    // focus tint is made strong enough to see from the sofa.
+    val ripple = remember(enabled) { if (enabled) RippleConfiguration(rippleAlpha = TvRippleAlpha) else null }
+    if (ripple == null) {
+        CompositionLocalProvider(LocalIndication provides indication, content = content)
+    } else {
+        CompositionLocalProvider(LocalIndication provides indication, LocalRippleConfiguration provides ripple, content = content)
+    }
 }
+
+private val TvRippleAlpha = RippleAlpha(draggedAlpha = 0.16f, focusedAlpha = 0.34f, hoveredAlpha = 0.08f, pressedAlpha = 0.16f)
 
 @Composable
 fun Modifier.focusOutline(
@@ -75,7 +88,9 @@ fun Modifier.focusOutline(
         }
     val inputModeManager = LocalInputModeManager.current
     var targetFocused by remember { mutableStateOf(false) }
-    return onFocusChanged { targetFocused = it.isFocused }
+    // Wakan: on a TV, the screen remembers the focused element, for Back to land on it again.
+    return wakanTvFocusMemory()
+        .onFocusChanged { targetFocused = it.isFocused }
         .drawWithContent {
             drawContent()
             if ((focused ?: targetFocused) && inputModeManager.inputMode == InputMode.Keyboard) {

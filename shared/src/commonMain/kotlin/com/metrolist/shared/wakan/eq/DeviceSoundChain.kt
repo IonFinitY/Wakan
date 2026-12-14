@@ -6,6 +6,7 @@
 
 package com.metrolist.shared.wakan.eq
 
+import com.metrolist.shared.wakan.remaster.Remaster
 import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -18,14 +19,22 @@ import kotlin.math.roundToInt
  * Off, it writes nothing: the caller plays its own sound unchanged. Each change (on, off, another
  * profile, another normalization gain) crossfades over [FADE_SECONDS]; a change asked during a fade
  * waits for it to end. One instance per player: the filters keep state.
+ *
+ * « Remaster auto » ([Remaster]) comes right after the normalization gain, before the profile's
+ * equalizer: it corrects the song, the profile then corrects the device. With a remaster intensity
+ * above 0 and no profile, the chain runs with a flat profile. [truePeak] makes the limiter hold
+ * -1 dBTP (peaks between samples included) instead of -0.5 dBFS on the samples.
  */
 class DeviceSoundChain(
     val sampleRate: Int,
     val channels: Int,
     seed: Long = DITHER_SEED,
+    truePeak: Boolean = false,
 ) {
     private val fadeFrames = (sampleRate * FADE_SECONDS).roundToInt().coerceAtLeast(1)
-    private val limiter = SoundLimiter(sampleRate, channels)
+    private val limiter = SoundLimiter(sampleRate, channels, truePeak)
+    private val remaster = Remaster(sampleRate, channels)
+    private var block = DoubleArray(0)
     private var random = seed.takeIf { it != 0L } ?: DITHER_SEED
 
     private var asked: SoundSettings? = null
@@ -59,10 +68,13 @@ class DeviceSoundChain(
     var gainReductionDb = 0.0
         private set
 
+    /** The remaster's band gains playing now, in dB (empty while it is off). */
+    val remasterGainsDb: DoubleArray get() = if (remaster.isBypassed) DoubleArray(0) else remaster.gainsDb
+
     /**
      * [raw] is the decoded PCM scaled to ±1 before normalization, [dry] the sound without Wakan's
      * equalizer in the same scale; both interleaved. Writes [frames] frames of 16-bit PCM to [out].
-     * [sound] null switches the chain off.
+     * [sound] null and [remasterIntensity] 0 switch the chain off.
      */
     fun process(
         raw: DoubleArray,
@@ -71,9 +83,11 @@ class DeviceSoundChain(
         normalizationGain: Double,
         sound: SoundSettings?,
         out: ShortArray,
+        remasterIntensity: Double = 0.0,
     ) {
         val wasIdle = isIdle
-        ask(sound)
+        remaster.intensity = remasterIntensity
+        ask(sound ?: FLAT.takeIf { remasterIntensity > 0.0 })
         // Off, the chain follows no gain: it starts again from the stream's own.
         if (normalization.isNaN() || wasIdle) {
             normalization = normalizationGain
@@ -85,15 +99,12 @@ class DeviceSoundChain(
             normalizationPosition = 0
         }
         limiter.lowestGain = 1.0
+        if (!isIdle) normalized(raw, frames)
         for (frame in 0 until frames) {
             val offset = frame * channels
             if (isIdle) {
                 for (c in 0 until channels) out[offset + c] = exact(dry[offset + c])
                 continue
-            }
-            if (normalizationPosition < fadeFrames) {
-                normalizationPosition++
-                normalization = normalizationFrom + (normalizationTo - normalizationFrom) * normalizationPosition / fadeFrames
             }
             val warming = warmUp > 0
             val share =
@@ -105,7 +116,8 @@ class DeviceSoundChain(
             val fromWeight = if (from != null) 1.0 - share else 0.0
             val currentWeight = if (current != null) share else 0.0
             val wetWeight = fromWeight + currentWeight
-            for (c in 0 until channels) incoming[c] = raw[offset + c] * normalization
+            // A sample that is not a number never reaches the filters, the limiter or the dither.
+            for (c in 0 until channels) incoming[c] = block[offset + c].takeIf { it.isFinite() } ?: 0.0
             from?.process(incoming, fromOut)
             current?.process(incoming, currentOut)
             for (c in 0 until channels) {
@@ -134,6 +146,26 @@ class DeviceSoundChain(
         gainReductionDb = if (limiter.lowestGain < 1.0) -20.0 * log10(limiter.lowestGain) else 0.0
     }
 
+    /** The normalization gain (ramped) on [raw] into [block], then the remaster on it. */
+    private fun normalized(
+        raw: DoubleArray,
+        frames: Int,
+    ) {
+        if (block.size < frames * channels) block = DoubleArray(frames * channels)
+        for (frame in 0 until frames) {
+            if (normalizationPosition < fadeFrames) {
+                normalizationPosition++
+                normalization = normalizationFrom + (normalizationTo - normalizationFrom) * normalizationPosition / fadeFrames
+            }
+            val offset = frame * channels
+            for (c in 0 until channels) block[offset + c] = raw[offset + c] * normalization
+        }
+        remaster.process(block, frames)
+    }
+
+    /** A new song starts in what comes next ([id] null when unknown): the remaster learns it again. */
+    fun newSong(id: String?) = remaster.newSong(id)
+
     /** After a seek or a new stream: the filters forget the old sound, a fade in progress ends now. */
     fun reset() {
         from = null
@@ -145,6 +177,7 @@ class DeviceSoundChain(
         }
         current = asked?.let { Stage(it) }
         limiter.reset()
+        remaster.flush()
         warmUp = 0
         normalization = Double.NaN
         gainReductionDb = 0.0
@@ -165,6 +198,7 @@ class DeviceSoundChain(
         if (current == null && sound == null) return
         if (current == null) {
             limiter.reset()
+            remaster.reset()
             warmUp = limiter.latencyFrames
         }
         from = current
@@ -184,10 +218,14 @@ class DeviceSoundChain(
         }
     }
 
-    private fun exact(sample: Double): Short = (sample * 32768.0).roundToInt().coerceIn(-32768, 32767).toShort()
+    private fun exact(sample: Double): Short =
+        if (sample.isFinite()) (sample * 32768.0).roundToInt().coerceIn(-32768, 32767).toShort() else 0
 
-    /** To 16 bits with a triangular dither of ±1 LSB. */
-    private fun dithered(sample: Double): Short = (sample * 32768.0 + uniform() - uniform()).roundToInt().coerceIn(-32768, 32767).toShort()
+    /** To 16 bits with a triangular dither of ±1 LSB; anything not finite is silence. */
+    private fun dithered(sample: Double): Short {
+        val x = sample * 32768.0 + uniform() - uniform()
+        return if (x.isFinite()) x.roundToInt().coerceIn(-32768, 32767).toShort() else 0
+    }
 
     private fun uniform(): Double {
         var x = random
@@ -247,6 +285,9 @@ class DeviceSoundChain(
 
     companion object {
         const val FADE_SECONDS = 0.05
+
+        // The remaster alone: no equalizer and no module.
+        private val FLAT = SoundSettings(bassOn = false, spaceOn = false, compressorOn = false)
         private const val DITHER_SEED = 0x2545F4914F6CDD1DL
     }
 }

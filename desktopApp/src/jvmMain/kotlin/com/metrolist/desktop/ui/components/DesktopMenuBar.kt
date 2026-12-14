@@ -353,7 +353,7 @@ fun FrameWindowScope.DesktopMenuBar(
                 text = stringResource(Res.string.menu_create_station),
                 icon = menuIcon(sensorsPainter),
                 onClick = {
-                    currentTrack?.let { PlayerState.startRadio(it) }
+                    currentTrack?.let { PlayerState.startRadio(it, announce = true) }
                 },
                 enabled = isTrackActive,
             )

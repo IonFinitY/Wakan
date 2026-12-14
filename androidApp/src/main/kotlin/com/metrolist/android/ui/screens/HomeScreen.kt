@@ -111,6 +111,7 @@ import com.metrolist.shared.ui.screens.homeContentText
 import com.metrolist.shared.ui.tv.RequestTvFocus
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.ui.wrapped.WrappedHomeCard
+import com.metrolist.shared.wakan.wakanTvFocusMemory
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -347,6 +348,8 @@ fun HomeScreen(
                             WrappedHomeCard(
                                 onClick = onNavigateToWrapped,
                                 onDismissed = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() },
+                                // Wakan: Back from Wrapped lands on the card again (TV).
+                                modifier = Modifier.wakanTvFocusMemory(),
                             )
                         }
                     }

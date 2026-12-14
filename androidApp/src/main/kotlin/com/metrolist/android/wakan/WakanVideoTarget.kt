@@ -21,6 +21,7 @@ import com.metrolist.shared.deviceconnect.DcPlaybackAction
 import com.metrolist.shared.deviceconnect.DcPlaybackCommand
 import com.metrolist.shared.settings.MusicVideoQuality
 import com.metrolist.shared.utils.normalizePlaybackTempo
+import com.metrolist.shared.youtube.playback.PlaybackResource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -61,7 +62,12 @@ interface WakanVideoTarget {
     fun setSpeed(speed: Float)
 
     fun changeQuality(quality: MusicVideoQuality) {}
+
+    /** The stream playing, for the heights it really offers (YouTube only). */
+    val playbackResource: StateFlow<PlaybackResource?> get() = NO_RESOURCE
 }
+
+private val NO_RESOURCE = MutableStateFlow<PlaybackResource?>(null)
 
 /** Metrolist's own player, as YouTube and phone videos play in it. */
 class ConnectionVideoTarget(
@@ -100,6 +106,8 @@ class ConnectionVideoTarget(
     }
 
     override fun changeQuality(quality: MusicVideoQuality) = connection.changeMusicVideoResolution(quality)
+
+    override val playbackResource get() = connection.currentPlaybackResource
 }
 
 @Composable

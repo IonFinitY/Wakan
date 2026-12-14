@@ -54,6 +54,9 @@ object UiState {
     var hasCheckedForUpdates by mutableStateOf(false)
     var createPlaylistRequested by mutableStateOf(false)
     var updateReleases by mutableStateOf<List<GitHubDesktopRelease>>(emptyList())
+
+    // Wakan: false once a check found releases but none carrying a build for this computer (they ship the phone app).
+    var desktopBuildsPublished by mutableStateOf(true)
     var availableUpdate by mutableStateOf<GitHubDesktopRelease?>(null)
     var canInstallUpdate by mutableStateOf(false)
     var isDownloadingUpdate by mutableStateOf(false)

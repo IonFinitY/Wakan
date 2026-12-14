@@ -3,9 +3,11 @@ package com.metrolist.shared.utils
 import android.app.LocaleManager
 import android.content.Intent
 import android.content.res.Resources
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.Process
+import android.view.Display
 import androidx.core.content.getSystemService
 import androidx.core.net.toUri
 import com.metrolist.shared.settings.Settings
@@ -45,8 +47,16 @@ actual fun getDeviceDisplayMaxVideoHeight(): Int {
     if (isPowerSave) return POWER_SAVE_MAX_VIDEO_HEIGHT
 
     val displayMetrics = context.resources.displayMetrics
-    val maxDim = maxOf(displayMetrics.widthPixels, displayMetrics.heightPixels)
-    val minDim = minOf(displayMetrics.widthPixels, displayMetrics.heightPixels)
+    // Wakan: the panel's own pixels, not the app's drawing size: a 4K TV box draws its menus in 1080p
+    // and a phone may scale its interface down, which used to hold videos below what the screen shows.
+    val mode =
+        runCatching { context.getSystemService<DisplayManager>()?.getDisplay(Display.DEFAULT_DISPLAY)?.mode }.getOrNull()
+    // Compared side by side, long to long: the drawing size turns with the screen, the panel does not.
+    val physicalWidth = mode?.physicalWidth ?: 0
+    val physicalHeight = mode?.physicalHeight ?: 0
+    val maxDim = maxOf(displayMetrics.widthPixels, displayMetrics.heightPixels, physicalWidth, physicalHeight)
+    val minDim =
+        maxOf(minOf(displayMetrics.widthPixels, displayMetrics.heightPixels), minOf(physicalWidth, physicalHeight))
 
     return when {
         maxDim >= 3840 || minDim >= 2160 -> 2160
