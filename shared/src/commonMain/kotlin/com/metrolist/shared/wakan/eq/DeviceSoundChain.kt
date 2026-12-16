@@ -7,6 +7,7 @@
 package com.metrolist.shared.wakan.eq
 
 import com.metrolist.shared.wakan.remaster.Remaster
+import com.metrolist.shared.wakan.remaster.RemasterProfile
 import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -84,9 +85,11 @@ class DeviceSoundChain(
         sound: SoundSettings?,
         out: ShortArray,
         remasterIntensity: Double = 0.0,
+        remasterProfile: RemasterProfile? = null,
     ) {
         val wasIdle = isIdle
         remaster.intensity = remasterIntensity
+        remaster.profile = remasterProfile
         ask(sound ?: FLAT.takeIf { remasterIntensity > 0.0 })
         // Off, the chain follows no gain: it starts again from the stream's own.
         if (normalization.isNaN() || wasIdle) {

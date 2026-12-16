@@ -12,6 +12,7 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import com.metrolist.shared.playback.normalizationBoostPcm16
+import com.metrolist.shared.wakan.remaster.RemasterSetting
 import com.metrolist.shared.wakan.eq.DeviceSoundChain
 import com.metrolist.shared.wakan.eq.DeviceSoundProfile
 import com.metrolist.shared.wakan.eq.DeviceSoundProfiles
@@ -154,7 +155,7 @@ internal class DeviceSoundAudioProcessor(
             raw[i] = sample / 32768.0
             dry[i] = normalizationBoostPcm16(sample, gain) / 32768.0
         }
-        chain.process(raw, dry, frames, gain.toDouble(), sound, samples, intensity)
+        chain.process(raw, dry, frames, gain.toDouble(), sound, samples, intensity, if (intensity > 0.0) RemasterSetting.profile() else null)
         gainReductionDb = chain.gainReductionDb
         val output = replaceOutputBuffer(count * 2)
         output.asShortBuffer().put(samples, 0, count)

@@ -14,6 +14,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
 
 class YouTubeItemParserTest {
     @Test
@@ -674,7 +675,8 @@ class YouTubeItemParserTest {
     }
 
     @Test
-    fun searchRowsDropTheirRowTypeInAnyContentLanguage() {
+    fun searchRowsDropTheirRowTypeInAnyContentLanguage() =
+        runTest {
         fun row(
             title: String,
             byline: String,

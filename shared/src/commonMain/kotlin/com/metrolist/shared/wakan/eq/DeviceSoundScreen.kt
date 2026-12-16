@@ -98,8 +98,21 @@ import com.metrolist.shared.generated.resources.wakan_eq_type_title
 import com.metrolist.shared.generated.resources.wakan_remaster_intensity
 import com.metrolist.shared.generated.resources.wakan_remaster_intensity_desc
 import com.metrolist.shared.generated.resources.wakan_remaster_on
+import com.metrolist.shared.generated.resources.wakan_remaster_profile
+import com.metrolist.shared.generated.resources.wakan_remaster_profile_desc
+import com.metrolist.shared.generated.resources.wakan_remaster_naturel
+import com.metrolist.shared.generated.resources.wakan_remaster_naturel_desc
+import com.metrolist.shared.generated.resources.wakan_remaster_studio
+import com.metrolist.shared.generated.resources.wakan_remaster_studio_desc
+import com.metrolist.shared.generated.resources.wakan_remaster_velours
+import com.metrolist.shared.generated.resources.wakan_remaster_velours_desc
+import com.metrolist.shared.generated.resources.wakan_remaster_eclat
+import com.metrolist.shared.generated.resources.wakan_remaster_eclat_desc
+import com.metrolist.shared.generated.resources.wakan_remaster_club
+import com.metrolist.shared.generated.resources.wakan_remaster_club_desc
 import com.metrolist.shared.generated.resources.wakan_remaster_on_desc
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.wakan.remaster.RemasterProfile
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.settings.LocalSettingsPageBottomPadding
 import com.metrolist.shared.ui.tv.tvFocusHighlight
@@ -211,7 +224,56 @@ private fun RemasterControl() {
             modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp)),
         )
     }
+    RemasterProfileChoice()
 }
+
+/** The profiles, each with what it does to the sound: one tap, heard at once on the song playing. */
+@Composable
+private fun RemasterProfileChoice() {
+    val settings = Settings.shared
+    var chosen by remember { mutableStateOf(RemasterProfile.of(settings.wakanRemasterProfile)) }
+    Text(
+        stringResource(Res.string.wakan_remaster_profile),
+        style = MaterialTheme.typography.bodyLarge,
+        modifier = Modifier.padding(top = 12.dp),
+    )
+    Text(
+        stringResource(Res.string.wakan_remaster_profile_desc),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(bottom = 4.dp),
+    )
+    RemasterProfile.entries.forEach { profile ->
+        val (name, description) = remasterProfileText(profile)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .tvFocusHighlight(RoundedCornerShape(12.dp))
+                    .selectable(selected = profile == chosen, role = Role.RadioButton) {
+                        chosen = profile
+                        settings.wakanRemasterProfile = profile.key
+                    }.padding(vertical = 6.dp),
+        ) {
+            RadioButton(selected = profile == chosen, onClick = null)
+            Column(Modifier.padding(start = 12.dp)) {
+                Text(name, style = MaterialTheme.typography.bodyLarge)
+                Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun remasterProfileText(profile: RemasterProfile): Pair<String, String> =
+    when (profile) {
+        RemasterProfile.NATUREL -> stringResource(Res.string.wakan_remaster_naturel) to stringResource(Res.string.wakan_remaster_naturel_desc)
+        RemasterProfile.STUDIO -> stringResource(Res.string.wakan_remaster_studio) to stringResource(Res.string.wakan_remaster_studio_desc)
+        RemasterProfile.VELOURS -> stringResource(Res.string.wakan_remaster_velours) to stringResource(Res.string.wakan_remaster_velours_desc)
+        RemasterProfile.ECLAT -> stringResource(Res.string.wakan_remaster_eclat) to stringResource(Res.string.wakan_remaster_eclat_desc)
+        RemasterProfile.CLUB -> stringResource(Res.string.wakan_remaster_club) to stringResource(Res.string.wakan_remaster_club_desc)
+    }
 
 /** The output playing: its name, its type and its own switch. */
 @Composable

@@ -549,4 +549,16 @@
     <string name="wakan_updates_pc_not_published">No PC updates are published</string>
     <string name="wakan_updates_pc_not_published_desc">Wakan releases only carry the phone app. To update this computer, install the new version by hand.</string>
     <string name="wakan_party_skip_pending">DJ is picking…</string>
+    <string name="wakan_remaster_profile">Profile</string>
+    <string name="wakan_remaster_profile_desc">How the sound is coloured. Changes at once on the song playing.</string>
+    <string name="wakan_remaster_naturel">Natural</string>
+    <string name="wakan_remaster_naturel_desc">Fixes only what is really missing: each song keeps its own character.</string>
+    <string name="wakan_remaster_studio">Studio</string>
+    <string name="wakan_remaster_studio_desc">Brings each song toward the modern productions you like. The sound you have heard since December 14.</string>
+    <string name="wakan_remaster_velours">Velvet</string>
+    <string name="wakan_remaster_velours_desc">Warm and round: more body, softer highs. For long listening.</string>
+    <string name="wakan_remaster_eclat">Punch</string>
+    <string name="wakan_remaster_eclat_desc">Punchy and bright: the kick hits, voices step forward, air on top.</string>
+    <string name="wakan_remaster_club">Club</string>
+    <string name="wakan_remaster_club_desc">Deep bass, as at a party, with clear voices.</string>
 </resources>

@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -219,18 +220,20 @@ private const val FAVORITES = "favorites"
 
 /** Which language the films and series are in: one tap opens the languages the catalog has. */
 @Composable
-private fun TvLanguageChip(
+internal fun TvLanguageChip(
     languages: List<String>,
     chosen: Set<String>,
     followsChannels: Boolean,
     onChoose: (Set<String>?) -> Unit,
+    // The channels' own chip has no "as the channels" line.
+    offerChannels: Boolean = true,
 ) {
     var open by remember { mutableStateOf(false) }
     val label =
         if (chosen.isEmpty()) {
             stringResource(Res.string.wakan_iptv_language_all)
         } else {
-            chosen.joinToString(", ") { iptvLanguageName(it) }
+            chosen.map(IptvVod::canonical).distinct().joinToString(", ") { iptvLanguageName(it) }
         }
     Box(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
         FilterChip(
@@ -241,14 +244,16 @@ private fun TvLanguageChip(
             modifier = Modifier.tvFocusHighlight(RoundedCornerShape(8.dp)),
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(Res.string.wakan_iptv_language_channels)) },
-                onClick = {
-                    open = false
-                    onChoose(null)
-                },
-                trailingIcon = { if (followsChannels) Icon(MetrolistIcons.Filled.Check, contentDescription = null) },
-            )
+            if (offerChannels) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.wakan_iptv_language_channels)) },
+                    onClick = {
+                        open = false
+                        onChoose(null)
+                    },
+                    trailingIcon = { if (followsChannels) Icon(MetrolistIcons.Filled.Check, contentDescription = null) },
+                )
+            }
             DropdownMenuItem(
                 text = { Text(stringResource(Res.string.wakan_iptv_language_all)) },
                 onClick = {
@@ -257,20 +262,14 @@ private fun TvLanguageChip(
                 },
                 trailingIcon = { if (!followsChannels && chosen.isEmpty()) Icon(MetrolistIcons.Filled.Check, contentDescription = null) },
             )
+            // Several languages can be kept (French and English, say): each line turns its language on or off,
+            // the menu staying open; turning the last one off shows every language again.
+            val kept = chosen.map(IptvVod::canonical).toSet()
             languages.forEach { code ->
                 DropdownMenuItem(
                     text = { Text(iptvLanguageName(code)) },
-                    onClick = {
-                        open = false
-                        onChoose(setOf(code))
-                    },
-                    trailingIcon = {
-                        if (!followsChannels &&
-                            chosen == setOf(code)
-                        ) {
-                            Icon(MetrolistIcons.Filled.Check, contentDescription = null)
-                        }
-                    },
+                    onClick = { onChoose(if (code in kept) kept - code else kept + code) },
+                    leadingIcon = { Checkbox(checked = code in kept, onCheckedChange = null) },
                 )
             }
         }

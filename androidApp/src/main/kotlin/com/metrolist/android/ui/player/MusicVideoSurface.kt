@@ -230,7 +230,7 @@ fun MusicVideoSurface(
         modifier =
             modifier
                 // Wakan: the video's own frame rate wins over the fast-scrolling refresh rate while it shows large.
-                .wakanVideoFrameRate(effectivePlayer != null)
+                .wakanVideoFrameRate(true)
                 .then(
                     if (!cropVideoToFill) {
                         Modifier.wrapContentSize().aspectRatio(musicVideoContainerAspectRatio(videoAspectRatio))

@@ -801,6 +801,9 @@ class Settings(
     var wakanRemasterOn by preference(true)
     var wakanRemasterIntensity by preference(100)
 
+    // Wakan « Remaster auto » profile, by its key (RemasterProfile): its mode and its colour.
+    var wakanRemasterProfile by preference("studio")
+
     // Wakan: how the queue playing was started: "video" (Videos tab, Shorts), "music", or "" before any.
     var wakanQueueStart by preference("")
     var lastFmEnabled by preference(true)

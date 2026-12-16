@@ -45,6 +45,9 @@ object IptvNames {
     private val countryPrefix = Regex("""^\s*[|\[(]?\s*([A-Za-z]{2,3})\s*[|\]):]\s*-?\s*""")
     private val countryDash = Regex("""^\s*([A-Z]{2})\s+-\s+""")
 
+    // A language written after the title, as film and series names do: "Dune (FR)", "Dune [EN] (2021)".
+    private val countryTag = Regex("""\s*[(\[]\s*([A-Z]{2})\s*[)\]]""")
+
     private val themeTags = setOf("MU", "SP", "VO", "TV", "HD", "4K")
 
     // Words that only tell the version apart and never belong to the channel's name.
@@ -59,6 +62,12 @@ object IptvNames {
             // Providers also tag themes this way ("MU|" music, "ENF|" kids): only two letters name a country.
             country = match.groupValues[1].uppercase().takeIf { it.length == 2 && it !in themeTags }
             text = text.substring(match.range.last + 1)
+        }
+        if (country == null) {
+            countryTag.findAll(text).firstOrNull { it.groupValues[1] !in themeTags && it.groupValues[1] !in noise }?.let { match ->
+                country = match.groupValues[1]
+                text = text.removeRange(match.range).trim()
+            }
         }
         var quality = IptvQuality.STANDARD
         val kept = mutableListOf<String>()
