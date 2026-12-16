@@ -1,5 +1,6 @@
 package com.metrolist.android.playback
 
+import com.metrolist.shared.wakan.WakanDjPlan
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -1270,7 +1271,10 @@ class PlayerConnection(
     }
 
     /** Wakan party mode: blends into the next song now, over [blendMs]; false when it is not loaded yet. */
-    fun wakanBlendNow(blendMs: Long): Boolean = musicService?.wakanBlendNow(blendMs) == true
+    fun wakanBlendNow(
+        blendMs: Long,
+        dj: WakanDjPlan? = null,
+    ): Boolean = musicService?.wakanBlendNow(blendMs, dj) == true
 
     /** Wakan party mode: keeps the party on the speaker while headphones pre-listen; null gives the choice back to Android. */
     fun setWakanPartyOutput(device: AudioDeviceInfo?) {

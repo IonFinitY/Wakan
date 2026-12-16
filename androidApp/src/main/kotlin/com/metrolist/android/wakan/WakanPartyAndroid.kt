@@ -6,6 +6,7 @@
 
 package com.metrolist.android.wakan
 
+import com.metrolist.shared.wakan.WakanDjPlan
 import android.content.Context
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -180,7 +181,12 @@ private class AndroidPartyDeck(
 
     override fun setGain(gain: Float) = connection.setWakanPartyGain(gain)
 
-    override fun blendNow(blendMs: Long) = connection.wakanBlendNow(blendMs)
+    override fun blendNow(
+        blendMs: Long,
+        dj: WakanDjPlan?,
+    ) = connection.wakanBlendNow(blendMs, dj)
+
+    override val djPrepareMs = DJ_PREPARE_LEAD_MS
 
     override val blends = true
 
@@ -505,6 +511,9 @@ private class AndroidPartyPreview(
 
 /** A whole song is a few megabytes: a minute is far more than a working connection needs. */
 private const val PREVIEW_PREPARE_TIMEOUT_MS = 60_000L
+
+// The DJ starts matching the beats this long before the mix is heard: the coming song plays silent meanwhile.
+private const val DJ_PREPARE_LEAD_MS = 9_000L
 
 /** The profiles come from the database at once: a party never waits long for them. */
 private const val PROFILES_WAIT_MS = 2_000L

@@ -1,5 +1,6 @@
 package com.metrolist.android.playback
 
+import com.metrolist.shared.wakan.WakanDjPlan
 import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.app.PendingIntent
@@ -500,9 +501,12 @@ class MusicService :
     internal val crossfadeState: StateFlow<AndroidCrossfadeState?> get() = transitions.crossfadeState
 
     /** Wakan party mode: blends into the next song now, over [blendMs]; false when it is not loaded yet. */
-    internal fun wakanBlendNow(blendMs: Long): Boolean {
+    internal fun wakanBlendNow(
+        blendMs: Long,
+        dj: WakanDjPlan? = null,
+    ): Boolean {
         if (!::transitions.isInitialized || !transitions.canBlendNow || !player.isPlaying.value) return false
-        transitions.startAndroidCrossfade(blendMs)
+        transitions.startAndroidCrossfade(blendMs, dj)
         return true
     }
 

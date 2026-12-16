@@ -21,6 +21,7 @@ import com.metrolist.shared.playback.SleepTimerController
 import com.metrolist.shared.playback.ffmpeg.DirectPlaybackCache
 import com.metrolist.shared.playback.playbackCrossfadeDurationMs
 import com.metrolist.shared.playback.playbackCrossfadeGains
+import com.metrolist.shared.wakan.WakanDjPlan
 import com.metrolist.shared.playback.playbackCrossfadeProgress
 import com.metrolist.shared.playback.songsShareAlbum
 import com.metrolist.shared.settings.BlockedContent
@@ -547,7 +548,10 @@ internal class AndroidQueueTransitions(
      * Starts the blend into the next song. It lasts until the song playing ends, or [blendMs] when given:
      * Wakan's party DJ leaves a song where it chooses, over the blend its kind of evening calls for.
      */
-    fun startAndroidCrossfade(blendMs: Long? = null) {
+    fun startAndroidCrossfade(
+        blendMs: Long? = null,
+        dj: WakanDjPlan? = null,
+    ) {
         if (AndroidDeviceConnect.manager.remote.isActive || AndroidListenTogetherManager.isGuestPlaybackLocked) return
         val token = nextTrackPreloadToken ?: return
         val resource = nextTrackPreloadResource ?: return
@@ -592,8 +596,26 @@ internal class AndroidQueueTransitions(
                     if (advanceAfterAbort) onAdvance()
                     return@launch
                 }
+                // Wakan party DJ: the coming song, still silent, is put on the beats of the one playing before it is heard.
+                var blend = blendMs
+                player.wakanDjMixNext(null)
+                if (dj != null && player.canFadeOutAfterPromotion) {
+                    val beatMs = if (dj.beatMatch) player.wakanDjPrepare(dj) else null
+                    if (!isPreloadedPlaybackModeCurrent() || !player.isPreloadedPlaybackActive(token)) {
+                        val advanceAfterAbort = crossfadeCompletionGuard.takeConsumedCompletion()
+                        crossfadeCompletionGuard.clear()
+                        cancelNextTrackPreload()
+                        isCrossfading = false
+                        crossfadeJob = null
+                        if (advanceAfterAbort) onAdvance()
+                        return@launch
+                    }
+                    player.wakanDjMixNext(dj.copy(beatMatch = beatMs != null))
+                    if (beatMs != null) blend = (dj.beats * beatMs).toLong()
+                    endPositionMs = player.duration.value
+                }
                 val startPositionMs = player.getRealtimePositionMs()
-                if (blendMs != null) endPositionMs = (startPositionMs + blendMs).coerceAtMost(endPositionMs)
+                if (blend != null) endPositionMs = (startPositionMs + blend).coerceAtMost(endPositionMs)
                 var progress = if (crossfadeCompletionGuard.hasConsumedCompletion) 1f else 0f
                 // The incoming song becomes current once it is audible; the outgoing player only fades out.
                 // Podcast SponsorBlock skips seek the current episode, which would cut the fade short, so a fade from or into

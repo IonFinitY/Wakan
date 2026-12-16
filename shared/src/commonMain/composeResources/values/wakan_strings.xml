@@ -377,6 +377,27 @@
     <string name="wakan_party_genre_classical">Classical</string>
     <string name="wakan_party_genre_country">Country</string>
     <string name="wakan_party_genre_kids">Kids</string>
+    <string name="wakan_party_genre_pop">Pop</string>
+    <string name="wakan_party_genre_french">French chanson</string>
+    <string name="wakan_party_genre_soul">Soul / Funk</string>
+    <string name="wakan_party_want">Style</string>
+    <string name="wakan_party_want_desc">The DJ keeps to these styles. None for every style.</string>
+    <string name="wakan_party_eras">Decade</string>
+    <string name="wakan_party_eras_desc">One or several: the 80s and 90s, 2000 to 2020… None for every decade.</string>
+    <string name="wakan_party_era_60">60s</string>
+    <string name="wakan_party_era_70">70s</string>
+    <string name="wakan_party_era_80">80s</string>
+    <string name="wakan_party_era_90">90s</string>
+    <string name="wakan_party_era_2000">2000s</string>
+    <string name="wakan_party_era_2010">2010s</string>
+    <string name="wakan_party_era_2020">2020s</string>
+    <plurals name="wakan_party_evening_songs">
+        <item quantity="one">%1$d song</item>
+        <item quantity="other">%1$d songs</item>
+    </plurals>
+    <string name="wakan_party_evening_title">Party of %1$s</string>
+    <string name="wakan_party_leave_save">Save and leave</string>
+    <string name="wakan_party_leave_save_desc">« Save » keeps this evening\'s songs in « Your playlist », to play it again next time.</string>
     <string name="wakan_party_find">Find a song</string>
     <string name="wakan_party_add">Add</string>
     <string name="wakan_party_add_end">At the end of the list</string>
