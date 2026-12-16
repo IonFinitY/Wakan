@@ -137,6 +137,7 @@ import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.model.PodcastItem
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.YTItem
+import com.metrolist.shared.playback.fromPlaylist
 import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.HiddenLibraryItem
 import com.metrolist.shared.settings.HiddenLibraryItems
@@ -337,6 +338,7 @@ fun LibraryScreen(
                 .playlistSongs(item.id)
                 .first()
                 .map { it.song.toSongItem() }
+                .fromPlaylist(item.id)
         }
         return loadMediaItemSongs(item)
     }

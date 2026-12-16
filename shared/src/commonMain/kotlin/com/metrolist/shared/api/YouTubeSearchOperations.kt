@@ -15,6 +15,7 @@ import com.metrolist.shared.auth.isDelegationInstallationOf
 import com.metrolist.shared.auth.isVisitorPublicationOf
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.model.AlbumItem
+import com.metrolist.shared.model.AlbumTiny
 import com.metrolist.shared.model.ArtistItem
 import com.metrolist.shared.model.ArtistTiny
 import com.metrolist.shared.model.BrowseItem
@@ -42,6 +43,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -53,11 +55,13 @@ import kotlin.time.Duration.Companion.milliseconds
 
 internal class YouTubeSearchOperations(
     private val innerTube: InnerTube,
+    private val resolveSongAlbum: (suspend (SongItem) -> AlbumTiny?)? = null,
 ) {
     private companion object {
         const val MAX_SEARCH_HISTORY_CLEAR_PAGES = 100
         const val MAX_STALE_SEARCH_HISTORY_READS = 5
         val SEARCH_ROW_TYPES = setOf("Song", "Video", "Album", "Single", "EP", "Artist", "Playlist", "Podcast", "Episode")
+        const val TOP_RESULT_ALBUM_TIMEOUT_MS = 3_000L
     }
 
     suspend fun search(
@@ -74,13 +78,30 @@ internal class YouTubeSearchOperations(
                         .also { check(it.status.isSuccess()) { "Search failed with HTTP ${it.status.value}" } }
                         .bodyLimited<JsonObject>(FEED_RESPONSE_LIMIT)
                         .withSongVotes(voteSession, voteRevision, recordSearchHistory)
-                BlockedContent.filterItems(parseSearchResponse(response))
+                BlockedContent.filterItems(parseSearchResponse(response, ::withTopResultAlbum))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 null
             }
         }
+
+    // Top result song cards carry only the song type, artist and duration, so fetch the album a Songs row would show.
+    // The album is optional, so a slow lookup must not hold back the search results.
+    private suspend fun withTopResultAlbum(item: YTItem): YTItem {
+        val resolve = resolveSongAlbum ?: return item
+        if (item !is SongItem || item.album != null || item.isVideoSong) return item
+        val album =
+            try {
+                withTimeoutOrNull(TOP_RESULT_ALBUM_TIMEOUT_MS) { resolve(item) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w("YouTubeSearch", "Top result album lookup failed type=${e::class.simpleName}")
+                null
+            }
+        return album?.let { item.copy(album = it) } ?: item
+    }
 
     suspend fun getSearchSummary(
         query: String,
@@ -132,7 +153,7 @@ internal class YouTubeSearchOperations(
 
                     val cardShelf = sectionObj["musicCardShelfRenderer"]?.jsonObject
                     if (cardShelf != null) {
-                        val cardItem = parseCardShelfItem(cardShelf)
+                        val cardItem = parseCardShelfItem(cardShelf)?.let { withTopResultAlbum(it) }
                         if (cardItem != null) {
                             allItems.add(cardItem to "Top result")
                         }
