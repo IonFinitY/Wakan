@@ -128,14 +128,16 @@ private fun AudioDeviceInfo.isWornBluetooth(types: Map<String, DeviceSoundType>)
 }
 
 /**
- * Where the party plays: a Bluetooth speaker or car, never the host's earbuds; the phone's own speaker
- * when only headphones or earbuds are there (Android would otherwise move the party into them). Null
- * leaves the choice to Android.
+ * Where the party plays: any Bluetooth output, a speaker or car first, earbuds too when they are the only
+ * one (16/12: the party, meant for the Air3 Deluxe HS, was kept out of them and played on the phone);
+ * the phone's own speaker when only wired headphones are there (Android would otherwise move the party
+ * into them, where the pre-listen plays). Null leaves the choice to Android.
  */
 private fun AudioManager.partyOutput(types: Map<String, DeviceSoundType>): AudioDeviceInfo? {
     val outputs = outputs()
-    outputs.firstOrNull { it.type in BLUETOOTH && !it.isWornBluetooth(types) }?.let { return it }
-    if (outputs.none { it.isHeadphones() || it.isWornBluetooth(types) }) return null
+    val bluetooth = outputs.filter { it.type in BLUETOOTH }
+    (bluetooth.firstOrNull { !it.isWornBluetooth(types) } ?: bluetooth.firstOrNull())?.let { return it }
+    if (outputs.none { it.isHeadphones() }) return null
     return outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
 }
 
@@ -217,8 +219,8 @@ private class AndroidPartyDeck(
             val output = audio.partyOutput(types)
             current = output
             connection.setWakanPartyOutput(output)
-            val worn = audio.outputs().filter { it.isWornBluetooth(types) }.joinToString { "${it.productName} (${it.type})" }
-            log("party output: ${output?.productName} (${output?.type})" + if (worn.isEmpty()) "" else ", earbuds kept out: $worn")
+            val others = audio.outputs().filter { it.type in BLUETOOTH && it.id != output?.id }.joinToString { "${it.productName} (${it.type})" }
+            log("party output: ${output?.productName} (${output?.type})" + if (others.isEmpty()) "" else ", other Bluetooth: $others")
         }
         profiles =
             scope.launch {

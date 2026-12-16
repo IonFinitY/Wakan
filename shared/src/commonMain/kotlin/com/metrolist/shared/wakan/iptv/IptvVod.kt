@@ -199,7 +199,9 @@ object IptvVod {
         val ids = shelves.mapTo(HashSet()) { it.id }
         val wanted = if (countries.isEmpty()) null else wanted(countries)
         // A film tagged with another country is left out even on a mixed shelf.
-        return catalog.shows.filter { it.categoryId in ids && (wanted == null || it.country == null || it.country in wanted) }
+        return catalog.shows
+            .filter { it.categoryId in ids && (wanted == null || it.country == null || it.country in wanted) }
+            .sortedBy { languageRank(it.country) }
     }
 
     /** The countries chosen for films: the channels' ones unless the user picked others, empty for all. */
@@ -231,14 +233,30 @@ object IptvVod {
             }.groupBy({ it.first }, { it.second })
             .mapValues { it.value.sum() }
             .entries
-            .sortedByDescending { it.value }
+            .sortedWith(compareBy<Map.Entry<String, Int>> { languageRank(it.key) }.thenByDescending { it.value })
             .map { it.key }
 
     private const val ALL_LANGUAGES = "*"
 
-    private fun wanted(countries: Set<String>) = countries.flatMap { sameLanguage[it] ?: setOf(it) }.toSet()
+    fun wanted(countries: Set<String>) = countries.flatMap { sameLanguage[it] ?: setOf(it) }.toSet()
 
-    private fun canonical(country: String) = sameLanguage.entries.firstOrNull { country in it.value }?.key ?: country
+    fun canonical(country: String) = sameLanguage.entries.firstOrNull { country in it.value }?.key ?: country
+
+    /**
+     * The countries in the app's own language, from its content country (French for him: FR, QC, BE, CH);
+     * empty when the country is left to the system.
+     */
+    fun ownLanguage(): Set<String> {
+        val country = Settings.shared.contentCountry.uppercase()
+        if (country.isBlank() || country == "SYSTEM") return emptySet()
+        return sameLanguage[country] ?: setOf(country)
+    }
+
+    /** 0 in the app's own language, 1 untagged, 2 another language: the order lists are sorted in. */
+    fun languageRank(country: String?): Int {
+        if (country == null) return 1
+        return if (country in ownLanguage()) 0 else 2
+    }
 
     // Untagged shelves often say their language in words ("ENGLISH MOVIES", "FILMS ARABES").
     private val languageWords =
@@ -283,7 +301,7 @@ object IptvVod {
         return shows
             .filter { IptvNames.fold(it.title).contains(folded) || (it.cast != null && IptvNames.fold(it.cast).contains(folded)) }
             .distinctBy { key(it) }
-            .sortedBy { if (IptvNames.fold(it.title).startsWith(folded)) 0 else 1 }
+            .sortedWith(compareBy({ languageRank(it.country) }, { if (IptvNames.fold(it.title).startsWith(folded)) 0 else 1 }))
             .take(200)
     }
 

@@ -280,7 +280,9 @@ private fun TvLiveContent(onOpenChannel: (IptvChannel) -> Unit) {
                 )
                 return@Column
             }
-        val channels = remember(data) { IptvLive.visible(data) }
+        var languageVersion by remember { mutableIntStateOf(0) }
+        val channels = remember(data, languageVersion) { IptvLive.visible(data) }
+        val chosenLanguages = remember(data, languageVersion) { IptvLive.chosenCountries(data) }
         // A guide by themes, one at a time: favourites, then the themes in the order people look for them.
         val themes = remember(channels) { IptvTheme.entries.filter { theme -> channels.any { it.theme == theme } } }
         val filters = remember(themes) { listOf<TvFilter>(TvFilter.Favorites) + themes.map { TvFilter.Theme(it) } }
@@ -302,19 +304,32 @@ private fun TvLiveContent(onOpenChannel: (IptvChannel) -> Unit) {
             }
         val resume = rememberWakanResume(WakanResumePart.TV)
         TvFilterBar(nothingBelow = list.isEmpty() && resume.items.isEmpty()) { modifier ->
-            ChipShelf(
-                options = filters,
-                selectedOption = filter,
-                onSelectionChange = { if (it != null) WakanTvSession.liveFilter = it },
-                label = {
-                    when (it) {
-                        is TvFilter.Theme -> stringResource(it.theme.label)
-                        else -> stringResource(Res.string.wakan_iptv_favorites)
-                    }
-                },
-                selectionRequired = true,
-                modifier = modifier,
-            )
+            Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+                ChipShelf(
+                    options = filters,
+                    selectedOption = filter,
+                    onSelectionChange = { if (it != null) WakanTvSession.liveFilter = it },
+                    label = {
+                        when (it) {
+                            is TvFilter.Theme -> stringResource(it.theme.label)
+                            else -> stringResource(Res.string.wakan_iptv_favorites)
+                        }
+                    },
+                    selectionRequired = true,
+                    modifier = Modifier.weight(1f),
+                )
+                // The channels' language: the app's own (French) by default, first in the list.
+                TvLanguageChip(
+                    languages = remember(data) { IptvLive.languages(data) },
+                    chosen = chosenLanguages,
+                    followsChannels = false,
+                    onChoose = {
+                        IptvLive.setChosenCountries(it)
+                        languageVersion++
+                    },
+                    offerChannels = false,
+                )
+            }
         }
         val columns = if (LocalConfiguration.current.screenWidthDp >= 600 && !LocalIsTv.current) 2 else 1
         LazyColumn(

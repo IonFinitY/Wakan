@@ -13,6 +13,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.log10
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -56,6 +57,17 @@ class Remaster(
 ) {
     /** 0 to [MAX_INTENSITY]. Read once per block of [BLOCK] frames; a change ramps over [RAMP_SECONDS]. */
     @Volatile var intensity: Double = 0.0
+
+    /**
+     * The profile he chose (its mode and its colour), read once per block; null keeps [full] and no colour.
+     * A change applies at once, without the learning's slow glide, so profiles can be compared by ear.
+     */
+    @Volatile var profile: RemasterProfile? = null
+    private var usedProfile: RemasterProfile? = null
+    private var profileJump = false
+
+    // The colour aimed at, filled in place on the audio thread.
+    private val colourNow = DoubleArray(RemasterCorrection.CENTRES.size)
 
     private val bank = RemasterBank(sampleRate)
     private val bands = bank.size
@@ -147,6 +159,13 @@ class Remaster(
                 usedIntensity = wanted
                 retarget = true
             }
+            val chosen = profile
+            if (chosen != usedProfile) {
+                usedProfile = chosen
+                profileJump = true
+                retarget = true
+                sinceAim = aimFrames
+            }
             // Gains for this block come from sound already heard: the block's own analysis waits.
             if (rampPosition >= 0) advanceRamp(count)
             if (isBypassed) {
@@ -236,10 +255,15 @@ class Remaster(
             learnt.copyInto(newer)
             newerFrames = playedFrames
         }
+        val jump = profileJump
+        profileJump = false
+        // A fixed balance (the bench) was corrected once: again in the new profile's mode.
+        if (jump && fixedCurve != null) correctionFor(fixedCurve, songCorrection)
+        val colour = colourFor(balance)
         for (i in target.indices) {
             val wanted = carried[i] * (1.0 - confidence) + songCorrection[i] * confidence
-            learnt[i] = if (analyzer == null) wanted else learnt[i] + (wanted - learnt[i]).coerceIn(-step, step)
-            target[i] = usedIntensity * learnt[i]
+            learnt[i] = if (analyzer == null || jump) wanted else learnt[i] + (wanted - learnt[i]).coerceIn(-step, step)
+            target[i] = usedIntensity * (learnt[i] + colour[i])
         }
         // The prototype's cut under 25 Hz is -12 dB whatever the intensity, once on.
         val subsonic = min(usedIntensity, 1.0)
@@ -333,7 +357,29 @@ class Remaster(
     ) {
         val gap = RemasterCorrection.gap(curve)
         active = if (active) gap >= RemasterCorrection.INACTIVE_DB else gap >= RemasterCorrection.ACTIVE_DB
-        if (active) RemasterCorrection.of(curve, full).copyInto(out) else out.fill(0.0)
+        if (active) RemasterCorrection.of(curve, usedProfile?.full ?: full).copyInto(out) else out.fill(0.0)
+    }
+
+    /**
+     * The profile's colour, added whether or not the song needed a correction; no boost under 63 Hz
+     * where the song has almost nothing (rumble), as in [RemasterCorrection.of].
+     */
+    private fun colourFor(balance: DoubleArray?): DoubleArray {
+        val chosen = usedProfile
+        val colour = colourNow
+        if (chosen == null || chosen.plain) {
+            colour.fill(0.0)
+            return colour
+        }
+        chosen.colourDb.copyInto(colour)
+        if (balance != null) {
+            var reference = Double.NEGATIVE_INFINITY
+            for (i in colour.indices) if (RemasterCorrection.CENTRES[i] in 63.0..125.0) reference = max(reference, balance[i])
+            for (i in colour.indices) {
+                if (RemasterCorrection.CENTRES[i] < 63.0 && balance[i] < reference - 25.0) colour[i] = min(colour[i], 0.0)
+            }
+        }
+        return colour
     }
 
     private fun advanceRamp(count: Int) {

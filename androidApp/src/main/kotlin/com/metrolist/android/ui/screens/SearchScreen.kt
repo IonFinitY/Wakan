@@ -348,7 +348,7 @@ fun SearchScreen(
     }
 
     // Wakan: the TV part's searches are kept apart from the music's history.
-    SideEffect { searchViewModel.shared.keepsHistory = WakanSearch.part != WakanSearchType.TV }
+    SideEffect { searchViewModel.shared.keepsHistory = WakanSearch.filter != WakanSearchType.TV }
 
     val submitSearch: (String) -> Unit = { searchText ->
         val normalized = searchText.trim()

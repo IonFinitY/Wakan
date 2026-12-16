@@ -113,19 +113,51 @@ object IptvLive {
         return IptvLiveCatalog(channels, countries)
     }
 
-    /** The countries the user keeps; by default the one the provider has most channels for. */
-    fun chosenCountries(catalog: IptvLiveCatalog): Set<String> =
-        Settings.shared.wakanIptvCountries.split(',').filter { it.isNotBlank() }.toSet()
-            .ifEmpty { setOfNotNull(catalog.countries.firstOrNull()?.first) }
-
-    fun setChosenCountries(countries: Set<String>) {
-        Settings.shared.wakanIptvCountries = countries.joinToString(",")
+    /**
+     * The countries the user keeps (ALL_COUNTRIES for every one); by default the app's own language when the
+     * provider has it (French: FR, QC, BE, CH), otherwise the one the provider has most channels for.
+     */
+    fun chosenCountries(catalog: IptvLiveCatalog): Set<String> {
+        val saved = Settings.shared.wakanIptvCountries
+        if (saved == ALL_COUNTRIES) return emptySet()
+        saved.split(',').filter { it.isNotBlank() }.toSet().takeIf { it.isNotEmpty() }?.let { return it }
+        val own = IptvVod.ownLanguage()
+        val present = catalog.countries.map { it.first }.filter { it in own }.toSet()
+        return present.ifEmpty { setOfNotNull(catalog.countries.firstOrNull()?.first) }
     }
+
+    /** [countries] empty shows every country; null goes back to the default. */
+    fun setChosenCountries(countries: Set<String>?) {
+        Settings.shared.wakanIptvCountries =
+            when {
+                countries == null -> ""
+                countries.isEmpty() -> ALL_COUNTRIES
+                else -> countries.joinToString(",")
+            }
+    }
+
+    private const val ALL_COUNTRIES = "*"
+
+    /** The languages the channels are in, one country per language: the app's own first, then the best stocked. */
+    fun languages(catalog: IptvLiveCatalog): List<String> =
+        catalog.countries
+            .groupBy({ IptvVod.canonical(it.first) }, { it.second })
+            .mapValues { it.value.sum() }
+            .entries
+            .sortedWith(compareBy<Map.Entry<String, Int>> { IptvVod.languageRank(it.key) }.thenByDescending { it.value })
+            .map { it.key }
+
+    /** True when the user picked the countries (or every one), false while they follow the default. */
+    fun countriesChosenByUser(): Boolean = Settings.shared.wakanIptvCountries.isNotEmpty()
 
     fun visible(catalog: IptvLiveCatalog): List<IptvChannel> {
         val countries = chosenCountries(catalog)
-        if (countries.isEmpty()) return catalog.channels
-        return catalog.channels.filter { it.country == null || it.country in countries }
+        if (countries.isEmpty()) return catalog.channels.sortedBy { if (it.number != null) 0 else IptvVod.languageRank(it.country) }
+        val wanted = IptvVod.wanted(countries)
+        return catalog.channels
+            .filter { it.country == null || it.country in wanted }
+            // The national channels (numbered) keep their place at the top, then the own language first.
+            .sortedBy { if (it.number != null) 0 else IptvVod.languageRank(it.country) }
     }
 
     fun favorites(): List<String> = Settings.shared.wakanIptvFavorites.split('\n').filter { it.isNotBlank() }
@@ -151,7 +183,7 @@ object IptvLive {
         if (folded.isEmpty()) return channels
         return channels
             .filter { IptvNames.fold(it.name).contains(folded) }
-            .sortedBy { if (IptvNames.fold(it.name).startsWith(folded)) 0 else 1 }
+            .sortedWith(compareBy({ IptvVod.languageRank(it.country) }, { if (IptvNames.fold(it.name).startsWith(folded)) 0 else 1 }))
     }
 
     val PHONE_QUALITY = listOf(IptvQuality.FHD, IptvQuality.HD, IptvQuality.STANDARD, IptvQuality.RAW, IptvQuality.UHD, IptvQuality.LOW)

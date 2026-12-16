@@ -63,6 +63,7 @@ class RemasterBench {
                 null
             }
         val remaster = Remaster(sampleRate, channels, full, source, keepLoudness = job["level"]?.toBoolean() ?: true)
+        remaster.profile = job["profile"]?.let(RemasterProfile::of)
         val densifier = if (job["densify"] == "true") RemasterDensifier(sampleRate, channels).apply { enabled = true } else null
         val schedule =
             job["schedule"]?.split(',')?.map { it.substringBefore(':').toDouble() to it.substringAfter(':').toDouble() }

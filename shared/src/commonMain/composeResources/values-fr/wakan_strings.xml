@@ -548,4 +548,16 @@
     <string name="wakan_updates_pc_not_published">Aucune mise à jour publiée pour le PC</string>
     <string name="wakan_updates_pc_not_published_desc">Les versions de Wakan ne contiennent que l’application du téléphone. Pour mettre à jour cet ordinateur, installez la nouvelle version à la main.</string>
     <string name="wakan_party_skip_pending">Le DJ choisit…</string>
+    <string name="wakan_remaster_profile">Profil</string>
+    <string name="wakan_remaster_profile_desc">La couleur du son. Change tout de suite sur le morceau en cours.</string>
+    <string name="wakan_remaster_naturel">Naturel</string>
+    <string name="wakan_remaster_naturel_desc">Corrige seulement ce qui manque vraiment : chaque morceau garde son caractère.</string>
+    <string name="wakan_remaster_studio">Studio</string>
+    <string name="wakan_remaster_studio_desc">Rapproche chaque morceau des productions modernes que tu aimes. Le son que tu écoutes depuis le 14 décembre.</string>
+    <string name="wakan_remaster_velours">Velours</string>
+    <string name="wakan_remaster_velours_desc">Chaud et rond : plus de corps, des aigus plus doux. Pour les longues écoutes.</string>
+    <string name="wakan_remaster_eclat">Éclat</string>
+    <string name="wakan_remaster_eclat_desc">Percutant et brillant : la grosse caisse frappe, les voix avancent, de l'air en haut.</string>
+    <string name="wakan_remaster_club">Club</string>
+    <string name="wakan_remaster_club_desc">Des basses profondes comme en soirée, avec des voix claires.</string>
 </resources>

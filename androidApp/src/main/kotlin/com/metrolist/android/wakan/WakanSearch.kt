@@ -171,19 +171,22 @@ object WakanSearch {
     var part by mutableStateOf(WakanSearchType.MUSIC)
         private set
 
-    /** What the search looks through: one search for everything, each result labelled, chips to narrow it down. */
-    var filter by mutableStateOf(WakanSearchType.ALL)
+    /**
+     * What the search looks through: one mode at a time, music, videos or TV (16/12: "backrooms" searched from
+     * the TV gave YouTube videos when it looked through everything). It starts as the part that opened it.
+     */
+    var filter by mutableStateOf(WakanSearchType.MUSIC)
 
     /** The part that opened the search: Back on the search's first page returns there, not to the start tab. */
     private var origin: Screen? = null
 
-    /** Opens the one search from [type], the part the user is in: it looks through everything. */
+    /** Opens the search from [type], the part the user is in: it looks through that part's mode. */
     fun open(
         navigator: Navigator,
         type: WakanSearchType,
     ) {
         part = type
-        filter = WakanSearchType.ALL
+        filter = if (type == WakanSearchType.ALL) WakanSearchType.MUSIC else type
         origin = navigator.state.topLevelRoute.takeIf { it != Screen.Search }
         navigator.navigateToRoot(Screen.Search)
     }
@@ -191,7 +194,7 @@ object WakanSearch {
     /** A search asked from outside the app (the assistant, a "play" that found nothing): music's. */
     fun askedFromOutside(type: WakanSearchType) {
         part = if (type == WakanSearchType.ALL) WakanSearchType.MUSIC else type
-        filter = type
+        filter = part
     }
 
     /** Back on the search's own page, when a part opened it: returns there. False leaves Back as it is. */
@@ -213,13 +216,13 @@ object WakanSearch {
 
     /** Remembered as one of the TV part's searches when the TV part opened the search. */
     fun submitted(query: String) {
-        if (part != WakanSearchType.TV || Settings.shared.pauseSearchHistory) return
+        if (filter != WakanSearchType.TV || Settings.shared.pauseSearchHistory) return
         tvSearches = (listOf(query) + tvSearches.filterNot { it.equals(query, ignoreCase = true) }).take(TV_SEARCHES_KEPT)
     }
 
     /** Opened from the TV part, its recent searches are the TV's own: no music played from the search. */
     fun recentFor(state: SearchUiState): SearchUiState {
-        if (part != WakanSearchType.TV) return state
+        if (filter != WakanSearchType.TV) return state
         return state.copy(searchHistory = tvSearches, recentSearchItems = emptyList())
     }
 
@@ -228,7 +231,7 @@ object WakanSearch {
      * own, the music's staying as they are: true then.
      */
     fun forgot(query: String?): Boolean {
-        if (part != WakanSearchType.TV) return false
+        if (filter != WakanSearchType.TV) return false
         tvSearches = if (query == null) emptyList() else tvSearches.filterNot { it.equals(query, ignoreCase = true) }
         return true
     }
@@ -251,7 +254,7 @@ object WakanSearch {
         LaunchedEffect(tab) {
             if (tab != Screen.Search) {
                 origin = null
-                filter = WakanSearchType.ALL
+                filter = WakanSearchType.MUSIC
             }
         }
     }
@@ -352,7 +355,7 @@ fun WakanSearchFrame(
     val musicSearch: MusicSearchViewModel = koinViewModel()
     val hasTv = IptvAccounts.current() != null
     // A TV chip left on from before the TV account was removed.
-    val shown = WakanSearch.filter.takeIf { hasTv || it != WakanSearchType.TV } ?: WakanSearchType.ALL
+    val shown = WakanSearch.filter.takeIf { it != WakanSearchType.ALL && (hasTv || it != WakanSearchType.TV) } ?: WakanSearchType.MUSIC
     val submitted = uiState.isQuerySubmitted && uiState.query.isNotBlank()
     val tvListsVersion by IptvUpdater.version.collectAsState()
     val tvOnly = shown == WakanSearchType.TV
@@ -366,9 +369,8 @@ fun WakanSearchFrame(
         if (shown != WakanSearchType.MUSIC) viewModel.search(uiState.query.trim(), withVideos = !tvOnly)
     }
     Column(Modifier.fillMaxSize()) {
-        if (submitted) {
-            SearchFilterChips(shown, hasTv) { WakanSearch.filter = it }
-        }
+        // The mode is chosen before typing too: its chip says where the words will be looked for.
+        SearchFilterChips(shown, hasTv) { WakanSearch.filter = it }
         Box(Modifier.fillMaxSize()) {
             if (!submitted || shown == WakanSearchType.MUSIC || viewModel.query != uiState.query.trim()) {
                 musicContent()
@@ -399,7 +401,7 @@ private fun SearchFilterChips(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
     ) {
-        WakanSearchType.entries.filter { hasTv || it != WakanSearchType.TV }.forEach { type ->
+        WakanSearchType.entries.filter { it != WakanSearchType.ALL && (hasTv || it != WakanSearchType.TV) }.forEach { type ->
             FilterChip(
                 selected = type == selected,
                 onClick = { onSelect(type) },

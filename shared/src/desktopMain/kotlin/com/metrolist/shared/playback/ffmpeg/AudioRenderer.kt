@@ -689,7 +689,7 @@ class AudioRenderer internal constructor(
             val sample = ((data[2 * i].toInt() and 0xff) or (data[2 * i + 1].toInt() shl 8)).toShort()
             remasterSamples[i] = sample / 32768.0
         }
-        chain.process(remasterSamples, remasterSamples, frames, 1.0, null, remasterPcm, intensity)
+        chain.process(remasterSamples, remasterSamples, frames, 1.0, null, remasterPcm, intensity, if (intensity > 0.0) RemasterSetting.profile() else null)
         if (remasterOutput.size != data.size) remasterOutput = ByteArray(data.size)
         // Only the bytes after the last whole frame are left over; the loop below writes the rest.
         data.copyInto(remasterOutput, 2 * count, 2 * count, data.size)
