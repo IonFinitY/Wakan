@@ -431,7 +431,19 @@ fun WakanVideoControls(
                         modifier =
                             Modifier
                                 .focusRequester(playFocus)
-                                .tvFocusHighlight(CircleShape)
+                                // Alone in its row (a film), the arrows would leave for the nearest button, the top
+                                // bar's: they move through the video instead, as on the picture, and Play stays chosen.
+                                .onPreviewKeyEvent { key ->
+                                    val side =
+                                        when (key.nativeKeyEvent.keyCode) {
+                                            KeyEvent.KEYCODE_DPAD_LEFT -> -1
+                                            KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+                                            else -> return@onPreviewKeyEvent false
+                                        }
+                                    if (target.hasSkipButtons) return@onPreviewKeyEvent false
+                                    if (key.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) seek(side)
+                                    true
+                                }.tvFocusHighlight(CircleShape)
                                 .size(64.dp)
                                 .background(Color.Black.copy(alpha = 0.35f), CircleShape),
                     ) {
