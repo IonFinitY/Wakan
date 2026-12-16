@@ -72,8 +72,10 @@ import com.metrolist.shared.generated.resources.wakan_conn_tv_choose
 import com.metrolist.shared.generated.resources.wakan_conn_tv_disconnect
 import com.metrolist.shared.generated.resources.wakan_conn_tv_iptv_on
 import com.metrolist.shared.generated.resources.wakan_conn_tv_iptv_phone
+import com.metrolist.shared.generated.resources.wakan_conn_tv_iptv_tv
 import com.metrolist.shared.generated.resources.wakan_conn_tv_music_on
 import com.metrolist.shared.generated.resources.wakan_conn_tv_music_phone
+import com.metrolist.shared.generated.resources.wakan_conn_tv_music_tv
 import com.metrolist.shared.generated.resources.wakan_conn_tv_title
 import com.metrolist.shared.generated.resources.wakan_connections_menu_desc
 import com.metrolist.shared.generated.resources.wakan_connections_title
@@ -292,14 +294,14 @@ private fun TvCard() {
             if (castDevice != null) {
                 stringResource(Res.string.wakan_conn_tv_music_on, castDevice.name)
             } else {
-                stringResource(Res.string.wakan_conn_tv_music_phone)
+                stringResource(if (LocalIsTv.current) Res.string.wakan_conn_tv_music_tv else Res.string.wakan_conn_tv_music_phone)
             },
             on = castDevice != null,
         )
         if (hasIptv || iptvTv != null) {
             StateLine(
                 iptvTv?.let { stringResource(Res.string.wakan_conn_tv_iptv_on, it.name) }
-                    ?: stringResource(Res.string.wakan_conn_tv_iptv_phone),
+                    ?: stringResource(if (LocalIsTv.current) Res.string.wakan_conn_tv_iptv_tv else Res.string.wakan_conn_tv_iptv_phone),
                 on = iptvTv != null,
             )
         }
