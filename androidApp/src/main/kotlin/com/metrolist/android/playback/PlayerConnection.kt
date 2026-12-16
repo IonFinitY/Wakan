@@ -1,5 +1,6 @@
 package com.metrolist.android.playback
 
+import com.metrolist.shared.wakan.WakanBeat
 import com.metrolist.shared.wakan.WakanDjPlan
 import android.content.ComponentName
 import android.content.Context
@@ -17,6 +18,7 @@ import com.metrolist.android.deviceconnect.toDeviceConnectRepeatMode
 import com.metrolist.android.listentogether.AndroidListenTogetherManager
 import com.metrolist.android.models.decodePersistPlayerState
 import com.metrolist.shared.api.PlaylistPage
+import com.metrolist.shared.api.musicvideo.CounterpartPositionMap
 import com.metrolist.shared.cast.CastDevice
 import com.metrolist.shared.cast.CastState
 import com.metrolist.shared.deviceconnect.DcPlaybackAction
@@ -1275,6 +1277,12 @@ class PlayerConnection(
         blendMs: Long,
         dj: WakanDjPlan? = null,
     ): Boolean = musicService?.wakanBlendNow(blendMs, dj) == true
+
+    /** Wakan party's stage: the clip of [song] and the way from the song's time to the clip's; null when none. */
+    suspend fun wakanClip(song: SongItem): Pair<PlaybackResource, CounterpartPositionMap?>? = musicService?.wakanClip(song)
+
+    /** Wakan party mode: where the beats of the song playing fall; null when no clear beat. */
+    fun wakanBeat(hintBpm: Double?): WakanBeat? = musicService?.wakanBeat(hintBpm)
 
     /** Wakan party mode: keeps the party on the speaker while headphones pre-listen; null gives the choice back to Android. */
     fun setWakanPartyOutput(device: AudioDeviceInfo?) {

@@ -1,5 +1,6 @@
 package com.metrolist.android.playback
 
+import com.metrolist.shared.wakan.WakanBeat
 import com.metrolist.shared.wakan.WakanDjPlan
 import android.annotation.SuppressLint
 import android.app.KeyguardManager
@@ -88,7 +89,9 @@ import com.metrolist.innertubex.extraction.TokenProvider
 import com.metrolist.innertubex.extraction.strategy.PlaybackClientCatalog
 import com.metrolist.shared.BuildConfig
 import com.metrolist.shared.api.PlaylistPage
+import com.metrolist.shared.api.musicvideo.CounterpartPositionMap
 import com.metrolist.shared.api.musicvideo.MusicVideoResolver
+import com.metrolist.shared.api.musicvideo.MusicVideoResult
 import com.metrolist.shared.cast.CAST_TEMPORARY_FILE_PROFILE
 import com.metrolist.shared.cast.CastConnectionStatus
 import com.metrolist.shared.cast.CastDevice
@@ -120,6 +123,7 @@ import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.playback_unable_to_play_queued_track
 import com.metrolist.shared.generated.resources.search_no_results
 import com.metrolist.shared.model.RadioQueueChip
+import com.metrolist.shared.model.MUSIC_VIDEO_TYPE_OMV
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.canSwitchToAudioTrack
 import com.metrolist.shared.model.isLive
@@ -509,6 +513,39 @@ class MusicService :
         transitions.startAndroidCrossfade(blendMs, dj)
         return true
     }
+
+    /**
+     * Wakan party's stage: the clip of [song] (its own video, or its music video) and the way from the song's time
+     * to the clip's; null when it has none.
+     */
+    internal suspend fun wakanClip(song: SongItem): Pair<PlaybackResource, CounterpartPositionMap?>? {
+        val (videoSong, map) =
+            if (song.isVideoSong) {
+                song to null
+            } else {
+                when (val found = musicVideoResolver.resolveMusicVideo(song)) {
+                    is MusicVideoResult.Found ->
+                        (
+                            found.targetSong ?: SongItem(
+                                id = found.videoId,
+                                title = song.title,
+                                thumbnail = song.thumbnail,
+                                artists = song.artists,
+                                album = null,
+                                duration = song.duration,
+                                isExplicit = song.isExplicit,
+                                musicVideoType = MUSIC_VIDEO_TYPE_OMV,
+                            )
+                        ) to found.positionMap
+                    else -> return null
+                }
+            }
+        val resource = fetchPlaybackResource(videoSong, wantVideo = true).resource?.takeIf { it.hasVideo } ?: return null
+        return resource to map
+    }
+
+    /** Wakan party mode: where the beats of the song playing fall; null when no clear beat. */
+    internal fun wakanBeat(hintBpm: Double?): WakanBeat? = if (::player.isInitialized) player.wakanBeat(hintBpm) else null
 
     private val _repeatMode = MutableStateFlow(Player.REPEAT_MODE_OFF)
     val repeatMode: StateFlow<Int> = _repeatMode.asStateFlow()

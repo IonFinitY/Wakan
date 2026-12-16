@@ -177,6 +177,8 @@ object WakanTrackYear {
 
     // MusicBrainz asks for one call a second at most.
     private val SPACING = 1_100.milliseconds
+    private val BUSY_PAUSE = 1_500.milliseconds
+    private const val ATTEMPTS = 3
     private val pace = Mutex()
     private var lastCall: TimeMark? = null
 
@@ -190,6 +192,9 @@ object WakanTrackYear {
     }
 
     fun cached(song: SongItem): Int? = cache[song.id]?.takeIf { it > 0 }
+
+    /** Whether MusicBrainz was already asked about [song], even when it did not know. */
+    fun known(song: SongItem): Boolean = song.id in cache
 
     /** The first year of [song], null when unknown (also when MusicBrainz could not be asked). */
     suspend fun of(song: SongItem): Int? {
@@ -215,20 +220,27 @@ object WakanTrackYear {
         title: String,
         artist: String,
     ): Int {
-        pace.withLock {
-            lastCall?.let { delay((SPACING - it.elapsedNow()).coerceAtLeast(Duration.ZERO)) }
-            lastCall = TimeSource.Monotonic.markNow()
-        }
         val query = "recording:\"${title.replace("\"", "")}\" AND artist:\"${artist.replace("\"", "")}\""
-        val body =
-            client
-                .get("https://musicbrainz.org/ws/2/recording") {
-                    parameter("query", query)
-                    parameter("fmt", "json")
-                    parameter("limit", 25)
-                    header("User-Agent", "Wakan/14 (music player)")
-                }.bodyAsText()
-        val recordings = (json.parseToJsonElement(body) as? JsonObject)?.get("recordings") as? JsonArray ?: error("MusicBrainz answer")
+        // MusicBrainz often answers that it is busy: asked again a moment later, it answers.
+        var recordings: JsonArray? = null
+        for (attempt in 0 until ATTEMPTS) {
+            if (attempt > 0) delay(BUSY_PAUSE)
+            pace.withLock {
+                lastCall?.let { delay((SPACING - it.elapsedNow()).coerceAtLeast(Duration.ZERO)) }
+                lastCall = TimeSource.Monotonic.markNow()
+            }
+            val body =
+                client
+                    .get("https://musicbrainz.org/ws/2/recording") {
+                        parameter("query", query)
+                        parameter("fmt", "json")
+                        parameter("limit", 25)
+                        header("User-Agent", "Wakan/14 (music player)")
+                    }.bodyAsText()
+            recordings = (json.parseToJsonElement(body) as? JsonObject)?.get("recordings") as? JsonArray
+            if (recordings != null) break
+        }
+        if (recordings == null) error("MusicBrainz busy")
         val wanted = fold(title)
         return recordings
             .mapNotNull { it as? JsonObject }

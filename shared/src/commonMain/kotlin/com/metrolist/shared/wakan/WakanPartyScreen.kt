@@ -68,6 +68,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -183,6 +184,7 @@ import com.metrolist.shared.ui.icons.materialSymbol
 import com.metrolist.shared.ui.tv.RequestTvFocus
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import sh.calvin.reorderable.ReorderableColumn
@@ -193,6 +195,9 @@ import kotlin.time.Clock
 
 internal val PartyBackground = Brush.verticalGradient(listOf(Color(0xFF1A0B2E), Color(0xFF0B0B14)))
 internal val PartyAccent = Color(0xFFFFB627)
+
+/** How long the TV's controls stay without a key before the stage comes back. */
+private const val STAGE_IDLE_MS = 45_000L
 internal val PartyText = Color.White
 internal val PartyDim = Color.White.copy(alpha = 0.65f)
 internal val PartySurface = Color.White.copy(alpha = 0.08f)
@@ -256,10 +261,33 @@ private fun PartyContent() {
     val locked by WakanParty.locked.collectAsState()
     val leaveAsked by WakanParty.leaveAsked.collectAsState()
     val editing by WakanParty.editing.collectAsState()
-    BoxWithConstraints(Modifier.fillMaxSize().background(PartyBackground).safeDrawingPadding()) {
+    val isTv = LocalIsTv.current
+    val stage by WakanParty.stage.collectAsState()
+    val searchOpen by WakanParty.searchOpen.collectAsState()
+    val browseOpen by WakanParty.browseOpen.collectAsState()
+    // On a TV the party is shown on its stage, the controls a press of OK away.
+    LaunchedEffect(isTv) { WakanParty.stageWanted = isTv }
+    LaunchedEffect(running, isTv) { if (running && isTv) WakanParty.showStage(true) }
+    // Left alone on the controls, the TV goes back to the stage.
+    var keys by remember { mutableIntStateOf(0) }
+    LaunchedEffect(keys, isTv, running, stage, editing, searchOpen, browseOpen) {
+        if (!isTv || !running || stage || editing || searchOpen || browseOpen) return@LaunchedEffect
+        delay(STAGE_IDLE_MS)
+        WakanParty.showStage(true)
+    }
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .background(PartyBackground)
+            .onPreviewKeyEvent {
+                keys++
+                false
+            }.safeDrawingPadding(),
+    ) {
         // A computer or a tablet: what plays on one side, everything else on the other, nothing to scroll to.
         val wide = maxWidth >= WIDE_LAYOUT
         when {
+            running && isTv && stage && !editing -> StageView()
             locked -> LockedView()
             running && editing -> SetupView(wide)
             running && wide -> WideRunningView()

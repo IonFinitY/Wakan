@@ -12,6 +12,12 @@ package com.metrolist.shared.wakan
  * and swapped there ([bassSwap]), over [beats] beats. [outBpm] and [inBpm] are the tempos known of the two songs
  * (0 when unknown), to settle between a tempo and its double or half.
  */
+/** Where the beats of the song playing fall: [periodMs] apart, one at [anchorMs], both in ms of the song. */
+data class WakanBeat(
+    val periodMs: Double,
+    val anchorMs: Double,
+)
+
 data class WakanDjPlan(
     val beats: Int,
     val beatMatch: Boolean,
