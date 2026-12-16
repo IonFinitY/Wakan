@@ -85,6 +85,7 @@ fun SongMenu(
     trailingPrimaryActions: List<PlayerMenuAction> = emptyList(),
     showEditAction: Boolean = true,
     onHideFromLibrary: (() -> Unit)? = null,
+    additionalActions: List<PlayerMenuAction> = emptyList(),
 ) {
     val suggestedToHostText = stringResource(Res.string.suggested_to_host)
 
@@ -217,7 +218,7 @@ fun SongMenu(
                             onDismiss()
                         }
                     },
-                ),
+                ) + additionalActions,
         )
     if (showDetails) {
         SongDetailsSheet(song = song, onDismiss = onDismiss)

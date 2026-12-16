@@ -31,6 +31,7 @@ import com.metrolist.shared.generated.resources.cast_keep_app_open
 import com.metrolist.shared.generated.resources.listen_together
 import com.metrolist.shared.generated.resources.playback_pitch
 import com.metrolist.shared.generated.resources.playback_speed
+import com.metrolist.shared.generated.resources.remove_from_queue
 import com.metrolist.shared.generated.resources.sleep_timer
 import com.metrolist.shared.generated.resources.tempo_and_pitch
 import com.metrolist.shared.generated.resources.unavailable
@@ -58,6 +59,7 @@ import com.metrolist.shared.ui.menu.LyricsMenu
 import com.metrolist.shared.ui.menu.MediaDownloadState
 import com.metrolist.shared.ui.menu.MediaMenuSheetContent
 import com.metrolist.shared.ui.menu.equalizerMenuAction
+import com.metrolist.shared.ui.menu.listenTogetherMenuAction
 import com.metrolist.shared.ui.menu.rememberDeleteUploadAction
 import com.metrolist.shared.ui.menu.songMediaMenuModel
 import com.metrolist.shared.ui.menu.tempoPitchMenuAction
@@ -88,7 +90,6 @@ internal class MobilePlayerPlatform(
     @Composable
     override fun lyricsShareAction(viewModel: PlayerViewModel): ((String) -> Unit)? = shareLyrics(viewModel)
 
-    override val supportsPictureInPicture = false
     override val supportsVideoPlayback = true
     override val supportsCasting = supportsCasting || deviceConnect != null
 
@@ -122,20 +123,13 @@ internal class MobilePlayerPlatform(
         lightStatusBars: Boolean?,
     ) = Unit
 
-    override fun enterPictureInPicture(
-        isPlaying: Boolean,
-        hasVideo: Boolean,
-    ) = Unit
-
     @Composable
     override fun MusicVideoSurface(
         modifier: Modifier,
         cornerRadius: Dp,
         fillContainer: Boolean,
         showControls: Boolean,
-        useSurfaceView: Boolean,
         onFullscreenClick: (() -> Unit)?,
-        onPiPClick: (() -> Unit)?,
         showPlaceholder: Boolean,
     ) = MobileMusicVideoSurface(modifier, cornerRadius, fillContainer, showControls, onFullscreenClick)
 
@@ -462,7 +456,6 @@ internal class MobilePlayerPlatform(
     @Composable
     override fun QueueMenu(
         song: SongItem,
-        durationText: String?,
         isLiked: Boolean,
         onDismiss: () -> Unit,
         onRemoveFromQueue: (() -> Unit)?,
@@ -510,12 +503,14 @@ internal class MobilePlayerPlatform(
                         scope.launch { if (menuSheetState.hide()) showDetails = true }
                     },
                     onRemove = onRemoveFromQueue,
+                    removeLabel = stringResource(Res.string.remove_from_queue),
                     onGoToArtist = onGoToArtist,
                     onGoToAlbum = onGoToAlbum,
                     onAddToPlaylist = {
                         onDismiss()
                         onAddToPlaylist(listOf(song))
                     },
+                    additionalActions = listOfNotNull(listenTogetherMenuAction(onDismiss, onNavigateToListenTogether)),
                 ),
             )
         }

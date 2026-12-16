@@ -54,7 +54,6 @@ import com.metrolist.shared.model.RepeatMode
 import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
-import com.metrolist.shared.ui.sound.playMetroHonkIfEnabled
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import org.jetbrains.compose.resources.stringResource
 
@@ -74,7 +73,6 @@ fun VintagePlayerControls(
     text: VintagePlayerControlsText,
     isPlaying: Boolean,
     isLoading: Boolean,
-    honkOnTogglePlay: Boolean = true,
     onSkipPrevious: (() -> Unit)?,
     onTogglePlay: () -> Unit,
     onSkipNext: (() -> Unit)?,
@@ -180,7 +178,6 @@ fun VintagePlayerControls(
 
             IconButton(
                 onClick = {
-                    playMetroHonkIfEnabled(honkOnTogglePlay)
                     haptic.perform(hapticType)
                     onTogglePlay()
                 },
