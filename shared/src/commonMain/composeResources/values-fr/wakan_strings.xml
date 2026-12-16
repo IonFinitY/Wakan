@@ -266,6 +266,8 @@
     <string name="wakan_search_hint">Chercher de la musique</string>
     <string name="wakan_search_hint_videos">Chercher des vidéos</string>
     <string name="wakan_search_hint_tv">Chercher chaînes, films, séries</string>
+    <string name="wakan_search_start_videos">Tape un mot pour chercher des vidéos YouTube</string>
+    <string name="wakan_search_start_tv">Tape un mot pour chercher chaînes, films et séries</string>
     <string name="wakan_search_hint_all">Chercher musique, vidéos et TV</string>
     <string name="wakan_search_hint_all_no_tv">Chercher musique et vidéos</string>
     <string name="wakan_search_all">Tout</string>
