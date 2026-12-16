@@ -113,6 +113,13 @@ import com.metrolist.shared.generated.resources.wakan_party_ahead
 import com.metrolist.shared.generated.resources.wakan_party_ahead_desc
 import com.metrolist.shared.generated.resources.wakan_party_apply
 import com.metrolist.shared.generated.resources.wakan_party_avoid
+import com.metrolist.shared.generated.resources.wakan_party_eras
+import com.metrolist.shared.generated.resources.wakan_party_eras_desc
+import com.metrolist.shared.generated.resources.wakan_party_want
+import com.metrolist.shared.generated.resources.wakan_party_want_desc
+import com.metrolist.shared.generated.resources.wakan_party_leave_save
+import com.metrolist.shared.generated.resources.wakan_party_leave_save_desc
+import com.metrolist.shared.generated.resources.wakan_party_evening_title
 import com.metrolist.shared.generated.resources.wakan_party_avoid_desc
 import com.metrolist.shared.generated.resources.wakan_party_change
 import com.metrolist.shared.generated.resources.wakan_party_dislike
@@ -179,6 +186,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import sh.calvin.reorderable.ReorderableColumn
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.number
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Clock
 
 internal val PartyBackground = Brush.verticalGradient(listOf(Color(0xFF1A0B2E), Color(0xFF0B0B14)))
 internal val PartyAccent = Color(0xFFFFB627)
@@ -257,13 +268,39 @@ private fun PartyContent() {
         }
     }
     if (leaveAsked) {
+        // An evening with songs that played can be kept, under its date.
+        val canSave = remember { WakanParty.eveningSongs().isNotEmpty() }
+        val today = remember { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date }
+        val eveningTitle =
+            stringResource(
+                Res.string.wakan_party_evening_title,
+                "${today.day.toString().padStart(2, '0')}/${today.month.number.toString().padStart(2, '0')}",
+            )
         AlertDialog(
             onDismissRequest = { WakanParty.askLeave(false) },
             title = { Text(stringResource(Res.string.wakan_party_leave)) },
-            text = { Text(stringResource(Res.string.wakan_party_leave_desc)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(Res.string.wakan_party_leave_desc))
+                    if (canSave) Text(stringResource(Res.string.wakan_party_leave_save_desc))
+                }
+            },
             confirmButton = {
-                TextButton(onClick = { WakanParty.leave() }, modifier = Modifier.partyFocus(CircleShape)) {
-                    Text(stringResource(Res.string.wakan_party_leave_confirm))
+                Row {
+                    TextButton(onClick = { WakanParty.leave() }, modifier = Modifier.partyFocus(CircleShape)) {
+                        Text(stringResource(Res.string.wakan_party_leave_confirm))
+                    }
+                    if (canSave) {
+                        TextButton(
+                            onClick = {
+                                WakanParty.saveEvening(eveningTitle)
+                                WakanParty.leave()
+                            },
+                            modifier = Modifier.partyFocus(CircleShape),
+                        ) {
+                            Text(stringResource(Res.string.wakan_party_leave_save))
+                        }
+                    }
                 }
             },
             dismissButton = {
@@ -328,6 +365,8 @@ private fun SetupView(wide: Boolean) {
             }
     val busy by WakanParty.busy.collectAsState()
     val running by WakanParty.running.collectAsState()
+    val eras by WakanParty.eras.collectAsState()
+    val styles by WakanParty.wantedGenres.collectAsState()
     var playlist by remember { mutableStateOf(WakanParty.playlist.value) }
     var mix by remember { mutableStateOf(WakanParty.mix.value) }
     // With a playlist, the DJ opens with one of its songs unless the host picks one.
@@ -351,7 +390,8 @@ private fun SetupView(wide: Boolean) {
     val startButton: @Composable () -> Unit = {
         Button(
             onClick = { WakanParty.start(seed, kind, moment, playlist, mix) },
-            enabled = (seed != null || playlist != null) && !busy && WakanParty.deck != null,
+            // A decade or a style is enough: the DJ opens with one of its hits.
+            enabled = (seed != null || playlist != null || eras.isNotEmpty() || styles.isNotEmpty()) && !busy && WakanParty.deck != null,
             modifier =
                 Modifier
                     .fillMaxWidth()
@@ -431,6 +471,8 @@ private fun SetupView(wide: Boolean) {
                 seedPicked++
             })
         }
+        item { EraSection() }
+        item { WantSection() }
         item { AvoidSection() }
         // On a big screen the button stays in view below the column, however long the results.
         if (!wide) item { startButton() }
@@ -1364,6 +1406,46 @@ private fun SearchBlock(
 
 /** The styles the DJ keeps out, saved for the next parties. */
 @OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EraSection() {
+    val chosen by WakanParty.eras.collectAsState()
+    SectionTitle(stringResource(Res.string.wakan_party_eras), stringResource(Res.string.wakan_party_eras_desc))
+    FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        WakanPartyEra.entries.forEach { era ->
+            val on = era in chosen
+            FilterChip(
+                selected = on,
+                onClick = { WakanParty.setEra(era, !on) },
+                label = { Text(stringResource(era.label)) },
+                modifier = Modifier.partyFocus(RoundedCornerShape(8.dp)),
+            )
+        }
+    }
+}
+
+@Composable
+private fun WantSection() {
+    val chosen by WakanParty.wantedGenres.collectAsState()
+    SectionTitle(stringResource(Res.string.wakan_party_want), stringResource(Res.string.wakan_party_want_desc))
+    FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        WakanPartyGenre.wanted.forEach { genre ->
+            val on = genre.deezerId in chosen
+            FilterChip(
+                selected = on,
+                onClick = { WakanParty.setWanted(genre, !on) },
+                label = { Text(stringResource(genre.label)) },
+                modifier = Modifier.partyFocus(RoundedCornerShape(8.dp)),
+            )
+        }
+    }
+}
+
 @Composable
 private fun AvoidSection() {
     val avoided by WakanParty.avoidedGenres.collectAsState()

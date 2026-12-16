@@ -4,6 +4,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import com.metrolist.shared.deviceconnect.DcLocalPlaybackState
 import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.wakan.WakanDjPlan
 import com.metrolist.shared.playback.MusicQueueSnapshot
 import com.metrolist.shared.playback.MusicQueueState
 import com.metrolist.shared.playback.PlaybackFailure
@@ -115,6 +116,16 @@ interface AndroidPlaybackPlayer {
     fun setTransitionVolume(level: Float)
 
     fun setNextVolume(level: Float)
+
+    /**
+     * Wakan party DJ: before a mix is heard, reads the beats of both songs and plays the coming one (still silent)
+     * at the speed and on the beats of the one playing. The beat, in ms as heard, when they are matched (the mix then
+     * keeps them so); null when they cannot be.
+     */
+    suspend fun wakanDjPrepare(plan: WakanDjPlan): Double? = null
+
+    /** Wakan party DJ: the next fade is a DJ's mix (beats kept matched, bass swapped in the middle) when [plan] is set. */
+    fun wakanDjMixNext(plan: WakanDjPlan?) {}
 
     fun setCrossfadeVolumes(
         outgoingLevel: Float,

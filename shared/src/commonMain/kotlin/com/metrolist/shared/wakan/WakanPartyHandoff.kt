@@ -21,6 +21,11 @@ data class WakanPartyHandoff(
     val dropped: List<String> = emptyList(),
     val chosenByDj: List<String> = emptyList(),
     val avoidedGenres: List<Int> = emptyList(),
+    val wantedGenres: List<Int> = emptyList(),
+    /** The decades kept to, by their first year. */
+    val eras: List<Int> = emptyList(),
+    /** Songs of those decades and styles, found by the phone. */
+    val theme: List<SongItem> = emptyList(),
     val current: SongItem? = null,
     val positionMs: Long = 0L,
     val playing: Boolean = true,

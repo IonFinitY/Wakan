@@ -376,6 +376,27 @@
     <string name="wakan_party_genre_classical">Classique</string>
     <string name="wakan_party_genre_country">Country</string>
     <string name="wakan_party_genre_kids">Enfants</string>
+    <string name="wakan_party_genre_pop">Pop</string>
+    <string name="wakan_party_genre_french">Variété française</string>
+    <string name="wakan_party_genre_soul">Soul / Funk</string>
+    <string name="wakan_party_want">Style</string>
+    <string name="wakan_party_want_desc">Le DJ reste dans ces styles. Aucun pour tous les styles.</string>
+    <string name="wakan_party_eras">Époque</string>
+    <string name="wakan_party_eras_desc">Une ou plusieurs : les années 80 et 90, de 2000 à 2020… Aucune pour toutes les époques.</string>
+    <string name="wakan_party_era_60">Années 60</string>
+    <string name="wakan_party_era_70">Années 70</string>
+    <string name="wakan_party_era_80">Années 80</string>
+    <string name="wakan_party_era_90">Années 90</string>
+    <string name="wakan_party_era_2000">Années 2000</string>
+    <string name="wakan_party_era_2010">Années 2010</string>
+    <string name="wakan_party_era_2020">Années 2020</string>
+    <plurals name="wakan_party_evening_songs">
+        <item quantity="one">%1$d morceau</item>
+        <item quantity="other">%1$d morceaux</item>
+    </plurals>
+    <string name="wakan_party_evening_title">Soirée du %1$s</string>
+    <string name="wakan_party_leave_save">Enregistrer et quitter</string>
+    <string name="wakan_party_leave_save_desc">« Enregistrer » garde les morceaux de la soirée dans « Ta playlist », pour la rejouer une prochaine fois.</string>
     <string name="wakan_party_find">Chercher un morceau</string>
     <string name="wakan_party_add">Ajouter</string>
     <string name="wakan_party_add_end">À la fin de la liste</string>

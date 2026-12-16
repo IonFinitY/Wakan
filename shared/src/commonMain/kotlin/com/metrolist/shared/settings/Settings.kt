@@ -782,6 +782,15 @@ class Settings(
     // Wakan party mode: Deezer genre ids the DJ never picks, comma-separated.
     var wakanPartyAvoidGenres by preference("")
 
+    // Wakan party mode: the styles (Deezer genre ids) and decades (first year) the DJ keeps to, comma-separated.
+    var wakanPartyWantGenres by preference("")
+    var wakanPartyEras by preference("")
+
+    // Wakan party mode: what the DJ learnt of the host's taste, the evenings they saved, and songs' first years.
+    var wakanPartyTaste by preference("")
+    var wakanPartyEvenings by preference("")
+    var wakanPartyYears by preference("")
+
     // Wakan party mode: the host's playlist ("id<TAB>title", empty for none) and how the DJ uses it.
     var wakanPartyPlaylist by preference("")
     var wakanPartyMix by preference("")

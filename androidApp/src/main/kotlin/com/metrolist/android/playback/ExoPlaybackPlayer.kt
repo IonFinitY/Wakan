@@ -51,6 +51,8 @@ import androidx.media3.exoplayer.util.EventLogger
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ExtractorsFactory
 import com.metrolist.android.BuildConfig
+import com.metrolist.android.wakan.WakanDjMixer
+import com.metrolist.android.wakan.WakanDjProcessor
 import com.metrolist.android.wakan.WakanStallLogger
 import com.metrolist.android.wakan.eq.DeviceSoundAudioProcessor
 import com.metrolist.innertubex.extraction.generateClientPlaybackNonce
@@ -97,6 +99,7 @@ import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.ui.sound.MetroEasterEggState
 import com.metrolist.shared.utils.normalizePlaybackTempo
+import com.metrolist.shared.wakan.WakanDjPlan
 import com.metrolist.shared.wakan.eq.DeviceSoundProfiles
 import com.metrolist.shared.wakan.remaster.RemasterSetting
 import com.metrolist.shared.youtube.benchmark.PlaybackBenchmarkPlayer
@@ -144,7 +147,10 @@ import java.io.IOException
 import java.util.WeakHashMap
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val PREPARATION_TIMEOUT_MS = 15_000L
@@ -180,6 +186,15 @@ private const val SWITCH_RETARGET_THRESHOLD_MS = 100L
 private const val MAX_SWITCH_RETARGETS = 3
 private const val STATE_UPDATE_INTERVAL_MS = 100L
 private const val FADE_OUT_UPDATE_INTERVAL_MS = 20L
+
+// Wakan party DJ: how long the coming song is heard (silent) before its beats are read, how long the matching may
+// take, how much of each song the beats are read from, and the return to normal speed after a mix.
+private const val DJ_HEAR_FIRST_MS = 4_000L
+private const val DJ_PREPARE_MAX_MS = 14_000L
+private const val DJ_OUT_WINDOW_MS = 10_000L
+private const val DJ_IN_WINDOW_MS = 6_000L
+private const val DJ_GLIDE_MS = 12_000L
+private const val DJ_GLIDE_STEP_MS = 150L
 private const val FADE_OUT_STALL_TIMEOUT_MS = 1_000L
 
 internal fun queuePlaybackSongToRetry(
@@ -431,6 +446,20 @@ class ExoPlaybackPlayer(
             .build()
     private val silenceSupport = mutableMapOf<ExoPlayer, SilenceSkippingSupport>()
     private val normalizationProcessors = WeakHashMap<ExoPlayer, NormalizationAudioProcessor>()
+
+    // Wakan party DJ: each player's hands (bass, beats), the mix to come and the one being heard.
+    private val djProcessors = WeakHashMap<ExoPlayer, WakanDjProcessor>()
+    private var djPending: WakanDjPlan? = null
+    private var djMixer: WakanDjMixer? = null
+    private var djFade: DjFade? = null
+    private var djGlideJob: Job? = null
+
+    private class DjFade(
+        val plan: WakanDjPlan,
+        val mixer: WakanDjMixer?,
+    ) {
+        var lastLookMs = 0L
+    }
     private val audioTrackConfigurations = WeakHashMap<ExoPlayer, AudioTrackConfig>()
     private val playerInstanceIds = WeakHashMap<Player, Long>()
     private val pendingVolumeLogs = mutableMapOf<Player, Job>()
@@ -463,6 +492,7 @@ class ExoPlaybackPlayer(
         // Wakan: the equalizer per device applies the normalization boost, so the limiter comes last.
         val normalization = NormalizationAudioProcessor(appliesBoost = false) { it.normalizationGain().coerceAtLeast(1f) }
         val deviceSound = DeviceSoundAudioProcessor(boost = { normalization.streamBoost }, remaster = RemasterSetting::intensity)
+        val dj = WakanDjProcessor()
         lateinit var createdPlayer: ExoPlayer
         var routeObserved = false
         val silence =
@@ -470,6 +500,7 @@ class ExoPlaybackPlayer(
                 context,
                 normalization,
                 deviceSound,
+                dj,
                 onAudioOutputEvent = { event, details ->
                     scope.launch {
                         recordPlaybackState(
@@ -516,6 +547,7 @@ class ExoPlaybackPlayer(
                         Player.REPEAT_MODE_OFF
                     }
                 normalizationProcessors[this] = normalization
+                djProcessors[this] = dj
                 silenceSupport[this] = silence
                 silence.attach(this)
                 val player = this
@@ -2774,6 +2806,9 @@ class ExoPlaybackPlayer(
         // Snapshot the outgoing cache entry before the incoming track takes ownership; the tail keeps its source open.
         sabrPlaybackCache.release(outgoingAudioSource)
         if (keepOutgoingTail) {
+            djFade = djPending?.let { plan -> DjFade(plan, djMixer?.takeIf { plan.beatMatch }) }
+            // The bass of the incoming song waits for the middle of the mix.
+            if (djFade?.plan?.bassSwap == true) djProcessors[candidate]?.bass = 0f
             fadingOut =
                 FadingOutPlayer(
                     player = previous,
@@ -2922,7 +2957,9 @@ class ExoPlaybackPlayer(
                 finishFadingOut()
                 return
             }
-            val (outgoingGain, incomingGain) = playbackCrossfadeGains(progress)
+            val dj = djFade
+            val (outgoingGain, incomingGain) = if (dj != null) djCrossfadeGains(progress) else playbackCrossfadeGains(progress)
+            if (dj != null) djMixStep(dj, tail, progress, nowMs)
             tail.gain = outgoingGain
             transitionGain = incomingGain
             applyPlaybackGains()
@@ -2938,8 +2975,129 @@ class ExoPlaybackPlayer(
         }
     }
 
+    /**
+     * A DJ's faders: the incoming song comes up over the first half while the other stays full, then the other goes
+     * down over the second half. Their bass is swapped in the middle, so the two never pile up.
+     */
+    private fun djCrossfadeGains(progress: Float): Pair<Float, Float> {
+        val p = progress.coerceIn(0f, 1f)
+        val incoming = sin(minOf(1f, 2f * p) * (PI.toFloat() / 2f))
+        val outgoing = cos(maxOf(0f, 2f * p - 1f) * (PI.toFloat() / 2f))
+        return outgoing to incoming
+    }
+
+    private fun djMixStep(
+        dj: DjFade,
+        tail: FadingOutPlayer,
+        progress: Float,
+        nowMs: Long,
+    ) {
+        if (dj.plan.bassSwap) {
+            val swapped = progress >= 0.5f
+            djProcessors[exo]?.bass = if (swapped) 1f else 0f
+            djProcessors[tail.player]?.bass = if (swapped) 0f else 1f
+        }
+        // Sync: the incoming song is kept on the outgoing beats for the whole mix.
+        val mixer = dj.mixer ?: return
+        if (nowMs - dj.lastLookMs < WakanDjMixer.LOOK_EVERY_MS) return
+        dj.lastLookMs = nowMs
+        val outDj = djProcessors[tail.player] ?: return
+        val inDj = djProcessors[exo] ?: return
+        val outGrid = outDj.grid(dj.plan.outBpm.takeIf { it > 0 }, DJ_OUT_WINDOW_MS)
+        val inGrid = inDj.grid(outGrid?.bpm, DJ_IN_WINDOW_MS)
+        val speed =
+            mixer.look(
+                outGrid,
+                inGrid,
+                tail.positionMs().toDouble(),
+                exo.currentPosition.toDouble(),
+                tail.player.playbackParameters.speed.toDouble(),
+            ) ?: return
+        setPlaybackParameters(exo, PlaybackParameters(speed.toFloat(), currentTempoPitch().pitch))
+    }
+
+    /** After a mix, the song that came in goes back to its own tempo, slowly enough for no one to hear it. */
+    private fun djGlideHome() {
+        djGlideJob?.cancel()
+        val player = exo
+        val from = player.playbackParameters.speed
+        val home = currentTempoPitch()
+        if (abs(from - home.speed) < 0.001f) return
+        djGlideJob =
+            scope.launch {
+                val steps = (DJ_GLIDE_MS / DJ_GLIDE_STEP_MS).toInt()
+                for (step in 1..steps) {
+                    delay(DJ_GLIDE_STEP_MS)
+                    if (exo !== player || djFade != null) return@launch
+                    val speed = from + (home.speed - from) * step / steps
+                    setPlaybackParameters(player, PlaybackParameters(speed, currentTempoPitch().pitch))
+                }
+            }
+    }
+
+    override fun wakanDjMixNext(plan: WakanDjPlan?) {
+        djPending = plan
+        if (plan == null) djMixer = null
+    }
+
+    override suspend fun wakanDjPrepare(plan: WakanDjPlan): Double? {
+        djGlideJob?.cancel()
+        djMixer = null
+        val incoming = nextPlayer ?: return null
+        val outDj = djProcessors[exo] ?: return null
+        val inDj = djProcessors[incoming] ?: return null
+        val mixer = WakanDjMixer(plan)
+        val pitch = currentTempoPitch().pitch
+        val started = SystemClock.elapsedRealtime()
+        while (SystemClock.elapsedRealtime() - started < DJ_PREPARE_MAX_MS) {
+            delay(WakanDjMixer.LOOK_EVERY_MS)
+            if (nextPlayer !== incoming || !exo.isPlaying) break
+            if (inDj.heardMs() < DJ_HEAR_FIRST_MS) continue
+            val outGrid = outDj.grid(plan.outBpm.takeIf { it > 0 }, DJ_OUT_WINDOW_MS)
+            val inGrid = inDj.grid(outGrid?.bpm ?: plan.inBpm.takeIf { it > 0 }, DJ_IN_WINDOW_MS)
+            val speed =
+                mixer.look(
+                    outGrid,
+                    inGrid,
+                    exo.currentPosition.toDouble(),
+                    incoming.currentPosition.toDouble(),
+                    exo.playbackParameters.speed.toDouble(),
+                ) ?: continue
+            setPlaybackParameters(incoming, PlaybackParameters(speed.toFloat(), pitch))
+            // Matched, and the song playing at the bar the mix starts on: it is heard from here.
+            if (mixer.locked && exo.currentPosition >= plan.startAtMs) {
+                djMixer = mixer
+                PlaybackEventLog.info(
+                    PlaybackEventKind.PLAYER,
+                    "Wakan DJ beats matched.",
+                    details =
+                        mapOf(
+                            "outBpm" to "%.2f".format(mixer.outGrid?.bpm ?: 0.0),
+                            "speed" to "%.4f".format(speed),
+                            "errorMs" to "%.1f".format(mixer.errorMs),
+                            "afterMs" to (SystemClock.elapsedRealtime() - started).toString(),
+                        ),
+                )
+                return mixer.outGrid?.periodMs?.div(exo.playbackParameters.speed)
+            }
+        }
+        // Not matched: the incoming song at its own tempo, mixed without the sync.
+        if (nextPlayer === incoming) setPlaybackParameters(incoming, currentTempoPitch())
+        PlaybackEventLog.info(
+            PlaybackEventKind.PLAYER,
+            "Wakan DJ beats not matched.",
+            details = mapOf("errorMs" to "%.1f".format(mixer.errorMs), "factor" to (mixer.tempoFactor?.let { "%.4f".format(it) } ?: "none")),
+        )
+        return null
+    }
+
     private fun finishFadingOut() {
         val tail = fadingOut ?: return
+        if (djFade != null) {
+            djFade = null
+            djProcessors[exo]?.bass = 1f
+            djGlideHome()
+        }
         // The cache entry was snapshotted at promotion; the fade-out time and a download finished during it still count.
         sabrPlaybackCache.completeReleased(tail.audioSource, tail.stopSampling())
         fadingOut = null
