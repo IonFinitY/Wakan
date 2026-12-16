@@ -219,6 +219,9 @@ interface WakanPartyDeck {
         dj: WakanDjPlan? = null,
     ): Boolean = false
 
+    /** The beats of the song playing as heard, for the TV's stage to pulse on; null when the platform cannot tell. */
+    suspend fun beat(hintBpm: Double?): WakanBeat? = null
+
     /** How long before a DJ's mix is heard the platform starts matching the beats; 0 when it cannot. */
     val djPrepareMs: Long get() = 0L
 
@@ -299,6 +302,11 @@ object WakanParty {
     private const val MIN_SECONDS = 90L
     private const val MAX_SECONDS = 9 * 60L
     private const val MAX_CHECKED = 40
+
+    // MusicBrainz lookups in one pick at most: one a second, so a pick never waits long.
+    private const val YEARS_ASKED = 3
+    private const val NOT_IN_ERA = -1
+    private const val YEARS_WANTED = 200
     private const val DJ_MIX_BEATS = 16
 
     // The host's taste: how much liked and skipped songs weigh, and how often a liked one comes back.
@@ -395,6 +403,13 @@ object WakanParty {
     /** Songs of the chosen decades and styles, found on YouTube Music: they lead the DJ's radios into them. */
     private var theme: List<SongItem> = emptyList()
     private var themeJob: Job? = null
+
+    /**
+     * Songs whose year the DJ will want to know, looked up on MusicBrainz in the background (one a second) while
+     * the songs play: by the next pick, its candidates' decades are known.
+     */
+    private val yearsWanted = ArrayDeque<SongItem>()
+    private var yearsJob: Job? = null
 
     /** The evening's songs as they played, the skipped ones left out: what « Enregistrer la soirée » keeps. */
     private val playedOrder = mutableListOf<SongItem>()
@@ -593,7 +608,31 @@ object WakanParty {
         if (asked && mutableBrowseOpen.value) return openBrowse(false)
         if (asked && mutablePickingPlaylist.value) return pickPlaylist(false)
         if (asked && mutableEditing.value) return editEvening(false)
+        // On a TV, the controls go back to the stage before anything is asked.
+        if (asked && stageWanted && mutableRunning.value && !mutableStage.value) return showStage(true)
         mutableLeaveAsked.value = asked && !mutableLocked.value
+    }
+
+    /** Whether the screen has a stage (a TV): set by the screen. */
+    var stageWanted = false
+
+    private val mutableStage = MutableStateFlow(false)
+
+    /** The TV's stage is shown: the song playing, large and alive, instead of the party's controls. */
+    val stage: StateFlow<Boolean> = mutableStage.asStateFlow()
+
+    fun showStage(shown: Boolean) {
+        mutableStage.value = shown
+    }
+
+    private val mutableStageClip = MutableStateFlow(Settings.shared.wakanPartyStageClip)
+
+    /** The stage shows the song's clip (when it has one) rather than its living cover. */
+    val stageClip: StateFlow<Boolean> = mutableStageClip.asStateFlow()
+
+    fun setStageClip(clip: Boolean) {
+        mutableStageClip.value = clip
+        Settings.shared.wakanPartyStageClip = clip
     }
 
     private val mutableSearchOpen = MutableStateFlow(false)
@@ -672,8 +711,17 @@ object WakanParty {
                     val notAgain = if (restarting) played + dropped else emptySet()
                     val playing = session.currentSong.value?.takeIf { restarting }
                     val inOrder = playlist?.id?.startsWith(WakanSavedEvening.PREFIX) == true && mix == WakanPartyMix.MINE_ONLY
+                    // The song playing is only the screen's default start: off the chosen decades or styles, one of
+                    // theirs opens the evening instead.
+                    val fitting =
+                        seed?.takeUnless { song ->
+                            !restarting &&
+                                theme.isNotEmpty() &&
+                                song.id == session.currentSong.value?.id &&
+                                refine(listOf(song to 1.0), null, tempo = false).isEmpty()
+                        }
                     val opening =
-                        seed ?: playing
+                        fitting ?: playing
                             ?: songs.firstOrNull { inOrder && it.id !in notAgain }
                             ?: rankMine(null, notAgain, emptySet(), from = songs, moment = moment, tempoWeight = kind.tempoWeight)
                                 .firstOrNull()
@@ -1139,6 +1187,9 @@ object WakanParty {
         trackedKey = null
         themeJob?.cancel()
         themeJob = null
+        yearsJob?.cancel()
+        yearsJob = null
+        yearsWanted.clear()
         loopJob?.cancel()
         loopJob = null
         suggestionsJob?.cancel()
@@ -1268,7 +1319,7 @@ object WakanParty {
                 picksSinceLiked = if (WakanPartyMemory.isLiked(pick.id)) 0 else picksSinceLiked + 1
                 lastWasMine = pick.id in mineIds
                 chosenByDj += pick.id
-                deck.log("party dj adds ${pick.id} ${pick.title} after ${previous.title} (coming ${lined.size - 1})")
+                deck.log("party dj adds ${pick.id} ${pick.title} (${WakanTrackYear.cached(pick) ?: "?"}) after ${previous.title} (coming ${lined.size - 1})")
                 session.addToQueue(pick)
                 withTimeoutOrNull(5_000) { session.queueState.first { state -> state.entries.any { it.song.id == pick.id } } }
                 deck.prepare(pick)
@@ -1410,6 +1461,8 @@ object WakanParty {
         val inspiration =
             (mine.ifEmpty { likedFitting() }).filter { it.id != previous.id && it.id != mutableSeed.value?.id }.randomOrNull()
         val themed = theme.filter { it.id != previous.id }.randomOrNull()
+        // The decades' songs and the liked ones are the likeliest picks: their years are looked up meanwhile.
+        wantYears(theme + WakanPartyMemory.liked.take(LIKED_POOL))
         // A song from the phone has no radio on YouTube.
         val anchors =
             listOfNotNull(previous, mutableSeed.value?.takeIf { it.id != previous.id }, inspiration, themed)
@@ -1509,6 +1562,7 @@ object WakanParty {
         // Of the chosen style or decade as far as anyone can tell: only taken when no sure one is found.
         val unsure = mutableListOf<Triple<SongItem, Double, WakanTrackInfo>>()
         var checked = 0
+        var yearsAsked = 0
         while (kept.size < wanted && checked < candidates.size && checked < MAX_CHECKED) {
             val batch = candidates.subList(checked, minOf(candidates.size, checked + wanted))
             checked += batch.size
@@ -1519,9 +1573,13 @@ object WakanParty {
                 if (kept.size >= wanted || dancing || info.genres.any { it in avoided }) return@forEach
                 val styleKnown = wantedGenres.isEmpty() || info.genres.isNotEmpty()
                 if (wantedGenres.isNotEmpty() && info.genres.isNotEmpty() && info.genres.none { it in wantedGenres }) return@forEach
-                // The year last: MusicBrainz is asked once a second.
-                val year = if (eras.isEmpty()) null else WakanTrackYear.of(candidate.first)
-                if (year != null && eras.none { year in it.years }) return@forEach
+                // The year last: Deezer's album settles most songs, MusicBrainz (once a second) only a few.
+                val year =
+                    when {
+                        eras.isEmpty() -> null
+                        else -> eraYear(candidate.first, info, eras, asking = yearsAsked < YEARS_ASKED).also { if (it.asked) yearsAsked++ }.year
+                    }
+                if (year == NOT_IN_ERA || (year != null && eras.none { year in it.years })) return@forEach
                 val sure = styleKnown && (eras.isEmpty() || year != null)
                 (if (sure) kept else unsure) += Triple(candidate.first, candidate.second, info)
             }
@@ -1581,6 +1639,53 @@ object WakanParty {
         return WakanPartyMemory.liked
             .take(LIKED_POOL)
             .filter { song -> eras.isEmpty() || WakanTrackYear.cached(song)?.let { year -> eras.any { year in it.years } } == true }
+    }
+
+    /** Asks for [songs]' years in the background, before the others when [first]. */
+    private fun wantYears(
+        songs: List<SongItem>,
+        first: Boolean = false,
+    ) {
+        if (eras.value.isEmpty()) return
+        val fresh = songs.filterNot { song -> WakanTrackYear.known(song) || WakanLocalIds.isLocal(song.id) || yearsWanted.any { it.id == song.id } }
+        if (first) fresh.asReversed().forEach(yearsWanted::addFirst) else yearsWanted.addAll(fresh)
+        while (yearsWanted.size > YEARS_WANTED) yearsWanted.removeLast()
+        if (yearsJob?.isActive == true || !mutableRunning.value && startJob?.isActive != true) return
+        yearsJob =
+            scope.launch {
+                while (true) {
+                    val song = yearsWanted.removeFirstOrNull() ?: break
+                    if (eras.value.isEmpty()) break
+                    WakanTrackYear.of(song)
+                }
+            }
+    }
+
+    private class EraYear(
+        val year: Int?,
+        val asked: Boolean,
+    )
+
+    /**
+     * The song's first year as far as it matters for [eras]: [NOT_IN_ERA] when its Deezer album is older than them
+     * all (a song comes out on its album's year or before), else MusicBrainz's when known or [asking], else null.
+     * Deezer's album year alone never puts a song in a decade: it is often a reissue's or a best-of's.
+     */
+    private suspend fun eraYear(
+        song: SongItem,
+        info: WakanTrackInfo,
+        eras: Set<WakanPartyEra>,
+        asking: Boolean,
+    ): EraYear {
+        WakanTrackYear.cached(song)?.let { return EraYear(it, false) }
+        val albumYear = info.albumYear
+        if (albumYear > 0 && eras.none { it.years.first <= albumYear }) return EraYear(NOT_IN_ERA, false)
+        if (WakanTrackYear.known(song)) return EraYear(null, false)
+        if (!asking) {
+            wantYears(listOf(song), first = true)
+            return EraYear(null, false)
+        }
+        return EraYear(WakanTrackYear.of(song), true)
     }
 
     /** Songs of the chosen decades and styles, from YouTube Music's searches: the DJ's way into them. */
@@ -1654,6 +1759,7 @@ object WakanParty {
         themeJob =
             scope.launch {
                 theme = loadTheme()
+                wantYears(theme)
                 val eras = mutableEras.value
                 val styles = mutableWantedGenres.value
                 topUpLock.withLock {
@@ -1785,10 +1891,14 @@ object WakanParty {
     }
 }
 
-/** What Deezer knows of a song: its tempo (0 when unknown) and its styles (Deezer genre ids). */
+/**
+ * What Deezer knows of a song: its tempo (0 when unknown), its styles (Deezer genre ids) and the year of the
+ * album Deezer has it on (0 when unknown): the song came out that year or before, never after.
+ */
 internal data class WakanTrackInfo(
     val bpm: Double = 0.0,
     val genres: Set<Int> = emptySet(),
+    val albumYear: Int = 0,
 ) {
     companion object {
         private val client by lazy { createHttpClient() }
@@ -1886,15 +1996,18 @@ internal data class WakanTrackInfo(
             val details =
                 coroutineScope {
                     val bpm = async { trackId?.let { get("track/$it") }?.let { (it["bpm"] as? JsonPrimitive)?.doubleOrNull } ?: 0.0 }
+                    val album = async { albumId?.let { get("album/$it") } }
                     val genres =
-                        async {
-                            val album = albumId?.let { get("album/$it") }
-                            ((album?.get("genres") as? JsonObject)?.get("data") as? JsonArray)
-                                ?.mapNotNull { ((it as? JsonObject)?.get("id") as? JsonPrimitive)?.longOrNull?.toInt() }
-                                ?.toSet()
-                                .orEmpty()
-                        }
-                    WakanTrackInfo(bpm.await(), genres.await())
+                        ((album.await()?.get("genres") as? JsonObject)?.get("data") as? JsonArray)
+                            ?.mapNotNull { ((it as? JsonObject)?.get("id") as? JsonPrimitive)?.longOrNull?.toInt() }
+                            ?.toSet()
+                            .orEmpty()
+                    val year =
+                        (album.await()?.get("release_date") as? JsonPrimitive)
+                            ?.content
+                            ?.take(4)
+                            ?.toIntOrNull() ?: 0
+                    WakanTrackInfo(bpm.await(), genres, year)
                 }
             return details
         }

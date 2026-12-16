@@ -24,6 +24,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
@@ -50,6 +51,7 @@ import com.metrolist.android.wakan.eq.DeviceSoundOutputKinds
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.playback.PlayerSession
 import com.metrolist.shared.ui.LocalIsTv
+import com.metrolist.shared.wakan.LocalWakanPartyClip
 import com.metrolist.shared.wakan.WakanParty
 import com.metrolist.shared.wakan.WakanPartyDeck
 import com.metrolist.shared.wakan.WakanPartyPreview
@@ -73,6 +75,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.context.GlobalContext
 
@@ -187,6 +190,9 @@ private class AndroidPartyDeck(
     ) = connection.wakanBlendNow(blendMs, dj)
 
     override val djPrepareMs = DJ_PREPARE_LEAD_MS
+
+    // The beat is read from the last seconds of sound, off the main thread.
+    override suspend fun beat(hintBpm: Double?) = withContext(Dispatchers.Default) { connection.wakanBeat(hintBpm) }
 
     override val blends = true
 
@@ -552,6 +558,13 @@ fun WakanPartyHost(playerConnection: PlayerConnection?) {
             onDispose { view.keepScreenOn = false }
         }
         // The dialog sits outside the app's frame: it is told itself whether it is on a TV, for the remote's focus.
-        CompositionLocalProvider(LocalIsTv provides isTv) { WakanPartyActionsProvider { WakanPartyScreen() } }
+        // On a TV, the stage can show the song's clip.
+        val clip: (@Composable (SongItem, Modifier, (Boolean) -> Unit) -> Unit)? =
+            remember(playerConnection, isTv) {
+                if (isTv) { song, modifier, onShown -> WakanPartyClip(playerConnection, song, modifier, onShown) } else null
+            }
+        CompositionLocalProvider(LocalIsTv provides isTv, LocalWakanPartyClip provides clip) {
+            WakanPartyActionsProvider { WakanPartyScreen() }
+        }
     }
 }

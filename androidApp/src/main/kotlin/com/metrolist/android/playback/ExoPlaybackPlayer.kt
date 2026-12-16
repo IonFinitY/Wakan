@@ -99,6 +99,7 @@ import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.ui.sound.MetroEasterEggState
 import com.metrolist.shared.utils.normalizePlaybackTempo
+import com.metrolist.shared.wakan.WakanBeat
 import com.metrolist.shared.wakan.WakanDjPlan
 import com.metrolist.shared.wakan.eq.DeviceSoundProfiles
 import com.metrolist.shared.wakan.remaster.RemasterSetting
@@ -3035,6 +3036,12 @@ class ExoPlaybackPlayer(
             }
     }
 
+    override fun wakanBeat(hintBpm: Double?): WakanBeat? =
+        djProcessors[exo]
+            ?.grid(hintBpm?.takeIf { it > 0 }, DJ_OUT_WINDOW_MS)
+            ?.takeIf { it.confidence >= WakanDjMixer.MIN_CONFIDENCE }
+            ?.let { WakanBeat(it.periodMs, it.anchorMs) }
+
     override fun wakanDjMixNext(plan: WakanDjPlan?) {
         djPending = plan
         if (plan == null) djMixer = null
@@ -3076,6 +3083,7 @@ class ExoPlaybackPlayer(
                             "speed" to "%.4f".format(speed),
                             "errorMs" to "%.1f".format(mixer.errorMs),
                             "afterMs" to (SystemClock.elapsedRealtime() - started).toString(),
+                            "trail" to mixer.trail.joinToString(" "),
                         ),
                 )
                 return mixer.outGrid?.periodMs?.div(exo.playbackParameters.speed)
@@ -3086,7 +3094,12 @@ class ExoPlaybackPlayer(
         PlaybackEventLog.info(
             PlaybackEventKind.PLAYER,
             "Wakan DJ beats not matched.",
-            details = mapOf("errorMs" to "%.1f".format(mixer.errorMs), "factor" to (mixer.tempoFactor?.let { "%.4f".format(it) } ?: "none")),
+            details =
+                mapOf(
+                    "errorMs" to "%.1f".format(mixer.errorMs),
+                    "factor" to (mixer.tempoFactor?.let { "%.4f".format(it) } ?: "none"),
+                    "trail" to mixer.trail.joinToString(" "),
+                ),
         )
         return null
     }

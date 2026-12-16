@@ -27,6 +27,9 @@ internal class WakanDjMixer(
 
     private var steady = 0
 
+    /** Every look's gap, in ms, for the log: how the sync went. */
+    val trail = mutableListOf<Int>()
+
     /** Both songs' beats within [LOCKED_MS] at the last looks: the mix can be heard. */
     val locked get() = steady >= LOCKED_LOOKS
 
@@ -62,6 +65,7 @@ internal class WakanDjMixer(
         while (error > beat / 2) error -= beat
         while (error < -beat / 2) error += beat
         errorMs = error
+        trail += error.toInt()
         steady = if (abs(error) < LOCKED_MS) steady + 1 else 0
         // Late beats: a touch faster until they have caught up, over about a second.
         val correction = (error / CATCH_UP_MS).coerceIn(-MAX_CORRECTION, MAX_CORRECTION)
