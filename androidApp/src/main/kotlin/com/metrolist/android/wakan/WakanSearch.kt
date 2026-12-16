@@ -72,6 +72,8 @@ import com.metrolist.shared.generated.resources.wakan_search_hint
 import com.metrolist.shared.generated.resources.wakan_search_hint_all
 import com.metrolist.shared.generated.resources.wakan_search_hint_all_no_tv
 import com.metrolist.shared.generated.resources.wakan_search_hint_tv
+import com.metrolist.shared.generated.resources.wakan_search_start_tv
+import com.metrolist.shared.generated.resources.wakan_search_start_videos
 import com.metrolist.shared.generated.resources.wakan_search_hint_videos
 import com.metrolist.shared.generated.resources.wakan_search_music
 import com.metrolist.shared.generated.resources.wakan_search_music_error
@@ -151,6 +153,12 @@ fun wakanSearchText(text: SearchScreenText): SearchScreenText =
             ),
         contentText =
             text.contentText.copy(
+                startTypingToSearch =
+                    when (WakanSearch.filter) {
+                        WakanSearchType.VIDEOS -> stringResource(Res.string.wakan_search_start_videos)
+                        WakanSearchType.TV -> stringResource(Res.string.wakan_search_start_tv)
+                        else -> text.contentText.startTypingToSearch
+                    },
                 filterAll = stringResource(Res.string.wakan_search_filter_all_music),
                 filterVideos = stringResource(Res.string.wakan_search_filter_music_videos),
             ),
