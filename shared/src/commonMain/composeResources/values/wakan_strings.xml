@@ -229,8 +229,10 @@
     <string name="wakan_conn_tv_title">TV and Chromecast</string>
     <string name="wakan_conn_tv_music_on">Music and videos: on %1$s</string>
     <string name="wakan_conn_tv_music_phone">Music and videos: on this phone</string>
+    <string name="wakan_conn_tv_music_tv">Music and videos: on this TV</string>
     <string name="wakan_conn_tv_iptv_on">TV channels and films: on %1$s</string>
     <string name="wakan_conn_tv_iptv_phone">TV channels and films: on this phone</string>
+    <string name="wakan_conn_tv_iptv_tv">TV channels and films: on this TV</string>
     <string name="wakan_conn_tv_choose">Choose a TV</string>
     <string name="wakan_conn_tv_disconnect">Disconnect</string>
     <string name="wakan_conn_lt_off">Not in a room. Listen or watch together, each on their own phone.</string>
