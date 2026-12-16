@@ -442,7 +442,8 @@ private fun WakanResumeCardBody(
             fontWeight = FontWeight.Medium,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp),
+            // Off the card's rounded corners and the remote's outline, which are drawn over its edges.
+            modifier = Modifier.padding(start = 8.dp, top = 6.dp, end = 8.dp),
         )
         val details = listOfNotNull(item.subtitle, item.durationMs.takeIf { it > 0 }?.let { remaining(item.remainingMs) })
         if (details.isNotEmpty()) {
@@ -452,6 +453,7 @@ private fun WakanResumeCardBody(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
             )
         }
     }
