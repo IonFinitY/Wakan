@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -53,6 +54,7 @@ import com.metrolist.shared.generated.resources.wakan_retry
 import com.metrolist.shared.generated.resources.wakan_shorts
 import com.metrolist.shared.generated.resources.wakan_unsubscribe_confirm
 import com.metrolist.shared.generated.resources.wakan_unsubscribe_confirm_channel
+import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.wakan.WakanVideo
@@ -67,10 +69,14 @@ fun WakanVideoCard(
     modifier: Modifier = Modifier,
     badge: String? = null,
 ) {
+    // With a remote the card is one stop: its channel is reached from the video's page, not through two more
+    // stops inside each card.
+    val channelFocusable = !LocalIsTv.current
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
+                .tvFocusHighlight(RoundedCornerShape(12.dp))
                 .clickable(onClick = onClick)
                 .padding(bottom = 16.dp),
     ) {
@@ -83,6 +89,7 @@ fun WakanVideoCard(
                     modifier =
                         Modifier
                             .size(36.dp)
+                            .focusProperties { canFocus = channelFocusable }
                             .clickable(enabled = video.channelId != null && onChannelClick != null) {
                                 video.channelId?.let { onChannelClick?.invoke(it) }
                             },
@@ -105,7 +112,9 @@ fun WakanVideoCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier =
-                            Modifier.clickable(enabled = video.channelId != null && onChannelClick != null) {
+                            Modifier.focusProperties { canFocus = channelFocusable }.clickable(
+                                enabled = video.channelId != null && onChannelClick != null,
+                            ) {
                                 video.channelId?.let { onChannelClick?.invoke(it) }
                             },
                     )
@@ -126,6 +135,7 @@ fun WakanVideoRow(
         modifier =
             modifier
                 .fillMaxWidth()
+                .tvFocusHighlight(RoundedCornerShape(12.dp))
                 .clickable(onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
@@ -193,7 +203,7 @@ fun WakanShortTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.clickable(onClick = onClick)) {
+    Column(modifier.tvFocusHighlight(RoundedCornerShape(12.dp)).clickable(onClick = onClick)) {
         AsyncImage(
             url = short.thumbnail,
             contentDescription = short.title,

@@ -408,11 +408,15 @@ fun SearchScreen(
         }
     }
 
+    // Wakan: only when the query is submitted. Back on the results (from a video), the remote's place is given back,
+    // not cleared again.
+    var focusClearedForQuery by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(isQuerySubmitted) {
-        if (isQuerySubmitted) {
+        if (isQuerySubmitted && !focusClearedForQuery) {
             keyboardController?.hide()
             focusManager.clearFocus(force = true)
         }
+        focusClearedForQuery = isQuerySubmitted
     }
 
     Scaffold(

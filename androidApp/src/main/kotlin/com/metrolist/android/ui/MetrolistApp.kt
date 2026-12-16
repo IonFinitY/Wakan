@@ -1579,13 +1579,13 @@ fun MetrolistApp(
                                             AnimatedVisibility(
                                                 visible = shouldShowTopBar,
                                                 // Wakan: Down from the app bar's buttons goes into the page below, not to the
-                                                // side menu (the parts with tabs send their tabs down themselves).
+                                                // side menu (the parts with tabs also send their tabs down themselves).
                                                 modifier =
                                                     Modifier
                                                         .focusProperties {
                                                             onExit = {
                                                                 if (requestedFocusDirection == FocusDirection.Down &&
-                                                                    displayedTopBarRoute in setOf(Screen.Home, Screen.Library) &&
+                                                                    displayedTopBarRoute in setOf(Screen.Home, Screen.Library, Screen.Videos, Screen.Tv) &&
                                                                     useNavigationRail &&
                                                                     shouldShowNavigationBar
                                                                 ) {

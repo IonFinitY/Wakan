@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -40,10 +41,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,8 +67,10 @@ import com.metrolist.shared.generated.resources.wakan_subscriptions_title
 import com.metrolist.shared.generated.resources.wakan_video_library_sign_in
 import com.metrolist.shared.generated.resources.wakan_watch_later
 import com.metrolist.shared.generated.resources.wakan_your_playlists
+import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.wakan.WakanPlaylist
 import com.metrolist.shared.wakan.WakanVideo
 import com.metrolist.shared.wakan.WakanVideoPage
@@ -341,6 +346,7 @@ fun WakanFeedList(
     val listState = rememberLazyListState()
     val bottomInset = LocalMiniPlayerBottomInset.current
     val shelfShorts = rememberUnseenFirst(loader.shorts)
+    val columns = if (LocalIsTv.current) (LocalConfiguration.current.screenWidthDp / TV_CARD_MIN_WIDTH_DP).coerceAtLeast(2) else 1
     val nearEnd by remember {
         derivedStateOf {
             val info = listState.layoutInfo
@@ -363,13 +369,31 @@ fun WakanFeedList(
         ) {
             header?.invoke(this)
             if (showShorts) wakanShortsShelf(shelfShorts, onShortClick)
-            items(loader.videos, key = { it.id }) { video ->
-                WakanVideoCard(
-                    video = video,
-                    onClick = { onVideoClick(video) },
-                    onChannelClick = onChannelClick,
-                    badge = badge,
-                )
+            if (columns > 1) {
+                // On a TV, a whole-width card filled the screen: one video per press. Side by side, a few at a glance.
+                items(loader.videos.chunked(columns), key = { it.first().id }) { row ->
+                    Row(Modifier.fillMaxWidth()) {
+                        row.forEach { video ->
+                            WakanVideoCard(
+                                video = video,
+                                onClick = { onVideoClick(video) },
+                                onChannelClick = onChannelClick,
+                                badge = badge,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            } else {
+                items(loader.videos, key = { it.id }) { video ->
+                    WakanVideoCard(
+                        video = video,
+                        onClick = { onVideoClick(video) },
+                        onChannelClick = onChannelClick,
+                        badge = badge,
+                    )
+                }
             }
             when {
                 loader.isLoading -> {
@@ -479,6 +503,7 @@ private fun WakanLibraryRow(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .tvFocusHighlight(RoundedCornerShape(12.dp))
                 .clickable(onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
@@ -515,8 +540,25 @@ private fun WakanLibraryRow(
 /** Shorts not watched yet come first: the feeds keep offering the same ones for days. */
 @Composable
 private fun rememberUnseenFirst(shorts: List<WakanVideo>): List<WakanVideo> {
-    val seen by produceState(emptySet<String>(), shorts) { value = withContext(Dispatchers.IO) { WakanVideoHistory.seenShortIds() } }
-    return remember(shorts, seen) { shorts.sortedBy { it.id in seen } }
+    val seen by produceState<Set<String>?>(null, shorts) { value = withContext(Dispatchers.IO) { WakanVideoHistory.seenShortIds() } }
+    if (!LocalIsTv.current) return remember(shorts, seen) { shorts.sortedBy { it.id in seen.orEmpty() } }
+    // On a TV the shelf keeps the order it was shown in: back from a short, the one just watched is still under
+    // the remote instead of jumping to the end, which left the remote nowhere. Shorts loaded later come after.
+    var kept by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    val known = seen
+    val order =
+        remember(shorts, known, kept) {
+            val present = shorts.mapTo(HashSet()) { it.id }
+            val stay = kept.filter { it in present }
+            val staying = stay.toHashSet()
+            val added = shorts.filter { it.id !in staying }.let { new -> if (known == null) new else new.sortedBy { it.id in known } }
+            ArrayList(stay + added.map { it.id })
+        }
+    SideEffect { if (known != null && order != kept) kept = order }
+    return remember(shorts, order) {
+        val rank = order.withIndex().associate { (index, id) -> id to index }
+        shorts.sortedBy { rank[it.id] ?: Int.MAX_VALUE }
+    }
 }
 
 /** Shorts from the subscriptions feed and from as many home pages as needed, in a 2-column grid. */
@@ -556,7 +598,8 @@ private fun WakanShortsTab(
         modifier = Modifier.fillMaxSize(),
     ) {
         LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
+            // Two columns of upright tiles fill a phone; on a TV they would be taller than the screen.
+            columns = if (LocalIsTv.current) GridCells.Adaptive(TV_SHORT_TILE_WIDTH) else GridCells.Fixed(2),
             state = gridState,
             contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = bottomInset + 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -567,10 +610,10 @@ private fun WakanShortsTab(
                 WakanShortTile(short, onClick = { onShortClick(short, shorts) })
             }
             if (home.isLoading || subscriptions.isLoading) {
-                item(span = { GridItemSpan(2) }) { WakanLoading() }
+                item(span = { GridItemSpan(maxLineSpan) }) { WakanLoading() }
             } else if (shorts.isEmpty() && (home.hasLoaded || home.hasError)) {
                 // A first load that failed has loaded nothing: it is offered again, also to a remote.
-                item(span = { GridItemSpan(2) }) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     if (home.hasError) {
                         WakanRetry(stringResource(Res.string.wakan_load_error)) {
                             if (home.hasError) home.retry()
@@ -586,4 +629,6 @@ private fun WakanShortsTab(
 }
 
 private const val MIN_SHORTS = 24
+private const val TV_CARD_MIN_WIDTH_DP = 280
+private val TV_SHORT_TILE_WIDTH = 150.dp
 private const val MAX_HOME_PAGES_FOR_SHORTS = 6

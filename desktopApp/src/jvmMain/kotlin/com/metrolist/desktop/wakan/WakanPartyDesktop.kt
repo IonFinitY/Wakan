@@ -65,6 +65,9 @@ private class DesktopPartyDeck(
     override fun prepare(song: SongItem) = Unit
 
     override fun onActiveChanged(active: Boolean) = Unit
+
+    // Nothing played before the party: its last song leaves the mini-player instead of staying there paused.
+    override fun endWithoutMusic() = PlayerState.stop()
 }
 
 // The top of the party's own background: the band under the window's buttons runs into it without a seam.

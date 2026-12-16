@@ -244,6 +244,11 @@ interface WakanPartyDeck {
 
     /** The party mode starts or stops: the platform may route the speaker and the headphones apart. */
     fun onActiveChanged(active: Boolean)
+
+    /** The party ends with no music of before to give back: its last song stops (paused by default). */
+    fun endWithoutMusic() {
+        if (session.isPlaying.value) session.togglePlayPause()
+    }
 }
 
 /** What the headphones pre-listen plays, apart from the party. */
@@ -414,6 +419,7 @@ object WakanParty {
         mutableLeaveAsked.value = false
         mutableSearchOpen.value = false
         mutableBrowseOpen.value = false
+        mutablePickingPlaylist.value = false
         mutableOpen.value = false
         // The next party reads the host's playlists again: they may have changed meanwhile.
         playlistsCache = null
@@ -458,7 +464,7 @@ object WakanParty {
         musicBefore = null
         val session = deck.session
         if (before == null) {
-            if (session.isPlaying.value) session.togglePlayPause()
+            deck.endWithoutMusic()
             return
         }
         restoreJob?.cancel()
@@ -532,6 +538,8 @@ object WakanParty {
     val editing: StateFlow<Boolean> = mutableEditing.asStateFlow()
 
     fun editEvening(edit: Boolean) {
+        // The choices show again with the playlists' list closed.
+        mutablePickingPlaylist.value = false
         mutableEditing.value = edit && mutableRunning.value
     }
 
@@ -562,6 +570,7 @@ object WakanParty {
         if (asked && mutableSearchOpen.value) return openSearch(false)
         if (asked && mutableBrowsing.value != null) return browse(null)
         if (asked && mutableBrowseOpen.value) return openBrowse(false)
+        if (asked && mutablePickingPlaylist.value) return pickPlaylist(false)
         if (asked && mutableEditing.value) return editEvening(false)
         mutableLeaveAsked.value = asked && !mutableLocked.value
     }
@@ -585,6 +594,15 @@ object WakanParty {
     fun openBrowse(open: Boolean) {
         mutableBrowseOpen.value = open
         mutableBrowsing.value = null
+    }
+
+    private val mutablePickingPlaylist = MutableStateFlow(false)
+
+    /** The host's playlists listed among the evening's choices, to pick the evening's own: back closes the list first. */
+    val pickingPlaylist: StateFlow<Boolean> = mutablePickingPlaylist.asStateFlow()
+
+    fun pickPlaylist(picking: Boolean) {
+        mutablePickingPlaylist.value = picking
     }
 
     private val mutableBrowsing = MutableStateFlow<WakanPlaylist?>(null)

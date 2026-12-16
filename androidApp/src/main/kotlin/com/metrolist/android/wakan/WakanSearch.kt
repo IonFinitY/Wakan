@@ -401,12 +401,18 @@ private fun SearchFilterChips(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
     ) {
+        // With a remote the search starts on the mode it is in: OK there changes nothing by mistake, Up is the field.
+        val selectedFocus = remember { FocusRequester() }
+        RequestTvFocus(selectedFocus)
         WakanSearchType.entries.filter { it != WakanSearchType.ALL && (hasTv || it != WakanSearchType.TV) }.forEach { type ->
             FilterChip(
                 selected = type == selected,
                 onClick = { onSelect(type) },
                 label = { Text(stringResource(type.label)) },
-                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(8.dp)),
+                modifier =
+                    Modifier
+                        .then(if (type == selected) Modifier.focusRequester(selectedFocus) else Modifier)
+                        .tvFocusHighlight(RoundedCornerShape(8.dp)),
             )
         }
     }
@@ -453,13 +459,18 @@ private fun WakanSearchResults(
 
     if (type == WakanSearchType.VIDEOS) {
         val videos = viewModel.videos ?: return
-        WakanFeedList(
-            loader = videos,
-            onVideoClick = ::openVideo,
-            onShortClick = { openShort(it, videos.shorts) },
-            onChannelClick = { navigator.navigate(Screen.VideoChannel(it)) },
-            badge = stringResource(Res.string.wakan_type_video),
-        )
+        // On a TV the remote lands on the results once they are in, as with the other kinds.
+        val videoFocus = remember(query) { FocusRequester() }
+        RequestTvFocus(videoFocus, enabled = videos.videos.isNotEmpty() || videos.shorts.isNotEmpty())
+        Box(Modifier.fillMaxSize().focusRequester(videoFocus).focusGroup().focusRestorer()) {
+            WakanFeedList(
+                loader = videos,
+                onVideoClick = ::openVideo,
+                onShortClick = { openShort(it, videos.shorts) },
+                onChannelClick = { navigator.navigate(Screen.VideoChannel(it)) },
+                badge = stringResource(Res.string.wakan_type_video),
+            )
+        }
         return
     }
     val tv = viewModel.tv

@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,6 +35,7 @@ import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.focusOutline
 import com.metrolist.shared.wakan.LocalWakanTvFocusMemory
 import com.metrolist.shared.wakan.WakanTvFocusMemory
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
@@ -73,7 +75,13 @@ fun RequestTvFocus(
     val focusMemory = LocalWakanTvFocusMemory.current
     LaunchedEffect(isTv, enabled, focusRequester) {
         // Wakan: back on the screen, the element that was left takes the focus, not the first one.
-        if (focusMemory?.restoring == true || WakanTvFocusMemory.topBarKeepsFocus) focusRequested = true
+        if (isTv && focusMemory?.restoring == true) {
+            snapshotFlow { focusMemory.restoring }.first { !it }
+            // That element is gone (a watched short leaves the list): this one takes the focus, after the
+            // screen's generic first focus.
+            if (focusMemory.missed) repeat(3) { withFrameNanos { } } else focusRequested = true
+        }
+        if (WakanTvFocusMemory.topBarKeepsFocus) focusRequested = true
         if (isTv && enabled && !focusRequested) {
             withFrameNanos { }
             focusRequested = runCatching { focusRequester.requestFocus() }.getOrDefault(false)

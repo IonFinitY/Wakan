@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -78,6 +79,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
@@ -336,11 +338,27 @@ private fun SetupView(wide: Boolean) {
             WakanParty.moment.value.takeIf { it in WakanParty.kind.value.moments } ?: kind.moments.first(),
         )
     }
+    // With a remote, a song picked as the starting point leads straight to the button that starts the evening.
+    val isTv = LocalIsTv.current
+    val start = remember { FocusRequester() }
+    var seedPicked by remember { mutableStateOf(0) }
+    if (isTv && seedPicked > 0) {
+        LaunchedEffect(seedPicked) {
+            withFrameNanos {}
+            runCatching { start.requestFocus() }
+        }
+    }
     val startButton: @Composable () -> Unit = {
         Button(
             onClick = { WakanParty.start(seed, kind, moment, playlist, mix) },
             enabled = (seed != null || playlist != null) && !busy && WakanParty.deck != null,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp).height(56.dp).partyFocus(CircleShape),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 16.dp)
+                    .height(56.dp)
+                    .focusRequester(start)
+                    .partyFocus(CircleShape),
         ) {
             if (busy) {
                 CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
@@ -397,7 +415,10 @@ private fun SetupView(wide: Boolean) {
                     song = playing,
                     selected = seed?.id == playing.id,
                     caption = stringResource(Res.string.wakan_party_from_playing),
-                    onClick = { seed = playing },
+                    onClick = {
+                        seed = playing
+                        seedPicked++
+                    },
                 )
             }
         }
@@ -406,8 +427,8 @@ private fun SetupView(wide: Boolean) {
         }
         searchSection(key = "seed", presets = true) { found ->
             SongRow(song = found, selected = seed?.id == found.id, onClick = {
-                seed =
-                    found
+                seed = found
+                seedPicked++
             })
         }
         item { AvoidSection() }
@@ -419,7 +440,7 @@ private fun SetupView(wide: Boolean) {
             TopBar(locking = false)
             Row(Modifier.fillMaxSize()) {
                 LazyColumn(Modifier.weight(1f).fillMaxHeight(), contentPadding = PaddingValues(bottom = 32.dp), content = evening)
-                Column(Modifier.weight(1f).fillMaxHeight()) {
+                Column(Modifier.weight(1f).fillMaxHeight().noJumpRight()) {
                     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 16.dp), content = music)
                     startButton()
                 }
@@ -483,7 +504,7 @@ private fun WideRunningView() {
                     NowPlaying(song, isPlaying, progress, controls = true, large = true, coverMax = cover)
                 }
             }
-            Box(Modifier.weight(0.58f).fillMaxHeight()) {
+            Box(Modifier.weight(0.58f).fillMaxHeight().noJumpRight()) {
                 if (searchOpen) {
                     SearchPanel()
                 } else if (browseOpen) {
@@ -496,6 +517,13 @@ private fun WideRunningView() {
         PreviewDock()
     }
 }
+
+/**
+ * The right-hand column of a big screen: Right from its edge has nothing to reach, and does not jump up to the
+ * top bar's cross (the way out of the party).
+ */
+private fun Modifier.noJumpRight(): Modifier =
+    focusProperties { onExit = { if (requestedFocusDirection == FocusDirection.Right) cancelFocusChange() } }.focusGroup()
 
 /** What comes next, the search button and the ideas: the same on a phone and on a big screen. */
 private fun LazyListScope.upcomingAndIdeas() {
@@ -722,8 +750,19 @@ private fun PlaylistChoice(
     onChoose: (WakanPartyPlaylist?) -> Unit,
     onMix: (WakanPartyMix) -> Unit,
 ) {
-    var picking by remember { mutableStateOf(false) }
+    val picking by WakanParty.pickingPlaylist.collectAsState()
     val failed by WakanParty.failedPlaylist.collectAsState()
+    // With a remote, the list closed by Back hands the focus back to the card that opened it.
+    val card = remember { FocusRequester() }
+    val isTv = LocalIsTv.current
+    var wasPicking by remember { mutableStateOf(false) }
+    LaunchedEffect(picking) {
+        if (isTv && wasPicking && !picking) {
+            withFrameNanos { }
+            val _ = runCatching { card.requestFocus() }
+        }
+        wasPicking = picking
+    }
     Column {
         SectionTitle(stringResource(Res.string.wakan_party_playlist), stringResource(Res.string.wakan_party_playlist_desc))
         ChoiceCard(
@@ -737,7 +776,8 @@ private fun PlaylistChoice(
                     stringResource(Res.string.wakan_party_playlist_other)
                 },
             selected = chosen != null,
-            onClick = { picking = !picking },
+            modifier = Modifier.focusRequester(card),
+            onClick = { WakanParty.pickPlaylist(!picking) },
         )
         if (chosen != null && failed == chosen.id) PartyNote(stringResource(Res.string.wakan_party_playlist_failed))
         if (picking) {
@@ -760,14 +800,14 @@ private fun PlaylistChoice(
                             selected = false,
                         ) {
                             onChoose(null)
-                            picking = false
+                            WakanParty.pickPlaylist(false)
                         }
                     }
                     all.forEach { entry ->
                         key(entry.id) {
                             PlaylistRow(entry, selected = entry.id == chosen?.id) {
                                 onChoose(WakanPartyPlaylist(entry.id, entry.title))
-                                picking = false
+                                WakanParty.pickPlaylist(false)
                             }
                         }
                     }
@@ -1232,7 +1272,8 @@ private fun SearchBlock(
         if (typed.isBlank()) return
         // The results are what matters now: the keyboard would hide them.
         keyboard?.hide()
-        focus.clearFocus()
+        // With a remote, focus stays on the chip or field pressed: cleared, it would land back on the first column.
+        if (isTv) keyboardRequested = false else focus.clearFocus()
         searching = true
         searchJob?.cancel()
         searchJob =
