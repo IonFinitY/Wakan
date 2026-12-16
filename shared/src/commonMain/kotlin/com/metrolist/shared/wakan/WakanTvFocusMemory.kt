@@ -46,14 +46,20 @@ class WakanTvFocusMemory private constructor(
     var claimed by mutableStateOf(false)
         private set
 
+    /** The element left did not come back (gone from the list): the screen's own first focus takes over. */
+    var missed by mutableStateOf(false)
+        private set
+
     /** An arrow was pressed: the remote leaves the element on its own, there is nothing to come back to. */
     fun moved() {
         key = null
         restoring = false
+        missed = false
     }
 
     /** Done, or the element did not show up in time: the screen gives its usual first focus. */
     fun giveUp() {
+        if (restoring) missed = !claimed
         restoring = false
         claimed = false
     }
@@ -79,6 +85,8 @@ class WakanTvFocusMemory private constructor(
         key: Int,
         at: LayoutCoordinates?,
     ) {
+        // Coming back, the element left is still awaited: what the screen focuses meanwhile does not replace it.
+        if (restoring && !claimed) return
         val attached = at?.takeIf { it.isAttached }
         val place = attached?.let(::placeOf)
         if (attached != null && place == null) return
@@ -152,8 +160,8 @@ fun Modifier.wakanTvFocusMemory(): Modifier {
             // A top-bar button took the remote back: the screen leaves it there.
             if (!memory.restoring || WakanTvFocusMemory.topBarKeepsFocus) return@LaunchedEffect
             val at = placed[0]?.takeIf { it.isAttached }
-            if (!mine && at != null) {
-                if (!memory.isFor(key, at)) return@LaunchedEffect
+            // Not in its place yet maybe: what loads above it (a shelf read from the disk) pushes it there in a moment.
+            if (!mine && at != null && memory.isFor(key, at)) {
                 mine = true
                 memory.claim()
             }
@@ -163,7 +171,11 @@ fun Modifier.wakanTvFocusMemory(): Modifier {
         if (mine) memory.giveUp()
     }
     return focusRequester(requester)
-        .onPlaced { placed[0] = it }
+        .onPlaced {
+            placed[0] = it
+            // Brought into view after taking the focus (a list scrolling to it): its place is where it settles.
+            if (focused) memory.focused(key, it)
+        }
         .onFocusChanged {
             focused = it.isFocused
             if (it.isFocused) {

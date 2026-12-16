@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -28,7 +29,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -46,9 +50,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -61,6 +69,7 @@ import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.ui.player.MusicVideoSurface
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.back
+import com.metrolist.shared.generated.resources.enter_fullscreen
 import com.metrolist.shared.generated.resources.share
 import com.metrolist.shared.generated.resources.wakan_action_failed
 import com.metrolist.shared.generated.resources.wakan_channel_hidden
@@ -75,13 +84,20 @@ import com.metrolist.shared.generated.resources.wakan_subscribed
 import com.metrolist.shared.generated.resources.wakan_up_next
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.isVideoSong
+import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.tv.tvFocusHighlight
+import com.metrolist.shared.wakan.LocalWakanTvFocusMemory
 import com.metrolist.shared.wakan.WakanLikeStatus
+import com.metrolist.shared.wakan.WakanVideo
 import com.metrolist.shared.wakan.WakanVideoDetails
 import com.metrolist.shared.wakan.WakanVideoRepository
+import com.metrolist.shared.wakan.wakanTvFocusMemory
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import timber.log.Timber
@@ -166,6 +182,7 @@ fun VideoWatchScreen(
     WakanImmersiveScreen()
     WakanVideoScreenScope()
 
+    val isTv = LocalIsTv.current
     val fullscreen = rememberWakanFullscreenState()
     BackHandler(enabled = fullscreen.isFullscreen) { fullscreen.exit() }
     // Kept across full screen and back: the brightness set by a swipe stays until the page closes.
@@ -182,7 +199,8 @@ fun VideoWatchScreen(
                 cropVideoToFill = false,
                 showControls = false,
             )
-            if (playerConnection != null) {
+            // On a TV's page the picture is a single stop that opens full screen: the controls are full screen's.
+            if (playerConnection != null && (!isTv || fullscreen.isFullscreen)) {
                 WakanVideoControls(
                     target = rememberConnectionVideoTarget(playerConnection),
                     swipes = swipes,
@@ -208,6 +226,31 @@ fun VideoWatchScreen(
         return
     }
 
+    val onLike: (WakanVideoDetails, WakanLikeStatus) -> Unit = { shown, status ->
+        viewModel.setLikeStatus(shown.videoId, status) { Toast.makeText(context, actionFailed, Toast.LENGTH_SHORT).show() }
+    }
+    val onSubscribe: (WakanVideoDetails, Boolean) -> Unit = { shown, subscribed ->
+        viewModel.setSubscribed(shown.videoId, subscribed) { Toast.makeText(context, actionFailed, Toast.LENGTH_SHORT).show() }
+    }
+
+    if (isTv) {
+        WakanTvWatchPage(
+            details = details,
+            failed = viewModel.failed[shownId] == true,
+            onRetry = { viewModel.load(shownId, force = true) },
+            surface = surface,
+            onFullscreen = fullscreen::enter,
+            onChannelClick = onOpenChannel,
+            onLike = onLike,
+            onSubscribe = onSubscribe,
+            onPlay = { video ->
+                playerConnection?.playVideos(listOf(video))
+                fullscreen.enter()
+            },
+        )
+        return
+    }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -230,16 +273,8 @@ fun VideoWatchScreen(
                         VideoInfo(
                             details = details,
                             onChannelClick = onOpenChannel,
-                            onLike = { status ->
-                                viewModel.setLikeStatus(details.videoId, status) {
-                                    Toast.makeText(context, actionFailed, Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            onSubscribe = { subscribed ->
-                                viewModel.setSubscribed(details.videoId, subscribed) {
-                                    Toast.makeText(context, actionFailed, Toast.LENGTH_SHORT).show()
-                                }
-                            },
+                            onLike = { onLike(details, it) },
+                            onSubscribe = { onSubscribe(details, it) },
                         )
                     }
                     if (details.related.isNotEmpty()) {
@@ -271,6 +306,105 @@ fun VideoWatchScreen(
         }
     }
 }
+
+/**
+ * The page under full screen, on a TV: the picture and what is known of the video on the left, what comes next on
+ * the right, all within the screen. The picture is one stop: OK puts it back to full screen. Back leaves.
+ */
+@Composable
+private fun WakanTvWatchPage(
+    details: WakanVideoDetails?,
+    failed: Boolean,
+    onRetry: () -> Unit,
+    surface: @Composable (Modifier) -> Unit,
+    onFullscreen: () -> Unit,
+    onChannelClick: (String) -> Unit,
+    onLike: (WakanVideoDetails, WakanLikeStatus) -> Unit,
+    onSubscribe: (WakanVideoDetails, Boolean) -> Unit,
+    onPlay: (WakanVideo) -> Unit,
+) {
+    // Back from full screen, the remote lands on the picture, where it was.
+    val pictureFocus = remember { FocusRequester() }
+    val focusMemory = LocalWakanTvFocusMemory.current
+    LaunchedEffect(pictureFocus) {
+        // Back from a page opened here (the channel), the button that opened it takes the focus again.
+        if (focusMemory?.restoring == true) {
+            snapshotFlow { focusMemory.restoring }.first { !it }
+            if (!focusMemory.missed) return@LaunchedEffect
+        }
+        repeat(TV_PICTURE_FOCUS_TRIES) {
+            if (runCatching { pictureFocus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            delay(TV_PICTURE_FOCUS_TRY_MS)
+        }
+    }
+    Row(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(start = 24.dp, top = 24.dp, end = 12.dp),
+    ) {
+        Column(Modifier.weight(0.6f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .focusRequester(pictureFocus)
+                    .tvFocusHighlight(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.Black)
+                    .clickable(onClick = onFullscreen),
+            ) {
+                surface(Modifier.fillMaxSize())
+                Icon(
+                    MetrolistIcons.Filled.Fullscreen,
+                    contentDescription = stringResource(Res.string.enter_fullscreen),
+                    tint = Color.White,
+                    modifier =
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(8.dp)
+                            .background(Color.Black.copy(alpha = 0.5f), CircleShape)
+                            .padding(6.dp),
+                )
+            }
+            when {
+                details != null -> {
+                    VideoInfo(
+                        details = details,
+                        onChannelClick = onChannelClick,
+                        onLike = { onLike(details, it) },
+                        onSubscribe = { onSubscribe(details, it) },
+                    )
+                }
+
+                failed -> {
+                    WakanRetry(stringResource(Res.string.wakan_load_error), onRetry = onRetry)
+                }
+
+                else -> {
+                    WakanLoading()
+                }
+            }
+        }
+        LazyColumn(Modifier.weight(0.4f).fillMaxHeight(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            val related = details?.related.orEmpty()
+            if (related.isNotEmpty()) {
+                item(key = "up-next") {
+                    Text(
+                        text = stringResource(Res.string.wakan_up_next),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                    )
+                }
+            }
+            items(related, key = { "related-${it.id}" }) { video -> WakanVideoRow(video = video, onClick = { onPlay(video) }) }
+        }
+    }
+}
+
+private const val TV_PICTURE_FOCUS_TRIES = 10
+private const val TV_PICTURE_FOCUS_TRY_MS = 100L
 
 @Composable
 private fun VideoInfo(
@@ -308,6 +442,7 @@ private fun VideoInfo(
                 modifier =
                     Modifier
                         .weight(1f)
+                        .wakanTvFocusMemory()
                         .clickable(enabled = details.channelId != null) { details.channelId?.let(onChannelClick) },
             ) {
                 AsyncImage(url = details.channelAvatar, shape = CircleShape, modifier = Modifier.size(40.dp))

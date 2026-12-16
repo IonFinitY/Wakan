@@ -7,8 +7,11 @@
 package com.metrolist.android.wakan
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,9 +46,18 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -67,12 +79,14 @@ import com.metrolist.shared.generated.resources.wakan_hide_channel
 import com.metrolist.shared.generated.resources.wakan_like
 import com.metrolist.shared.generated.resources.wakan_subscribe
 import com.metrolist.shared.generated.resources.wakan_subscribed
+import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.wakan.WakanLikeStatus
 import com.metrolist.shared.wakan.WakanVideo
 import com.metrolist.shared.wakan.WakanVideoRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -269,7 +283,63 @@ fun ShortsScreen(
         viewModel.spreadChannels(currentPage)
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    // The remote: on the Short itself, Up and Down go to the one before or after, OK pauses, Right reaches its
+    // buttons and Left its channel; Back from them comes back to the Short.
+    val isTv = LocalIsTv.current
+    val screenFocus = remember { FocusRequester() }
+    val actionsFocus = remember { FocusRequester() }
+    val channelFocus = remember { FocusRequester() }
+    var screenFocused by remember { mutableStateOf(false) }
+    var focusInside by remember { mutableStateOf(false) }
+    if (isTv) {
+        LaunchedEffect(screenFocus) {
+            // The page being left hands its focus on at the end of the transition: take it until then.
+            repeat(TV_FOCUS_TRIES) {
+                if (!screenFocused && !focusInside) runCatching { screenFocus.requestFocus() }
+                delay(TV_FOCUS_TRY_MS)
+            }
+        }
+        BackHandler(enabled = focusInside) { runCatching { screenFocus.requestFocus() } }
+        // A Short skipped from its buttons (not for me, channel hidden): the remote stays on the new one.
+        LaunchedEffect(currentPage) { if (focusInside) runCatching { screenFocus.requestFocus() } }
+    }
+    val tvKeys =
+        if (!isTv) {
+            Modifier
+        } else {
+            Modifier
+                .onFocusChanged {
+                    screenFocused = it.isFocused
+                    focusInside = it.hasFocus && !it.isFocused
+                }.focusRequester(screenFocus)
+                .onPreviewKeyEvent { event ->
+                    if (!screenFocused) return@onPreviewKeyEvent false
+                    val down = event.type == KeyEventType.KeyDown
+                    when (event.key) {
+                        Key.DirectionUp, Key.DirectionDown -> {
+                            val target = pagerState.settledPage + if (event.key == Key.DirectionDown) 1 else -1
+                            if (down && target in viewModel.shorts.indices) scope.launch { pagerState.animateScrollToPage(target) }
+                            true
+                        }
+
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                            if (event.type == KeyEventType.KeyUp) playerConnection?.togglePlayPause()
+                            true
+                        }
+
+                        Key.DirectionRight, Key.DirectionLeft -> {
+                            if (down) runCatching { (if (event.key == Key.DirectionRight) actionsFocus else channelFocus).requestFocus() }
+                            true
+                        }
+
+                        else -> {
+                            false
+                        }
+                    }
+                }.focusable()
+        }
+
+    Box(Modifier.fillMaxSize().background(Color.Black).then(tvKeys)) {
         VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
             val short = viewModel.shorts[page]
             val details = detailsViewModel.details[short.id]
@@ -277,14 +347,17 @@ fun ShortsScreen(
             Box(
                 Modifier
                     .fillMaxSize()
+                    // With a remote the whole screen takes the keys, the Short itself is no stop.
+                    .focusProperties { canFocus = !isTv }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                     ) { if (isCurrent) playerConnection?.togglePlayPause() },
             ) {
+                // An upright Short fills a phone; on a wide TV, cut to fill, only its middle third would show.
                 AsyncImage(
                     url = short.thumbnail ?: "https://i.ytimg.com/vi/${short.id}/oar2.jpg",
-                    contentScale = ContentScale.Crop,
+                    contentScale = if (isTv) ContentScale.Fit else ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
                 if (isCurrent) {
@@ -294,7 +367,7 @@ fun ShortsScreen(
                         modifier = Modifier.fillMaxSize(),
                         cornerRadius = 0.dp,
                         fillContainer = true,
-                        cropVideoToFill = true,
+                        cropVideoToFill = !isTv,
                         showControls = false,
                     )
                 }
@@ -322,9 +395,16 @@ fun ShortsScreen(
                         val channelName = details?.channelName ?: short.channelName
                         val channelId = details?.channelId ?: short.channelId
                         if (channelName != null) {
+                            val subscribeFocus = remember { FocusRequester() }
+                            val canSubscribe = details?.subscribed != null
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.clickable(enabled = channelId != null) { channelId?.let(onOpenChannel) },
+                                modifier =
+                                    Modifier
+                                        .then(if (isCurrent) Modifier.focusRequester(channelFocus) else Modifier)
+                                        // The Subscribe button sits inside the channel's row: the remote reaches it with Right.
+                                        .focusProperties { if (canSubscribe) right = subscribeFocus }
+                                        .clickable(enabled = channelId != null) { channelId?.let(onOpenChannel) },
                             ) {
                                 AsyncImage(url = details?.channelAvatar, shape = CircleShape, modifier = Modifier.size(32.dp))
                                 Spacer(Modifier.width(8.dp))
@@ -351,7 +431,9 @@ fun ShortsScreen(
                                                 .background(
                                                     if (subscribed) Color.White.copy(alpha = 0.2f) else Color.White,
                                                     CircleShape,
-                                                ).clickable {
+                                                ).focusRequester(subscribeFocus)
+                                                .focusProperties { left = channelFocus }
+                                                .clickable {
                                                     detailsViewModel.setSubscribed(short.id, !subscribed) {
                                                         Toast.makeText(context, actionFailed, Toast.LENGTH_SHORT).show()
                                                     }
@@ -373,7 +455,11 @@ fun ShortsScreen(
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.padding(start = 8.dp),
+                        modifier =
+                            Modifier
+                                .padding(start = 8.dp)
+                                .then(if (isCurrent) Modifier.focusRequester(actionsFocus) else Modifier)
+                                .focusGroup(),
                     ) {
                         // Like and dislike need a signed-in account; sharing and hiding a channel do not.
                         if (likeStatus != null) {
@@ -438,9 +524,10 @@ fun ShortsScreen(
                 }
             }
         }
+        // The remote has its own Back: on a TV, OK on a focused arrow would just close the page.
         IconButton(
             onClick = onNavigateBack,
-            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(4.dp),
+            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(4.dp).focusProperties { canFocus = !isTv },
         ) {
             Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.back), tint = Color.White)
         }
@@ -475,3 +562,6 @@ private fun ShortAction(
         Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1)
     }
 }
+
+private const val TV_FOCUS_TRIES = 12
+private const val TV_FOCUS_TRY_MS = 100L

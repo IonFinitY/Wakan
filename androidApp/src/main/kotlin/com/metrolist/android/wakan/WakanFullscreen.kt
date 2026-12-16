@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
@@ -134,6 +135,8 @@ fun rememberWakanFullscreenState(): WakanFullscreenState {
     val activity = LocalActivity.current
     val view = LocalView.current
     val tv = LocalIsTv.current
+    // On a TV, back on this page from another (a channel opened from it) shows it as it was left, not in full screen.
+    var tvFullscreen by rememberSaveable { mutableStateOf(true) }
     val state =
         remember(activity, tv) {
             WakanFullscreenState(
@@ -143,9 +146,10 @@ fun rememberWakanFullscreenState(): WakanFullscreenState {
                         Settings.System.getInt(it, Settings.System.ACCELEROMETER_ROTATION, 0) == 1
                     } ?: false
                 },
-                startFullscreen = tv,
+                startFullscreen = tv && tvFullscreen,
             )
         }
+    if (tv) LaunchedEffect(state, state.isFullscreen) { tvFullscreen = state.isFullscreen }
     val configuration = LocalConfiguration.current
     val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val multiWindow = activity?.isInMultiWindowMode == true

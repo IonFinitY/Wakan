@@ -173,6 +173,7 @@ import com.metrolist.shared.ui.screens.libraryContentText
 import com.metrolist.shared.ui.screens.rememberLibrarySearchScrollState
 import com.metrolist.shared.ui.theme.gridCellShape
 import com.metrolist.shared.ui.tv.tvFocusHighlight
+import com.metrolist.shared.wakan.wakanTvFocusMemory
 import com.metrolist.shared.utils.ShareUrls
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -597,7 +598,8 @@ fun LibraryScreen(
                                 isGridView = isGridView,
                                 onMenuClick = { menuItem = hiddenItem to item },
                                 modifier =
-                                    Modifier.combinedClickable(
+                                    // Wakan: on a TV, back from what a tile opened lands on that tile again.
+                                    Modifier.wakanTvFocusMemory().combinedClickable(
                                         onClick = onClick,
                                         onLongClickLabel = moreOptionsLabel,
                                         onLongClick = { menuItem = hiddenItem to item },

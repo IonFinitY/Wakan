@@ -105,5 +105,6 @@ internal fun TvNavigationFocus(
 }
 
 private val ArrowKeys = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)
-private val RESTORE_CLAIM_WAIT = 600.milliseconds
+// Wakan: long enough for a shelf read from the disk to push the element back to its place.
+private val RESTORE_CLAIM_WAIT = 900.milliseconds
 private val RESTORE_HOLD = 2.seconds

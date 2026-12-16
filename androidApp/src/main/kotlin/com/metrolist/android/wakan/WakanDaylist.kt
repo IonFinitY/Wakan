@@ -50,6 +50,7 @@ import com.metrolist.shared.model.isNonMusicalVideo
 import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.tv.tvFocusHighlight
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -191,6 +192,7 @@ private fun WakanDaylistCard() {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)
+            .tvFocusHighlight(RoundedCornerShape(24.dp))
             .background(DaylistGradient, RoundedCornerShape(24.dp))
             .clickable(enabled = !loading && playerConnection != null) {
                 loading = true

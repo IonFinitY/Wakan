@@ -43,6 +43,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -356,9 +359,43 @@ private fun WakanResumeCard(
                 WakanResumeKind.TV_EPISODE -> Res.string.wakan_type_tv_episode
             },
         )
+    // The cross sits on the card but is not inside it: with a remote, Up from the card goes to it, Down comes back.
+    val cardFocus = remember { FocusRequester() }
+    val removeFocus = remember { FocusRequester() }
+    Box(Modifier.width(200.dp)) {
+        WakanResumeCardBody(item, badge, onClick, Modifier.focusRequester(cardFocus).focusProperties { up = removeFocus })
+        IconButton(
+            onClick = onRemove,
+            modifier =
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .size(32.dp)
+                    .focusRequester(removeFocus)
+                    .focusProperties { down = cardFocus }
+                    .background(Color.Black.copy(alpha = 0.6f), CircleShape)
+                    .tvFocusHighlight(CircleShape),
+        ) {
+            Icon(
+                MetrolistIcons.Filled.Close,
+                contentDescription = stringResource(Res.string.wakan_continue_watching_remove),
+                tint = Color.White,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun WakanResumeCardBody(
+    item: WakanResumeItem,
+    badge: String,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
     Column(
-        Modifier
-            .width(200.dp)
+        modifier
+            .fillMaxWidth()
             .tvFocusHighlight(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
     ) {
@@ -390,23 +427,6 @@ private fun WakanResumeCard(
                 }
             }
             WakanTypeBadge(badge, item.kind.tone, Modifier.align(Alignment.TopStart).padding(6.dp))
-            IconButton(
-                onClick = onRemove,
-                modifier =
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(4.dp)
-                        .size(32.dp)
-                        .background(Color.Black.copy(alpha = 0.6f), CircleShape)
-                        .tvFocusHighlight(CircleShape),
-            ) {
-                Icon(
-                    MetrolistIcons.Filled.Close,
-                    contentDescription = stringResource(Res.string.wakan_continue_watching_remove),
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
         }
         if (item.durationMs > 0) {
             LinearProgressIndicator(
