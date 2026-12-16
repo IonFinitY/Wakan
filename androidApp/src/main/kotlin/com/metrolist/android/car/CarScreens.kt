@@ -97,7 +97,8 @@ internal class CarMediaConnection(
 
                 override fun onDestroy(owner: LifecycleOwner) {
                     browser?.let(MediaBrowser::releaseFuture)
-                    hostPackage?.let { MediaArtworkProvider.allowedPackages -= it }
+                    // Wakan: the host stays allowed. It runs several car sessions (the Audi's cockpit display and the
+                    // centre screen); one closing took the covers away from the other.
                 }
             },
         )

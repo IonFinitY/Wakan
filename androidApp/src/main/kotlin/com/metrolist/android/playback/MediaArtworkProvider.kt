@@ -24,8 +24,13 @@ import com.metrolist.shared.utils.artworkCacheCandidates
 import com.metrolist.shared.utils.canonicalArtworkUrl
 import com.metrolist.shared.utils.sizedArtworkUrl
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
+import com.metrolist.android.App
+import com.metrolist.android.wakan.wakanIptvLog
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -107,7 +112,39 @@ class MediaArtworkProvider : ContentProvider() {
             key: String,
             url: String,
         ) {
-            synchronized(approvedArtwork) { approvedArtwork[key] = url }
+            val added = synchronized(approvedArtwork) { approvedArtwork.put(key, url) == null }
+            if (added) prefetch(key, url)
+        }
+
+        // Wakan: artwork handed to a car or a notification is fetched ahead, while the network is there. In the
+        // car, a cover asked for the first time had to download inside the host's short wait: some came, some
+        // never did (Audi, 14-16/12).
+        private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(2))
+        private val prefetched: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+        private fun prefetch(
+            key: String,
+            url: String,
+        ) {
+            if (url.toUri().scheme != "https" || !prefetched.add(key)) return
+            if (prefetched.size > 4_000) prefetched.clear()
+            val context = App.instance
+            prefetchScope.launch {
+                runCatching {
+                    val loader = context.imageLoader
+                    if (DownloadedArtwork(context).file(url).length() > 0) return@runCatching
+                    if (runCatching { openMediaArtwork(loader.diskCache, url).close() }.isSuccess) return@runCatching
+                    loader.execute(
+                        ImageRequest
+                            .Builder(context)
+                            .data(url)
+                            .size(CURRENT_ARTWORK_TARGET_PX)
+                            .diskCacheKey(key)
+                            .memoryCachePolicy(CachePolicy.DISABLED)
+                            .build(),
+                    )
+                }
+            }
         }
     }
 
@@ -122,8 +159,25 @@ class MediaArtworkProvider : ContentProvider() {
         val caller = callingPackage
         // A null caller is an in-process call, not a binder request from another app.
         if (caller != null && caller != context?.packageName && caller !in allowedPackages && !isSystemMediaUi()) {
+            context?.let { wakanIptvLog(it, "artwork refused to $caller (not a connected media client)") }
             throw SecurityException()
         }
+        val started = SystemClock.elapsedRealtime()
+        try {
+            return openArtwork(uri).also {
+                val ms = SystemClock.elapsedRealtime() - started
+                if (ms > 1_000) context?.let { wakanIptvLog(it, "artwork slow for $caller: $ms ms") }
+            }
+        } catch (error: FileNotFoundException) {
+            val ms = SystemClock.elapsedRealtime() - started
+            val cause = error.cause?.let { "${it::class.simpleName}: ${it.message}" } ?: "not approved or not found"
+            context?.let { wakanIptvLog(it, "artwork failed for $caller after $ms ms: $cause") }
+            throw error
+        }
+    }
+
+    @OptIn(ExperimentalResourceApi::class)
+    private fun openArtwork(uri: Uri): ParcelFileDescriptor {
         val key = uri.getQueryParameter("key") ?: throw FileNotFoundException()
         val currentUrl = currentArtwork?.takeIf { it.first == key }?.second
         val url =
