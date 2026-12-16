@@ -194,7 +194,8 @@ object WakanLocalVideos {
         file: WakanLocalVideo,
     ): WakanLocalDetails {
         val dir = File(context.cacheDir, "wakan-local-thumbs").apply { mkdirs() }
-        val name = sha1(file.uri + file.modifiedAt + file.sizeBytes)
+        // "2": thumbnails taken further in than the first ones, made again.
+        val name = sha1("2" + file.uri + file.modifiedAt + file.sizeBytes)
         val image = File(dir, "$name.jpg")
         val info = File(dir, "$name.info")
         if (info.exists()) {
@@ -218,7 +219,8 @@ object WakanLocalVideos {
                         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
                     }
                 } else {
-                    val at = ((durationMs ?: 0L) / 10).coerceAtMost(60_000L) * 1000
+                    // A tenth in, up to ten minutes: a film's first minute is often still black, logos and credits.
+                    val at = ((durationMs ?: 0L) / 10).coerceAtMost(600_000L) * 1000
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
                         retriever.getScaledFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 480, 270)
                     } else {
