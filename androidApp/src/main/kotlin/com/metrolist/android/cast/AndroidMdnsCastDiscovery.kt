@@ -12,6 +12,7 @@ import com.metrolist.shared.cast.CastDevice
 import com.metrolist.shared.cast.CastError
 import com.metrolist.shared.cast.CastProtocol
 import com.metrolist.shared.cast.MdnsCastDiscovery
+import com.metrolist.shared.cast.WakanCastLog
 import com.metrolist.shared.cast.mdnsCastDevice
 import com.metrolist.shared.cast.mdnsCastDeviceId
 import com.metrolist.shared.youtube.playback.PlaybackEventKind
@@ -87,7 +88,9 @@ class AndroidMdnsCastDiscovery(
                 override fun onServiceFound(service: NsdServiceInfo) {
                     handler.post {
                         if (!running || generation != discoveryGeneration || this !in listeners) return@post
-                        val token = presentServices.getOrPut(mdnsCastDeviceId(protocol, service.serviceName)) { ++presence }
+                        val id = mdnsCastDeviceId(protocol, service.serviceName)
+                        if (id !in presentServices) WakanCastLog.line("Discovery: mDNS announces $id, resolving")
+                        val token = presentServices.getOrPut(id) { ++presence }
                         pendingResolutions += PendingResolution(service, protocol, token)
                         resolveNext()
                     }
@@ -116,6 +119,7 @@ class AndroidMdnsCastDiscovery(
                     serviceType: String,
                     errorCode: Int,
                 ) {
+                    WakanCastLog.line("Discovery: mDNS search for $serviceType failed to start (code $errorCode, attempt ${attempt + 1})")
                     handler.post {
                         if (!running || generation != discoveryGeneration || !listeners.remove(this)) return@post
                         runCatching { nsdManager.stopServiceDiscovery(this) }
@@ -176,6 +180,7 @@ class AndroidMdnsCastDiscovery(
                     serviceInfo: NsdServiceInfo,
                     errorCode: Int,
                 ) {
+                    WakanCastLog.line("Discovery: mDNS could not resolve ${service.serviceName} ($protocol, code $errorCode)")
                     PlaybackEventLog.error(
                         PlaybackEventKind.NETWORK,
                         "AndroidCastDiscovery",

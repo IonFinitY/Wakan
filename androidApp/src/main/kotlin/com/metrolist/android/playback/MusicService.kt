@@ -100,6 +100,7 @@ import com.metrolist.shared.cast.CastMedia
 import com.metrolist.shared.cast.CastProtocol
 import com.metrolist.shared.cast.CastState
 import com.metrolist.shared.cast.JvmCastManager
+import com.metrolist.shared.cast.WakanCastLog
 import com.metrolist.shared.cast.createCastTemporaryFile
 import com.metrolist.shared.cast.deleteCastTemporaryFile
 import com.metrolist.shared.cast.discardCastTemporaryFile
@@ -1229,15 +1230,18 @@ class MusicService :
         val sync = AndroidDeviceConnect.manager.remote
         val guest = AndroidListenTogetherManager.isGuestPlaybackLocked
         if (!guest && !sync.isActive) return true
+        WakanCastLog.line("Send refused: ${if (guest) "Listen Together guest" else "Device Connect playing elsewhere"}")
         sync.reportError(if (guest) DcSyncError.NOT_ALLOWED else DcSyncError.CONFLICT)
         return false
     }
 
     fun castTo(device: CastDevice) {
+        WakanCastLog.line("Chosen: ${device.name} (${device.protocol})")
         if (!Settings.shared.castEnabled) return
         if (!canStartCast()) return
         val song = player.currentSong.value
         if (song == null) {
+            WakanCastLog.line("Send refused: nothing playing")
             castManager.showError(CastError.NO_MEDIA)
             return
         }
@@ -1263,6 +1267,7 @@ class MusicService :
                 if (!isCurrentHandoff()) return@launch
                 if (!canStartCast()) return@launch
                 if (resource == null) {
+                    WakanCastLog.line("Send refused: no castable stream for ${song.id}")
                     castManager.showError(CastError.UNSUPPORTED_STREAM)
                     return@launch
                 }

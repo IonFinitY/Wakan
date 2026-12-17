@@ -144,8 +144,11 @@ internal class GoogleCastSession(
     ) = withContext(Dispatchers.IO) {
         check(!closed)
         this@GoogleCastSession.mediaGeneration = mediaGeneration
+        val loadStarted = TimeSource.Monotonic.markNow()
         if (!::socket.isInitialized) {
+            WakanCastLog.line("  Google Cast: connecting to $host:$port")
             connectSocket()
+            WakanCastLog.line("  Google Cast: connected after ${loadStarted.elapsedNow().inWholeMilliseconds} ms")
             readerJob = scope.launch(Dispatchers.IO) { readLoop() }
             sendConnection(RECEIVER_ID)
             // Background Wi-Fi and NAT paths drop idle TLS connections; the receiver answers each PING with a PONG.
@@ -179,6 +182,7 @@ internal class GoogleCastSession(
                         connectApplication()
                         requireNotNull(transportId)
                     }
+                WakanCastLog.line("  Google Cast: media receiver ready after ${loadStarted.elapsedNow().inWholeMilliseconds} ms, LOAD")
                 request(MEDIA_NAMESPACE, destination, "LOAD", LOAD_TIMEOUT_MS) {
                     receiverSessionId?.let { put("sessionId", it) }
                     put(
