@@ -734,7 +734,9 @@ fun MetrolistApp(
         }
 
         val playerConnection = playbackViewModel.playerConnection
-        WakanPcDialogs() // Wakan: what a computer asks (what follows playback is started in App)
+        // Wakan: what a computer asks (what follows playback is started in App). Outside the providers below,
+        // so the player is handed in: without it, "Send to" never looked for TVs.
+        CompositionLocalProvider(LocalPlayerConnection provides playerConnection) { WakanPcDialogs() }
         WakanPartyHost(playerConnection) // Wakan: party mode, over the whole app when open
         WakanPartyRemoteHost() // Wakan: the remote of a party handed to a TV
         val playbackController = remember(playerConnection) { AndroidPlaybackController(playerConnection, coroutineScope) }
