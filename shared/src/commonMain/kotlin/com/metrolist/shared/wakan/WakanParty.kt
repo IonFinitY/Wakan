@@ -263,6 +263,11 @@ data class WakanPreviewState(
     val problem: WakanPreviewProblem? = null,
     /** It plays, but the headphones' volume is at zero. */
     val headphonesSilent: Boolean = false,
+    /**
+     * Plugging the headphones made the phone set the Bluetooth speaker aside (it stays paired, the music
+     * leaves it): its name, blank when unknown; null when nothing was set aside.
+     */
+    val speakerSetAside: String? = null,
 )
 
 /** Why the pre-listen cannot be heard. */
@@ -288,6 +293,9 @@ interface WakanPartyPreview {
     fun seekTo(positionMs: Long)
 
     fun stop()
+
+    /** Opens the phone's own choice of output, where one touch on the speaker gives it the party back. */
+    fun bringBackSpeaker() {}
 }
 
 /**

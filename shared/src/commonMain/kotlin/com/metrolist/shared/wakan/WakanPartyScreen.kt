@@ -133,6 +133,9 @@ import com.metrolist.shared.generated.resources.wakan_party_from_playlists
 import com.metrolist.shared.generated.resources.wakan_party_guest_playlists
 import com.metrolist.shared.generated.resources.wakan_party_headphones_none
 import com.metrolist.shared.generated.resources.wakan_party_headphones_on
+import com.metrolist.shared.generated.resources.wakan_party_speaker_back
+import com.metrolist.shared.generated.resources.wakan_party_speaker_set_aside
+import com.metrolist.shared.generated.resources.wakan_party_speaker_set_aside_unnamed
 import com.metrolist.shared.generated.resources.wakan_party_kind
 import com.metrolist.shared.generated.resources.wakan_party_kind_hint
 import com.metrolist.shared.generated.resources.wakan_party_leave
@@ -1078,6 +1081,27 @@ private fun HeadphonesHint() {
             color = PartyDim,
             style = MaterialTheme.typography.bodyMedium,
         )
+    }
+    // Plugging the headphones after the speaker made the phone drop the speaker (17/12, measured on his phone):
+    // one touch on it in the phone's output choice gives it back, the headphones staying for the pre-listen.
+    state.speakerSetAside?.let { speaker ->
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+            Text(
+                if (speaker.isBlank()) {
+                    stringResource(Res.string.wakan_party_speaker_set_aside_unnamed)
+                } else {
+                    stringResource(Res.string.wakan_party_speaker_set_aside, speaker)
+                },
+                color = PartyText,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = preview::bringBackSpeaker, modifier = Modifier.partyFocus(CircleShape)) {
+                Icon(MetrolistIcons.AutoMirrored.Outlined.VolumeUp, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(Res.string.wakan_party_speaker_back))
+            }
+        }
     }
 }
 

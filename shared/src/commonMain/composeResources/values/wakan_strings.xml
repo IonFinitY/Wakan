@@ -347,6 +347,9 @@
     <string name="wakan_party_listen">Listen in the headphones</string>
     <string name="wakan_party_remove">Change it</string>
     <string name="wakan_party_headphones_on">Pre-listen in %1$s</string>
+    <string name="wakan_party_speaker_set_aside">Plugging in the headphones made the phone set %1$s aside: the party plays on the phone.</string>
+    <string name="wakan_party_speaker_set_aside_unnamed">Plugging in the headphones made the phone set the speaker aside: the party plays on the phone.</string>
+    <string name="wakan_party_speaker_back">Bring back the speaker</string>
     <string name="wakan_party_headphones_none">Plug in wired or USB-C headphones to listen to a song before the guests. Bluetooth earbuds can’t: Android would send the party to them too.</string>
     <string name="wakan_party_preview_loading">Getting the song ready…</string>
     <string name="wakan_party_preview_failed">This song cannot be pre-listened to. Choose another one or put it next.</string>

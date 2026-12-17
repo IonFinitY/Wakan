@@ -7,12 +7,18 @@
 package com.metrolist.android.wakan
 
 import com.metrolist.shared.wakan.WakanDjPlan
+import android.Manifest
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.AudioRouting
 import android.media.AudioTrack
+import android.media.MediaRouter2
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -29,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -305,8 +312,39 @@ private class AndroidPartyPreview(
         stop()
     }
 
+    // The last Bluetooth output seen, to name the speaker when plugging the headphones drops it.
+    private var lastBluetooth: String? = null
+
+    /**
+     * Plugging wired headphones makes Android take the music off a Bluetooth speaker that stays connected
+     * (measured 17/12 on his phone: Air5 removed from the outputs as h2w came, Bluetooth still "in use").
+     * Seen as: headphones there, no Bluetooth output, but a Bluetooth audio device connected.
+     */
+    private fun speakerSetAside(headphones: AudioDeviceInfo?): String? {
+        val bluetooth = audio.outputs().firstOrNull { it.type in BLUETOOTH }
+        if (bluetooth != null) {
+            lastBluetooth = bluetooth.productName?.toString()
+            return null
+        }
+        if (headphones == null || !bluetoothAudioConnected()) return null
+        return lastBluetooth.orEmpty()
+    }
+
+    private fun bluetoothAudioConnected(): Boolean {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            return false
+        }
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return false
+        return runCatching { adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothProfile.STATE_CONNECTED }
+            .getOrDefault(false)
+    }
+
     private fun refresh() {
         val headphones = audio.headphones()
+        val setAside = speakerSetAside(headphones)
+        if (setAside != mutableState.value.speakerSetAside) {
+            log(if (setAside == null) "party speaker back" else "party speaker set aside by the headphones: '$setAside'")
+        }
         mutableState.update {
             it.copy(
                 headphones =
@@ -315,6 +353,7 @@ private class AndroidPartyPreview(
                         ?.toString()
                         .orEmpty()
                         .takeIf { headphones != null },
+                speakerSetAside = setAside,
             )
         }
         if (headphones == null && player != null) {
@@ -388,7 +427,9 @@ private class AndroidPartyPreview(
         log("party preview start ${song.id}: headphones ${headphones.describe()}, ${volumeText()}")
         if (headphones == null) return refresh()
         release()
-        mutableState.update { WakanPreviewState(song = song, headphones = it.headphones, loading = true) }
+        mutableState.update {
+            WakanPreviewState(song = song, headphones = it.headphones, loading = true, speakerSetAside = it.speakerSetAside)
+        }
         job =
             scope.launch {
                 val uri =
@@ -499,9 +540,22 @@ private class AndroidPartyPreview(
         mutableState.update { it.copy(positionMs = positionMs) }
     }
 
+    override fun bringBackSpeaker() {
+        log("party speaker: output choice opened")
+        // Android 14+ opens its own output choice for the app; before, the Bluetooth settings do the same.
+        val shown =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                runCatching { MediaRouter2.getInstance(context).showSystemOutputSwitcher() }.getOrDefault(false)
+        if (!shown) {
+            runCatching {
+                context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+    }
+
     override fun stop() {
         release()
-        mutableState.update { WakanPreviewState(headphones = it.headphones) }
+        mutableState.update { WakanPreviewState(headphones = it.headphones, speakerSetAside = it.speakerSetAside) }
     }
 
     private fun release() {

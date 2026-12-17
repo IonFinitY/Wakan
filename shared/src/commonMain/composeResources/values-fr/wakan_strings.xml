@@ -346,6 +346,9 @@
     <string name="wakan_party_listen">Écouter dans le casque</string>
     <string name="wakan_party_remove">En mettre un autre</string>
     <string name="wakan_party_headphones_on">Pré-écoute dans %1$s</string>
+    <string name="wakan_party_speaker_set_aside">En branchant le casque, le téléphone a mis %1$s de côté : la soirée joue sur le téléphone.</string>
+    <string name="wakan_party_speaker_set_aside_unnamed">En branchant le casque, le téléphone a mis l’enceinte de côté : la soirée joue sur le téléphone.</string>
+    <string name="wakan_party_speaker_back">Remettre l’enceinte</string>
     <string name="wakan_party_headphones_none">Branche un casque filaire ou USB-C pour écouter un morceau avant les invités. Pas d’écouteurs Bluetooth : Android y enverrait aussi la soirée.</string>
     <string name="wakan_party_preview_loading">Préparation du morceau…</string>
     <string name="wakan_party_preview_failed">Ce morceau ne peut pas être pré-écouté. Choisis-en un autre, ou mets-le ensuite.</string>
