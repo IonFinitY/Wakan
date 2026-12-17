@@ -79,6 +79,10 @@ class JvmCastManager(
 ) {
     private var mdnsDiscovery: MdnsCastDiscovery? = null
     private val devicesById = linkedMapOf<String, CastDevice>()
+
+    // Wakan: when each receiver showed up after the search started, written once per search.
+    private var discoveryStarted = TimeSource.Monotonic.markNow()
+    private val loggedDevices = ConcurrentHashMap.newKeySet<String>()
     private val devicesLock = Any()
     private val operationLock = CastOperationLock()
     private val _devices = MutableStateFlow<List<CastDevice>>(emptyList())
@@ -110,6 +114,9 @@ class JvmCastManager(
     fun startDiscovery() {
         if (!settings.castEnabled || !discovering.compareAndSet(false, true)) return
         val generation = discoveryGeneration.incrementAndGet()
+        discoveryStarted = TimeSource.Monotonic.markNow()
+        loggedDevices.clear()
+        WakanCastLog.line("Discovery started")
         val previousDiscovery = discoveryJob
         discoveryJob =
             scope.launch(Dispatchers.IO) {
@@ -152,6 +159,9 @@ class JvmCastManager(
     }
 
     fun stopDiscovery() {
+        if (discovering.get()) {
+            WakanCastLog.line("Discovery stopped after ${discoveryStarted.elapsedNow().inWholeMilliseconds} ms, ${loggedDevices.size} found")
+        }
         discovering.set(false)
         discoveryGeneration.incrementAndGet()
         discoveryJob?.cancel()
@@ -176,7 +186,15 @@ class JvmCastManager(
         var proxyOwnsMedia = false
         try {
             return operationLock.withLock {
-                if (!settings.castEnabled || !shouldCommit()) return@withLock false
+                if (!settings.castEnabled || !shouldCommit()) {
+                    WakanCastLog.line("Send to ${device.name} dropped before starting (cast off or another choice)")
+                    return@withLock false
+                }
+                val sendStarted = TimeSource.Monotonic.markNow()
+                WakanCastLog.line(
+                    "Send to ${device.name} (${device.protocol} ${device.host}:${device.port}) ${media.resource.mimeType} " +
+                        "autoplay=$autoplay",
+                )
                 disconnectLocked(stopRemote = true)
                 markMediaActive()
                 val nextMediaGeneration = ++mediaGeneration
@@ -190,6 +208,7 @@ class JvmCastManager(
                         mediaVideoId = media.resource.musicVideoId ?: media.resource.videoId,
                     )
                 if (!media.resource.isCastStream(device.protocol)) {
+                    WakanCastLog.line("Send to ${device.name}: stream not castable (${media.resource.mimeType})")
                     _state.value = CastState(error = CastError.UNSUPPORTED_STREAM, mediaGeneration = nextMediaGeneration)
                     return@withLock false
                 }
@@ -225,9 +244,13 @@ class JvmCastManager(
                             nextProxy to nextSession
                         }
                     if (!settings.castEnabled || !shouldCommit()) {
+                        WakanCastLog.line("Send to ${device.name} dropped after $stage (another choice)")
                         disconnectLocked(stopRemote = false)
                         return@withLock false
                     }
+                    WakanCastLog.line(
+                        "  stream served at ${WakanCastLog.safe(nextProxy.mediaUrl())} after ${sendStarted.elapsedNow().inWholeMilliseconds} ms",
+                    )
                     stage = "load_session"
                     nextSession.load(
                         mediaUrl = nextProxy.mediaUrl(),
@@ -238,9 +261,11 @@ class JvmCastManager(
                         mediaGeneration = nextMediaGeneration,
                     )
                     if (!settings.castEnabled || !shouldCommit()) {
+                        WakanCastLog.line("Send to ${device.name} dropped after loading (another choice)")
                         disconnectLocked(stopRemote = true)
                         return@withLock false
                     }
+                    WakanCastLog.line("Send to ${device.name}: connected in ${sendStarted.elapsedNow().inWholeMilliseconds} ms")
                     _state.value =
                         _state.value.copy(
                             status = CastConnectionStatus.CONNECTED,
@@ -257,11 +282,13 @@ class JvmCastManager(
                     if (autoplay) watchStreamRequest(nextProxy, nextMediaGeneration)
                     true
                 } catch (e: CancellationException) {
+                    WakanCastLog.line("Send to ${device.name} cancelled at $stage after ${sendStarted.elapsedNow().inWholeMilliseconds} ms")
                     disconnectLocked(stopRemote = false)
                     throw e
                 } catch (error: Exception) {
                     WakanCastLog.line(
-                        "Send to ${device.name} (${device.protocol}) failed at $stage: ${error::class.simpleName} ${error.message}",
+                        "Send to ${device.name} (${device.protocol}) failed at $stage after " +
+                            "${sendStarted.elapsedNow().inWholeMilliseconds} ms: ${error::class.simpleName} ${error.message}",
                     )
                     PlaybackEventLog.error(
                         PlaybackEventKind.NETWORK,
@@ -729,6 +756,12 @@ class JvmCastManager(
             devicesById[device.id] = device
             publishDevices()
         }
+        if (loggedDevices.add(device.id)) {
+            WakanCastLog.line(
+                "Discovery: ${device.name} (${device.protocol} ${device.host}:${device.port}) after " +
+                    "${discoveryStarted.elapsedNow().inWholeMilliseconds} ms",
+            )
+        }
     }
 
     private fun removeDevice(
@@ -761,6 +794,12 @@ class JvmCastManager(
                 if (sonos != sonosLocations.value) return@collect
                 devicesById.replaceDlnaDevices(devices)
                 publishDevices()
+            }
+            devices.filter { loggedDevices.add(it.id) }.forEach { device ->
+                WakanCastLog.line(
+                    "Discovery: ${device.name} (${device.protocol} ${device.host}:${device.port}) after " +
+                        "${discoveryStarted.elapsedNow().inWholeMilliseconds} ms",
+                )
             }
             val summary =
                 mapOf(
