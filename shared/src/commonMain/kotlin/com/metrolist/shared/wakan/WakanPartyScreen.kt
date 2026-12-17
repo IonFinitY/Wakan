@@ -1266,7 +1266,7 @@ private fun HostSongRow(song: SongItem) {
             ?.queueState
             ?.collectAsState()
             ?.value
-    val added = queue?.entries?.drop(queue.currentIndex)?.any { it.song.id == song.id } == true
+    val added = queue?.entries?.drop(queue.currentIndex.coerceAtLeast(0))?.any { it.song.id == song.id } == true
     val listening = previewState?.song?.id == song.id
     Row(
         Modifier
