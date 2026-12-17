@@ -107,29 +107,67 @@ class ShortsViewModel(
     /** More Shorts come from the home feed, the same source as YouTube's own Shorts shelf. */
     private val moreShorts = WakanFeedLoader(viewModelScope) { WakanVideoRepository.home(it) }
 
-    /** Shorts shown in the last weeks; the home shelf keeps offering them, so they are skipped. */
-    private var seen: Set<String>? = null
+    /** Shorts shown in the last weeks, and when; the home shelf keeps offering them, so they come after the new ones. */
+    private var seen: Map<String, Long>? = null
+
+    /**
+     * Shorts already seen, set aside. YouTube's shelf mostly repeats itself: once nothing new is left
+     * (17/12: the feed stopped after two or three Shorts), they come back, the oldest seen first,
+     * so that the feed never ends on the Short being watched.
+     */
+    private val held = LinkedHashMap<String, WakanVideo>()
+    private var lastPage = startIndex
+    private var dryPages = 0
+    private var refreshes = 0
+
+    private suspend fun seenTimes(): Map<String, Long> =
+        seen ?: withContext(Dispatchers.IO) { WakanVideoHistory.seenShortTimes() }.also { seen = it }
 
     init {
         // The shelf the user came from keeps its order; only what follows the tapped Short is weeded.
         viewModelScope.launch {
-            val skipped = withContext(Dispatchers.IO) { WakanVideoHistory.seenShortIds() }.also { seen = it }
+            val skipped = seenTimes()
             val head = shorts.take(startIndex + 1)
-            val tail =
-                withContext(Dispatchers.IO) {
-                    shorts.drop(startIndex + 1).filter { it.id !in skipped && !WakanVideoHistory.isChannelHidden(it.channelId) }
-                }
-            shorts = head + tail
+            val rest =
+                withContext(Dispatchers.IO) { shorts.drop(startIndex + 1).filterNot { WakanVideoHistory.isChannelHidden(it.channelId) } }
+            val (old, fresh) = rest.partition { it.id in skipped }
+            old.forEach { held.putIfAbsent(it.id, it) }
+            shorts = head + fresh
+            topUp()
         }
     }
 
     fun loadMoreIfNeeded(currentPage: Int) {
+        lastPage = currentPage
         if (currentPage < shorts.size - 3) return
+        dryPages = 0
         if (!moreShorts.hasLoaded) moreShorts.loadIfNeeded() else moreShorts.loadMore()
+        topUp()
     }
 
+    /** Called for each page of the home feed that arrived, with or without Shorts in it, and when a load failed. */
     fun mergeLoaded() {
+        if (moreShorts.isLoading) return
         add(moreShorts.shorts, loadMoreWhenNothingNew = true)
+    }
+
+    /**
+     * Near the end with nothing new on its way: Shorts already seen follow, and when even those are
+     * out, the home feed is asked again from its top.
+     */
+    private fun topUp() {
+        if (lastPage < shorts.size - NEAR_END || moreShorts.isLoading) return
+        val known = shorts.mapTo(HashSet()) { it.id }
+        held.keys.removeAll(known)
+        if (held.isNotEmpty()) {
+            val times = seen.orEmpty()
+            val back = held.values.sortedBy { times[it.id] ?: 0L }.take(HELD_PER_TOP_UP)
+            back.forEach { held.remove(it.id) }
+            shorts = shorts + back
+        } else if (!moreShorts.canLoadMore && moreShorts.hasLoaded && refreshes < MAX_REFRESHES) {
+            refreshes++
+            moreShorts.refresh()
+        }
     }
 
     /**
@@ -179,31 +217,48 @@ class ShortsViewModel(
         loadMoreWhenNothingNew: Boolean,
         limit: Int = Int.MAX_VALUE,
     ) {
-        if (candidates.isEmpty()) return
+        if (candidates.isEmpty() && !loadMoreWhenNothingNew) return
         viewModelScope.launch {
-            val skipped =
-                seen ?: withContext(Dispatchers.IO) { WakanVideoHistory.seenShortIds() }.also { seen = it }
+            val skipped = seenTimes()
             val known = shorts.mapTo(HashSet()) { it.id }
-            val added =
+            val (old, fresh) =
                 withContext(Dispatchers.IO) {
                     candidates
-                        .filter { it.id !in known && it.id !in skipped && !WakanVideoHistory.isChannelHidden(it.channelId) }
-                        .take(limit)
+                        .filter { it.id !in known && !WakanVideoHistory.isChannelHidden(it.channelId) }
+                        .partition { it.id in skipped }
                 }
+            old.forEach { held.putIfAbsent(it.id, it) }
+            val added = fresh.take(limit)
             if (added.isNotEmpty()) {
-                shorts = shorts + added
-            } else if (loadMoreWhenNothingNew) {
-                // Everything on this page was already seen: look further down the feed.
+                // Read again: another page may have been added while the channels were checked.
+                val now = shorts.mapTo(HashSet()) { it.id }
+                shorts = shorts + added.filter { it.id !in now }
+                dryPages = 0
+            } else if (loadMoreWhenNothingNew && dryPages < MAX_DRY_PAGES && moreShorts.canLoadMore) {
+                // Everything on this page was already seen, or it had no Shorts: look further down the feed.
+                dryPages++
                 moreShorts.loadMore()
             }
+            topUp()
         }
     }
 
     val loadedShorts get() = moreShorts.shorts
 
+    /** Changes with every page of the home feed, even one without any new Short, and when a load ends. */
+    val feedProgress get() = moreShorts.pagesLoaded to moreShorts.isLoading
+
     private companion object {
         const val RELATED_PER_SHORT = 3
         const val RECENT_CHANNELS = 3
+
+        // Shorts left after the one on screen under which the feed is topped up.
+        const val NEAR_END = 3
+        const val HELD_PER_TOP_UP = 5
+
+        // Pages of the home feed read in a row without a new Short, before waiting for the next swipe.
+        const val MAX_DRY_PAGES = 4
+        const val MAX_REFRESHES = 3
     }
 }
 
@@ -237,7 +292,7 @@ fun ShortsScreen(
         }
     }
 
-    LaunchedEffect(viewModel.loadedShorts) { viewModel.mergeLoaded() }
+    LaunchedEffect(viewModel.loadedShorts, viewModel.feedProgress) { viewModel.mergeLoaded() }
 
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.settledPage }

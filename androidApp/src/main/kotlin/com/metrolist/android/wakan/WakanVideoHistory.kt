@@ -180,6 +180,16 @@ object WakanVideoHistory {
         }
     }
 
+    /** When each Short of the last weeks was shown: the Shorts feed brings the oldest back first when nothing new is left. */
+    fun seenShortTimes(): Map<String, Long> {
+        val since = System.currentTimeMillis() - SEEN_SHORT_DAYS * 86_400_000L
+        return buildMap {
+            db.rawQuery("SELECT video_id, seen_at FROM seen_short WHERE seen_at >= ?", arrayOf(since.toString())).use { c ->
+                while (c.moveToNext()) put(c.getString(0), c.getLong(1))
+            }
+        }
+    }
+
     // Channels the user asked never to see again in the feeds and Shorts, read from disk in the
     // background as soon as this history is first used, so a click never waits for the database.
     private val hiddenChannels: MutableSet<String> = ConcurrentHashMap.newKeySet()
