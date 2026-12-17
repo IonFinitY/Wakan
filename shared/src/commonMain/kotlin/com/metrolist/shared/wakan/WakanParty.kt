@@ -48,6 +48,7 @@ import com.metrolist.shared.generated.resources.wakan_party_moment_welcome
 import com.metrolist.shared.generated.resources.wakan_party_moment_welcome_desc
 import com.metrolist.shared.generated.resources.wakan_party_evening_songs
 import com.metrolist.shared.generated.resources.wakan_party_title
+import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.model.SearchFilter
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.isNonMusicalVideo
@@ -115,25 +116,30 @@ enum class WakanPartyMoment(
     val description: StringResource,
     val moods: List<String>,
     val bpm: IntRange?,
+    /**
+     * How YouTube Music's playlists of a decade or style are asked for in this moment, in place of « tubes »
+     * (« slows années 80 »): a decade's hits alone are of any mood (17/12: « Shout » in the end of the night).
+     */
+    val themeWord: String,
     /** A calm moment never takes a song at a dancing tempo, whatever the radio proposes. */
     val calm: Boolean = false,
 ) {
     // Chill and downbeat: calm but still in the chosen style.
-    CALM(Res.string.wakan_party_moment_calm, Res.string.wakan_party_moment_calm_desc, listOf("mX", "mc"), 70..112, calm = true),
+    CALM(Res.string.wakan_party_moment_calm, Res.string.wakan_party_moment_calm_desc, listOf("mX", "mc"), 70..112, "chill", calm = true),
 
     // Upbeat and the hits everyone knows.
-    RISING(Res.string.wakan_party_moment_rising, Res.string.wakan_party_moment_rising_desc, listOf("mb", "pY"), 95..124),
+    RISING(Res.string.wakan_party_moment_rising, Res.string.wakan_party_moment_rising_desc, listOf("mb", "pY"), 95..124, "tubes"),
 
     // Party and pump-up.
-    DANCE(Res.string.wakan_party_moment_dance, Res.string.wakan_party_moment_dance_desc, listOf("me", "mY"), 112..135),
+    DANCE(Res.string.wakan_party_moment_dance, Res.string.wakan_party_moment_dance_desc, listOf("me", "mY"), 112..135, "dance"),
 
     // Downbeat and chill: the slow and soft songs that end the night.
-    LATE(Res.string.wakan_party_moment_late, Res.string.wakan_party_moment_late_desc, listOf("mc", "mX"), 60..112, calm = true),
+    LATE(Res.string.wakan_party_moment_late, Res.string.wakan_party_moment_late_desc, listOf("mc", "mX"), 60..112, "slows", calm = true),
 
     // A quiet evening: a good mood as the guests arrive, soft at the table, the well-known songs afterwards.
-    WELCOME(Res.string.wakan_party_moment_welcome, Res.string.wakan_party_moment_welcome_desc, listOf("mb", "mX"), 80..120),
-    DINNER(Res.string.wakan_party_moment_dinner, Res.string.wakan_party_moment_dinner_desc, listOf("mX", "mc"), 60..105, calm = true),
-    EVENING(Res.string.wakan_party_moment_evening, Res.string.wakan_party_moment_evening_desc, listOf("pY", "mc"), 60..108, calm = true),
+    WELCOME(Res.string.wakan_party_moment_welcome, Res.string.wakan_party_moment_welcome_desc, listOf("mb", "mX"), 80..120, "tubes"),
+    DINNER(Res.string.wakan_party_moment_dinner, Res.string.wakan_party_moment_dinner_desc, listOf("mX", "mc"), 60..105, "chill", calm = true),
+    EVENING(Res.string.wakan_party_moment_evening, Res.string.wakan_party_moment_evening_desc, listOf("pY", "mc"), 60..108, "douces", calm = true),
 }
 
 /**
@@ -314,7 +320,25 @@ object WakanParty {
     private const val SKIPPED_PENALTY = 0.5
     private const val LIKED_EVERY = 4
     private const val THEME_SCORE = 0.6
-    private const val THEME_SONGS = 30
+    private const val THEME_SONGS = 400
+    private const val THEME_PLAYLISTS = 3
+    private const val THEME_MIN_SONGS = 60
+    private const val RETRY_PICK_MS = 8_000L
+
+    // Playlists made for the other kind of moment.
+    private val CALM_PLAYLIST = Regex("""slow|ballad|chill|douce|love song|amour|romanti""", RegexOption.IGNORE_CASE)
+    private val LIVELY_PLAYLIST = Regex("""party|dance|danse|f[eê]te|club|workout|disco""", RegexOption.IGNORE_CASE)
+
+    // A decade in a playlist's title: « 80s », « années 80 », « 1990 », « 2000s ».
+    private val DECADE = Regex("""(?<![0-9])((?:19|20)[0-9]0|[5-9]0|[0-2]0)(?:'?s)?(?![0-9])""")
+
+    // The word of [WakanPartyEra.query] that each moment replaces with its own.
+    private const val HITS_WORD = "tubes"
+
+    // A hits playlist sometimes holds a song in a version nobody dances to (17/12: « Version longue instrumentale »).
+    private val NOT_THE_SONG =
+        Regex("""\b(instrumental|instrumentale|karaok[eé])\b|[(\[-]\s*(live|en concert|en public)\b""", RegexOption.IGNORE_CASE)
+    private const val THEME_PER_PLAYLIST = 150
     private const val THEME_QUERIES = 6
     private const val LIKED_POOL = 150
 
@@ -426,6 +450,7 @@ object WakanParty {
     private var picksSinceLiked = 0
     private val radioCache = mutableMapOf<String, List<SongItem>>()
     private val topUpLock = Mutex()
+    private var retryJob: Job? = null
     private var loopJob: Job? = null
     private var suggestionsJob: Job? = null
     private var mixJob: Job? = null
@@ -705,7 +730,7 @@ object WakanParty {
                     val failed = playlist != null && songs.isEmpty()
                     mutableFailedPlaylist.value = playlist?.id?.takeIf { failed }
                     // The decades and styles chosen: songs of them lead the DJ, and open the evening when nothing else does.
-                    theme = loadTheme()
+                    theme = loadTheme(moment)
                     if (failed && seed == null && theme.isEmpty()) return@launch
                     // Changed during the party, the songs already played stay out of the opening too.
                     val notAgain = if (restarting) played + dropped else emptySet()
@@ -718,14 +743,14 @@ object WakanParty {
                             !restarting &&
                                 theme.isNotEmpty() &&
                                 song.id == session.currentSong.value?.id &&
-                                refine(listOf(song to 1.0), null, tempo = false).isEmpty()
+                                theme.none { it.id == song.id }
                         }
                     val opening =
                         fitting ?: playing
                             ?: songs.firstOrNull { inOrder && it.id !in notAgain }
                             ?: rankMine(null, notAgain, emptySet(), from = songs, moment = moment, tempoWeight = kind.tempoWeight)
                                 .firstOrNull()
-                            ?: rankMine(null, notAgain, emptySet(), from = theme, moment = moment, tempoWeight = kind.tempoWeight)
+                            ?: rankMine(null, notAgain, emptySet(), from = theme, moment = moment, tempoWeight = kind.tempoWeight, trusted = true)
                                 .firstOrNull()
                             ?: return@launch
                     mine = songs
@@ -996,7 +1021,17 @@ object WakanParty {
         mutableMoment.value = moment
         if (!mutableRunning.value) return
         val session = deck?.session ?: return
-        scope.launch { dropDjSongsAfter(session, session.queueState.value.currentIndex) }
+        if (eras.value.isEmpty() && wantedGenres.value.isEmpty()) {
+            scope.launch { dropDjSongsAfter(session, session.queueState.value.currentIndex) }
+            return
+        }
+        // The decades' and styles' songs of the new moment replace the DJ's coming ones.
+        themeJob?.cancel()
+        themeJob =
+            scope.launch {
+                theme = loadTheme(moment)
+                topUpLock.withLock { dropDjSongsAfter(session, session.queueState.value.currentIndex) }
+            }
     }
 
     /** "Play next": the host's song goes right after this one, and the DJ carries on from it. */
@@ -1138,7 +1173,7 @@ object WakanParty {
                 topUpLock.withLock {
                     val queue = session.queueState.value
                     val index = queue.entries.indexOfFirst { it.key == entry.key }
-                    if (index <= queue.currentIndex) return@withLock
+                    if (queue.currentIndex < 0 || index <= queue.currentIndex) return@withLock
                     val previous = queue.entries[index - 1].song
                     val lined = queue.entries.drop(queue.currentIndex).map { it.song }
                     val around = queue.entries.subList(maxOf(0, index - 2), minOf(queue.entries.size, index + 2)).map { it.song }
@@ -1187,6 +1222,8 @@ object WakanParty {
         trackedKey = null
         themeJob?.cancel()
         themeJob = null
+        retryJob?.cancel()
+        retryJob = null
         yearsJob?.cancel()
         yearsJob = null
         yearsWanted.clear()
@@ -1282,7 +1319,7 @@ object WakanParty {
     }
 
     /** Keeps [AHEAD] songs queued after the one playing, and the next ones ready. */
-    private suspend fun topUp(deck: WakanPartyDeck) =
+    private suspend fun topUp(deck: WakanPartyDeck): Unit =
         topUpLock.withLock {
             val session = deck.session
             val queue = session.queueState.value
@@ -1309,13 +1346,28 @@ object WakanParty {
                 // theirs have played, the discoveries carry on in their style.
                 val fromMine = mine.isNotEmpty() && (mutableMix.value == WakanPartyMix.MINE_ONLY || !lastWasMine)
                 // Without a playlist, a song liked at an earlier party now and then, when it fits this one.
-                val fromLiked = mine.isEmpty() && picksSinceLiked >= LIKED_EVERY && WakanPartyMemory.liked.isNotEmpty()
+                // With decades or styles chosen, a liked song comes back only through their playlists (see rankTheme):
+                // liked at another party, it may be of another mood (17/12: « La danse des canards » among the slows).
+                val fromLiked =
+                    mine.isEmpty() && theme.isEmpty() && picksSinceLiked >= LIKED_EVERY && WakanPartyMemory.liked.isNotEmpty()
                 val pick =
                     (if (replaying()) mine.firstOrNull { it.id !in exclude && !refused(it) } else null)
                         ?: (if (fromMine) rankMine(previous, exclude, recentArtists, titles).firstOrNull() else null)
                         ?: (if (fromLiked) rankMine(previous, exclude, recentArtists, titles, from = likedFitting()).firstOrNull() else null)
                         ?: rank(previous, exclude, recentArtists, titles = titles).firstOrNull()
-                        ?: return@withLock
+                        ?: rank(previous, exclude, emptySet(), titles = titles, loose = true).firstOrNull()
+                        ?: run {
+                            // Nothing at all (17/12: « Le DJ choisit… » for minutes): asked again a little later,
+                            // instead of waiting for the queue to change, which it never does then.
+                            deck.log("party dj found nothing after ${previous.title}, again in ${RETRY_PICK_MS / 1000} s")
+                            retryJob?.cancel()
+                            retryJob =
+                                scope.launch {
+                                    delay(RETRY_PICK_MS)
+                                    if (mutableRunning.value) topUp(deck)
+                                }
+                            return@withLock
+                        }
                 picksSinceLiked = if (WakanPartyMemory.isLiked(pick.id)) 0 else picksSinceLiked + 1
                 lastWasMine = pick.id in mineIds
                 chosenByDj += pick.id
@@ -1455,14 +1507,21 @@ object WakanParty {
         recentArtists: Set<String>,
         titles: Set<String> = emptySet(),
         tempo: Boolean = true,
+        /** A second try when nothing came: the plain radios as well, and the moment's tempo not required. */
+        loose: Boolean = false,
     ): List<SongItem> {
+        // Decades or styles chosen: only the songs of their playlists, as long as some are left.
+        if (theme.isNotEmpty() && !loose) {
+            val themed = rankTheme(previous, exclude, recentArtists, titles, tempo)
+            if (themed.isNotEmpty()) return themed
+        }
         // One of the host's songs too, a different one each time: the discoveries follow their taste. Without a
         // playlist, one they liked at an earlier party; and a song of the chosen decades or styles.
         val inspiration =
             (mine.ifEmpty { likedFitting() }).filter { it.id != previous.id && it.id != mutableSeed.value?.id }.randomOrNull()
         val themed = theme.filter { it.id != previous.id }.randomOrNull()
-        // The decades' songs and the liked ones are the likeliest picks: their years are looked up meanwhile.
-        wantYears(theme + WakanPartyMemory.liked.take(LIKED_POOL))
+        // The liked ones are the likeliest picks: their years are looked up meanwhile.
+        wantYears(WakanPartyMemory.liked.take(LIKED_POOL))
         // A song from the phone has no radio on YouTube.
         val anchors =
             listOfNotNull(previous, mutableSeed.value?.takeIf { it.id != previous.id }, inspiration, themed)
@@ -1475,6 +1534,7 @@ object WakanParty {
                     .map { (anchor, mood) -> async { radio(anchor.id, mood) } }
                     .awaitAll()
             }.filter { it.isNotEmpty() }
+                .let { found -> if (loose) found + anchors.map { radio(it.id, null) } else found }
                 .ifEmpty { anchors.take(1).map { radio(it.id, null) } }
         val scores = mutableMapOf<String, Double>()
         val songs = mutableMapOf<String, SongItem>()
@@ -1514,7 +1574,45 @@ object WakanParty {
                 .filter { (song, _) -> song.artists.none { it.name.lowercase() in recentArtists } }
                 .sortedByDescending { it.second }
                 .toList()
-        return refine(candidates, previous, tempo)
+        val refined = refine(candidates, previous, tempo, calmChecked = !loose)
+        if (refined.isEmpty()) {
+            deck?.log(
+                "party dj nothing for ${previous.title}${if (loose) " (loose)" else ""}: anchors ${anchors.size}, " +
+                    "radios ${lists.joinToString("/") { it.size.toString() }}, candidates ${candidates.size} of ${scores.size}",
+            )
+        }
+        return refined
+    }
+
+    /**
+     * The songs of the chosen decades' and styles' playlists that can follow [previous], best first. They are
+     * trusted to be of the decade and style: no year or genre is looked up, only what the host avoids and the tempo.
+     */
+    private suspend fun rankTheme(
+        previous: SongItem,
+        exclude: Set<String>,
+        recentArtists: Set<String>,
+        titles: Set<String>,
+        tempo: Boolean,
+    ): List<SongItem> {
+        val avoidTitles = playedTitles + titles
+        val candidates =
+            theme
+                .asSequence()
+                .filter { it.id !in exclude && it.id != previous.id && !refused(it) }
+                .filter { titleKey(it) !in avoidTitles }
+                .filter { song -> song.artists.none { it.name.lowercase() in recentArtists } }
+                .mapNotNull { song ->
+                    val skips = WakanPartyMemory.skips(song)
+                    when {
+                        skips >= WakanPartyMemory.SKIPS_TO_DROP -> null
+                        skips > 0 -> song to Random.nextDouble(0.5, 1.0) - SKIPPED_PENALTY
+                        WakanPartyMemory.isLiked(song.id) -> song to Random.nextDouble(0.5, 1.0) + LIKED_BONUS
+                        else -> song to Random.nextDouble(0.5, 1.0)
+                    }
+                }.sortedByDescending { it.second }
+                .toList()
+        return refine(candidates, previous, tempo, trusted = true)
     }
 
     /**
@@ -1529,6 +1627,7 @@ object WakanParty {
         from: List<SongItem> = mine,
         moment: WakanPartyMoment = mutableMoment.value,
         tempoWeight: Double = mutableKind.value.tempoWeight,
+        trusted: Boolean = false,
     ): List<SongItem> {
         val avoidTitles = playedTitles + titles
         val candidates =
@@ -1540,7 +1639,7 @@ object WakanParty {
                 .map { it to Random.nextDouble(0.5, 1.0) }
                 .sortedByDescending { it.second }
                 .toList()
-        return refine(candidates, previous, tempo = true, moment = moment, tempoWeight = tempoWeight)
+        return refine(candidates, previous, tempo = true, moment = moment, tempoWeight = tempoWeight, trusted = trusted)
     }
 
     /** Keeps the candidates of a style the host keeps and calm when the moment is, then scores their tempo. */
@@ -1550,10 +1649,14 @@ object WakanParty {
         tempo: Boolean,
         moment: WakanPartyMoment = mutableMoment.value,
         tempoWeight: Double = mutableKind.value.tempoWeight,
+        /** From a playlist of the chosen decades and styles: neither is checked again song by song. */
+        trusted: Boolean = false,
+        /** Whether a calm moment keeps dancing tempos out. */
+        calmChecked: Boolean = true,
     ): List<SongItem> {
         val avoided = avoidedGenres.value
-        val wantedGenres = wantedGenres.value
-        val eras = eras.value
+        val wantedGenres = if (trusted) emptySet() else wantedGenres.value
+        val eras = if (trusted) emptySet() else eras.value
         val filtered = avoided.isNotEmpty() || moment.calm || wantedGenres.isNotEmpty() || eras.isNotEmpty()
         if (!tempo && !filtered) return candidates.map { it.first }
         // Checks the best candidates on Deezer, a batch at a time, until enough are of a style the host keeps.
@@ -1569,7 +1672,7 @@ object WakanParty {
             val infos = coroutineScope { batch.map { (song, _) -> async { WakanTrackInfo.of(song) } }.awaitAll() }
             batch.zip(infos).forEach { (candidate, info) ->
                 // A dancing tempo is never calm, even when half of it falls in the moment's range.
-                val dancing = moment.calm && info.bpm in DANCING_BPM
+                val dancing = calmChecked && moment.calm && info.bpm in DANCING_BPM
                 if (kept.size >= wanted || dancing || info.genres.any { it in avoided }) return@forEach
                 val styleKnown = wantedGenres.isEmpty() || info.genres.isNotEmpty()
                 if (wantedGenres.isNotEmpty() && info.genres.isNotEmpty() && info.genres.none { it in wantedGenres }) return@forEach
@@ -1688,24 +1791,93 @@ object WakanParty {
         return EraYear(WakanTrackYear.of(song), true)
     }
 
-    /** Songs of the chosen decades and styles, from YouTube Music's searches: the DJ's way into them. */
-    private suspend fun loadTheme(): List<SongItem> {
+    /**
+     * Songs of the chosen decades and styles: those of the playlists YouTube Music and its listeners made of their
+     * hits. A playlist of a decade's hits is of that decade by its making; years looked up song by song were not
+     * (17/12: reissues' and covers' years, unknown ones let through), and each cost seconds. See [rank].
+     */
+    private suspend fun loadTheme(moment: WakanPartyMoment = mutableMoment.value): List<SongItem> {
         val eras = eras.value.sortedBy { it.years.first }
         val styles = WakanPartyGenre.entries.filter { it.deezerId in wantedGenres.value }
         if (eras.isEmpty() && styles.isEmpty()) return emptyList()
         val styleNames = styles.map { getString(it.label) }
-        val queries =
+
+        fun queries(word: String) =
             when {
-                eras.isEmpty() -> styleNames.map { "$it hits" }
-                styles.isEmpty() -> eras.map { it.query }
-                else -> eras.flatMap { era -> styleNames.take(2).map { "$it ${era.query}" } }
+                eras.isEmpty() -> styleNames.map { "$it $word" }
+                styles.isEmpty() -> eras.map { it.query.replace(HITS_WORD, word) }
+                else -> eras.flatMap { era -> styleNames.take(2).map { "$it ${era.query.replace(HITS_WORD, word)}" } }
             }.take(THEME_QUERIES)
-        val found = coroutineScope { queries.map { async { search(it) } }.awaitAll() }
-        // Taken in turn from each search, so every decade and style has its share.
+        val queries = queries(moment.themeWord)
+        var found = coroutineScope { queries.map { async { themePlaylistSongs(it, moment) } }.awaitAll() }
+        // Too few for the moment (a rare decade's slows): the decade's hits too, a calm moment keeping its calm tempos.
+        if (found.sumOf { it.size } < THEME_MIN_SONGS && moment.themeWord != HITS_WORD) {
+            val hits = queries(HITS_WORD)
+            found = found + coroutineScope { hits.map { async { themePlaylistSongs(it, moment) } }.awaitAll() }
+        }
+        // No playlist at all (or none that reads): the songs YouTube Music finds for the same words.
+        if (found.all { it.isEmpty() }) found = coroutineScope { queries.map { async { search(it) } }.awaitAll() }
+        val songs =
+            inTurn(found)
+                .distinctBy { it.id }
+                .filterNot { NOT_THE_SONG.containsMatchIn(it.title) }
+                .distinctBy(::titleKey)
+                .filterNot { refused(it) }
+                .take(THEME_SONGS)
+        deck?.log("party theme: ${songs.size} songs for ${queries.joinToString()}")
+        return songs
+    }
+
+    /** The songs of the first playlists found for [query], YouTube Music's own before its listeners'. */
+    private suspend fun themePlaylistSongs(
+        query: String,
+        moment: WakanPartyMoment,
+    ): List<SongItem> {
+        val repository = GlobalYouTubeRepository.instance
+        val playlists =
+            listOf(SearchFilter.FEATURED_PLAYLIST, SearchFilter.COMMUNITY_PLAYLIST)
+                .flatMap { filter ->
+                    try {
+                        repository.searchFiltered(query, filter).items.filterIsInstance<PlaylistItem>()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                }.distinctBy { it.id }
+                // A search for the 80s' slows also finds the 90s' (17/12: « Un-Break My Heart » among the 80s), and
+                // love songs of any year (« Perfect », 2017): with decades chosen, the title has to name one of them.
+                .filter { playlist -> ofChosenDecades(playlist.title) }
+                // « dance années 80 » also finds « Slows 80 » (17/12: « Time After Time » on the dance floor).
+                .filterNot { playlist -> (if (moment.calm) LIVELY_PLAYLIST else CALM_PLAYLIST).containsMatchIn(playlist.title) }
+                .take(THEME_PLAYLISTS)
+        deck?.log("party theme playlists for $query: " + playlists.joinToString { "${it.title} [${it.author}]" })
+        return inTurn(coroutineScope { playlists.map { async { playlistSongs(it.id).take(THEME_PER_PLAYLIST) } }.awaitAll() })
+    }
+
+    /** Whether [title] names one of the chosen decades, or any title when none is chosen. */
+    private fun ofChosenDecades(title: String): Boolean {
+        val chosen = eras.value
+        if (chosen.isEmpty()) return true
+        val named =
+            DECADE.findAll(title).mapNotNull { match ->
+                val digits = match.groupValues[1]
+                val year =
+                    when (digits.length) {
+                        4 -> digits.toInt()
+                        else -> digits.toInt().let { if (it >= 50) 1900 + it else 2000 + it }
+                    }
+                WakanPartyEra.of(year)
+            }.toSet()
+        return named.any { it in chosen }
+    }
+
+    /** One from each list in turn, so every decade, style and playlist has its share. */
+    private fun inTurn(lists: List<List<SongItem>>): List<SongItem> {
         val mixed = mutableListOf<SongItem>()
-        val longest = found.maxOfOrNull { it.size } ?: 0
-        for (index in 0 until longest) found.forEach { list -> list.getOrNull(index)?.let(mixed::add) }
-        return mixed.distinctBy { it.id }.filterNot { refused(it) }.take(THEME_SONGS)
+        val longest = lists.maxOfOrNull { it.size } ?: 0
+        for (index in 0 until longest) lists.forEach { list -> list.getOrNull(index)?.let(mixed::add) }
+        return mixed
     }
 
     private val mutableWantedGenres =
@@ -1759,7 +1931,7 @@ object WakanParty {
         themeJob =
             scope.launch {
                 theme = loadTheme()
-                wantYears(theme)
+                val themeIds = theme.mapTo(HashSet()) { it.id }
                 val eras = mutableEras.value
                 val styles = mutableWantedGenres.value
                 topUpLock.withLock {
@@ -1769,6 +1941,8 @@ object WakanParty {
                             .drop(queue.currentIndex + 1)
                             .filter { it.song.id in chosenByDj }
                             .filter { entry ->
+                                // With the new choices' playlists: only their songs stay.
+                                if (themeIds.isNotEmpty()) return@filter entry.song.id !in themeIds
                                 val genres = WakanTrackInfo.of(entry.song).genres
                                 val year = if (eras.isEmpty()) null else WakanTrackYear.of(entry.song)
                                 (styles.isNotEmpty() && genres.isNotEmpty() && genres.none { it in styles }) ||
