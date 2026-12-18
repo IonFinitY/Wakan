@@ -364,6 +364,7 @@
     <string name="wakan_party_stay">Stay</string>
     <string name="wakan_party_ahead_desc">Not to your liking? The arrows put another one in the same style; the thumb down also stops the app from ever suggesting it again.</string>
     <string name="wakan_party_dislike">I don't like it (never again)</string>
+    <string name="wakan_party_ban_artist">Never this artist again</string>
     <string name="wakan_party_avoid">Styles to avoid</string>
     <string name="wakan_party_avoid_desc">The DJ never plays these styles. Songs you choose yourself always play.</string>
     <string name="wakan_party_genre_rap">Rap / Hip-hop</string>

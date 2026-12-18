@@ -64,6 +64,7 @@ import com.metrolist.shared.generated.resources.wakan_party_add
 import com.metrolist.shared.generated.resources.wakan_party_add_end
 import com.metrolist.shared.generated.resources.wakan_party_added
 import com.metrolist.shared.generated.resources.wakan_party_ahead
+import com.metrolist.shared.generated.resources.wakan_party_ban_artist
 import com.metrolist.shared.generated.resources.wakan_party_dislike
 import com.metrolist.shared.generated.resources.wakan_party_from_playlists
 import com.metrolist.shared.generated.resources.wakan_party_moment
@@ -248,6 +249,12 @@ private fun NowPlaying(state: WakanPartyRemoteState) {
             ) {
                 Icon(MetrolistIcons.Outlined.ThumbDown, contentDescription = stringResource(Res.string.wakan_party_dislike), tint = PartyText)
             }
+            IconButton(
+                onClick = { WakanPartyRemote.control(WakanPartyControl(WakanPartyControl.Actions.BAN_ARTIST, key = current.key)) },
+                modifier = Modifier.partyFocus(CircleShape),
+            ) {
+                Icon(MetrolistIcons.Outlined.Block, contentDescription = stringResource(Res.string.wakan_party_ban_artist), tint = PartyText)
+            }
             Button(
                 onClick = { WakanPartyRemote.control(WakanPartyControl(WakanPartyControl.Actions.SKIP)) },
                 modifier = Modifier.partyFocus(CircleShape),
@@ -308,6 +315,10 @@ private fun ComingRow(
             onClick = { WakanPartyRemote.control(WakanPartyControl(WakanPartyControl.Actions.DISLIKE, key = entry.key)) },
             modifier = Modifier.partyFocus(CircleShape),
         ) { Icon(MetrolistIcons.Outlined.ThumbDown, contentDescription = stringResource(Res.string.wakan_party_dislike), tint = PartyDim) }
+        IconButton(
+            onClick = { WakanPartyRemote.control(WakanPartyControl(WakanPartyControl.Actions.BAN_ARTIST, key = entry.key)) },
+            modifier = Modifier.partyFocus(CircleShape),
+        ) { Icon(MetrolistIcons.Outlined.Block, contentDescription = stringResource(Res.string.wakan_party_ban_artist), tint = PartyDim) }
     }
 }
 

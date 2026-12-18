@@ -1052,6 +1052,7 @@ object WakanParty {
             WakanPartyControl.Actions.PAUSE -> if (session.wantsPlaybackState.value) session.togglePlayPause()
             WakanPartyControl.Actions.RESUME -> if (!session.wantsPlaybackState.value) session.togglePlayPause()
             WakanPartyControl.Actions.DISLIKE -> dislike(entry ?: return false)
+            WakanPartyControl.Actions.BAN_ARTIST -> banArtist(entry ?: return false)
             WakanPartyControl.Actions.REMOVE -> remove(entry ?: return false)
             WakanPartyControl.Actions.STOP -> leave()
             else -> return false
@@ -1263,9 +1264,25 @@ object WakanParty {
         }
         refusedIds += entry.song.id
         refusedTitles += titleKey(entry.song)
+        dropRefused(entry)
+    }
+
+    /**
+     * "Never this artist again": kept for good, like a song refusal, and undone in « Jamais proposés ».
+     * The song goes as with "I don't like it", and every song of the artist the DJ lined up goes with it.
+     */
+    fun banArtist(entry: MusicQueueEntry) {
+        val artist = entry.song.artists.firstOrNull()?.name?.takeIf { it.isNotBlank() } ?: return
+        WakanPartyRefusals.add(WakanPartyRefusals.Refusal(WakanPartyRefusals.ARTIST, artist, ""))
+        deck?.log("party never again: $artist")
+        dropRefused(entry)
+    }
+
+    private fun dropRefused(entry: MusicQueueEntry) {
+        val session = deck?.session ?: return
         pushedAside(entry)
         if (entry.key == session.currentQueueEntry()?.key) skip() else remove(entry)
-        // Another version of it already lined up goes too.
+        // Another version of it, or another song of a refused artist, already lined up goes too.
         val queue = session.queueState.value
         val again =
             queue.entries
