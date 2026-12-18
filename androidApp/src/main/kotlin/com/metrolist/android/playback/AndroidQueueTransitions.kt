@@ -22,6 +22,7 @@ import com.metrolist.shared.playback.ffmpeg.DirectPlaybackCache
 import com.metrolist.shared.playback.playbackCrossfadeDurationMs
 import com.metrolist.shared.playback.playbackCrossfadeGains
 import com.metrolist.shared.wakan.WakanDjPlan
+import com.metrolist.shared.wakan.WakanParty
 import com.metrolist.shared.playback.playbackCrossfadeProgress
 import com.metrolist.shared.playback.songsShareAlbum
 import com.metrolist.shared.settings.BlockedContent
@@ -570,6 +571,8 @@ internal class AndroidQueueTransitions(
         crossfadeJob?.cancel()
         crossfadeJob =
             scope.launch {
+                // Wakan party DJ: on a dance floor, a song comes in where its groove does.
+                player.wakanCueNext(WakanParty.cueMs(token.queueSongId))
                 if (!isPreloadedPlaybackModeCurrent() || !player.startNextPlayback()) {
                     val advanceAfterAbort = crossfadeCompletionGuard.takeConsumedCompletion()
                     crossfadeCompletionGuard.clear()

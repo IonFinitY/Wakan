@@ -802,6 +802,9 @@ class Settings(
     // the first ones (rap, GIMS…) were put in, the slows a series holds (0 for none) and the group dance button.
     var wakanPartyRefusals by preference("")
     var wakanPartyRefusalsSeeded by preference(false)
+
+    /** The French pop of the 80s was once put in the styles to avoid (18/12); the host may take it out. */
+    var wakanPartyEightiesSeeded by preference(false)
     var wakanPartySlows by preference(3)
     var wakanPartyCollective by preference(true)
 

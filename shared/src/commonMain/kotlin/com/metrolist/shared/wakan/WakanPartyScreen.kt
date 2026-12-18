@@ -6,6 +6,7 @@
 
 package com.metrolist.shared.wakan
 
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -138,6 +139,8 @@ import com.metrolist.shared.generated.resources.wakan_party_refusals
 import com.metrolist.shared.generated.resources.wakan_party_refusals_desc
 import com.metrolist.shared.generated.resources.wakan_party_refusal_artist
 import com.metrolist.shared.generated.resources.wakan_party_change
+import com.metrolist.shared.generated.resources.wakan_party_style_all
+import com.metrolist.shared.generated.resources.wakan_party_styles_desc
 import com.metrolist.shared.generated.resources.wakan_party_ban_artist
 import com.metrolist.shared.generated.resources.wakan_party_dislike
 import com.metrolist.shared.generated.resources.wakan_party_find
@@ -1041,6 +1044,33 @@ private fun PartButtons(moment: WakanPartyMoment) {
                 onClick = { WakanParty.playNow(song) },
                 label = { Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = { Icon(MetrolistIcons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp), tint = PartyAccent) },
+                modifier = Modifier.partyFocus(RoundedCornerShape(8.dp)),
+            )
+        }
+    }
+    StyleChips()
+}
+
+/** The styles, one at a time, changed whenever the host likes: one row to slide, so the list of songs stays in sight. */
+@Composable
+private fun StyleChips() {
+    val current by WakanParty.style.collectAsState()
+    Text(
+        stringResource(Res.string.wakan_party_styles_desc),
+        color = PartyDim,
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(horizontal = 16.dp),
+    )
+    LazyRow(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(listOf(null) + WakanPartyStyle.entries) { style ->
+            FilterChip(
+                selected = style == current,
+                onClick = { WakanParty.launchStyle(style) },
+                label = { Text(stringResource(style?.label ?: Res.string.wakan_party_style_all)) },
                 modifier = Modifier.partyFocus(RoundedCornerShape(8.dp)),
             )
         }

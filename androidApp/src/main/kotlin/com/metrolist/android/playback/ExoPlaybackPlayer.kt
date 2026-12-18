@@ -3036,6 +3036,13 @@ class ExoPlaybackPlayer(
             }
     }
 
+    override fun wakanCueNext(positionMs: Long) {
+        val candidate = nextPlayer ?: return
+        if (nextStarted || positionMs <= 0L) return
+        recordSeek(candidate, positionMs, PlaybackSeekSource("wakan_party", mapOf("reason" to "cue")), nextResource?.videoId)
+        candidate.seekTo(positionMs)
+    }
+
     override fun wakanBeat(hintBpm: Double?): WakanBeat? =
         djProcessors[exo]
             ?.grid(hintBpm?.takeIf { it > 0 }, DJ_OUT_WINDOW_MS)

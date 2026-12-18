@@ -8,6 +8,20 @@ import com.metrolist.shared.generated.resources.wakan_party_part_full
 import com.metrolist.shared.generated.resources.wakan_party_part_opening
 import com.metrolist.shared.generated.resources.wakan_party_part_slows
 import com.metrolist.shared.generated.resources.wakan_party_part_welcome
+import com.metrolist.shared.generated.resources.wakan_party_style_dance_90
+import com.metrolist.shared.generated.resources.wakan_party_style_disco
+import com.metrolist.shared.generated.resources.wakan_party_style_eighties
+import com.metrolist.shared.generated.resources.wakan_party_style_electro
+import com.metrolist.shared.generated.resources.wakan_party_style_french_rock
+import com.metrolist.shared.generated.resources.wakan_party_style_funk
+import com.metrolist.shared.generated.resources.wakan_party_style_hard_rock
+import com.metrolist.shared.generated.resources.wakan_party_style_latino
+import com.metrolist.shared.generated.resources.wakan_party_style_new_wave
+import com.metrolist.shared.generated.resources.wakan_party_style_reggae
+import com.metrolist.shared.generated.resources.wakan_party_style_rock
+import com.metrolist.shared.generated.resources.wakan_party_style_rock_n_roll
+import com.metrolist.shared.generated.resources.wakan_party_style_variete
+import com.metrolist.shared.generated.resources.wakan_party_style_zouk
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.settings.Settings
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,6 +62,31 @@ enum class WakanPartyPart(
     }
 }
 
+/**
+ * The styles the host may ask for at any moment. A song is of a style when it keeps coming back in the playlists
+ * people named after it (~/Wakan-dj/styles_playlists.py): Deezer's own genres put new wave and hard rock together.
+ */
+enum class WakanPartyStyle(
+    /** Its letter in the catalogue. */
+    internal val code: Char,
+    val label: StringResource,
+) {
+    DISCO('o', Res.string.wakan_party_style_disco),
+    FUNK('f', Res.string.wakan_party_style_funk),
+    EIGHTIES('i', Res.string.wakan_party_style_eighties),
+    NEW_WAVE('w', Res.string.wakan_party_style_new_wave),
+    ROCK('r', Res.string.wakan_party_style_rock),
+    HARD_ROCK('h', Res.string.wakan_party_style_hard_rock),
+    FRENCH_ROCK('k', Res.string.wakan_party_style_french_rock),
+    ROCK_N_ROLL('t', Res.string.wakan_party_style_rock_n_roll),
+    VARIETE('v', Res.string.wakan_party_style_variete),
+    LATINO('l', Res.string.wakan_party_style_latino),
+    ZOUK('z', Res.string.wakan_party_style_zouk),
+    REGGAE('g', Res.string.wakan_party_style_reggae),
+    DANCE_90('n', Res.string.wakan_party_style_dance_90),
+    ELECTRO('e', Res.string.wakan_party_style_electro),
+}
+
 /** One song of the catalogue: how many French party, slow and group-dance playlists hold it. */
 internal class WakanCatalogSong(
     val artist: String,
@@ -59,7 +98,12 @@ internal class WakanCatalogSong(
     val kind: Char,
     val genre: Int?,
     val playlists: IntArray,
+    /** The [WakanPartyStyle] letters it belongs to. */
+    val styles: String = "",
 ) {
+    /** French pop of the 80s (« Voyage voyage », « Nuit de folie »), French rock aside. */
+    val frenchEighties = '8' in styles
+
     val titleKey = WakanPartyCatalog.norm(title)
     val artistKey = WakanPartyCatalog.mainArtist(artist)
 }
@@ -104,7 +148,7 @@ object WakanPartyCatalog {
                     } else {
                         f[7].split(',').map { gap -> (at + 1 + gap.toInt(36)).also { at = it } }.toIntArray()
                     }
-                WakanCatalogSong(f[0], f[1], f[2].toInt(), f[3].toInt(), f[4].toInt(), f[5].first(), f[6].toIntOrNull(), playlists)
+                WakanCatalogSong(f[0], f[1], f[2].toInt(), f[3].toInt(), f[4].toInt(), f[5].first(), f[6].toIntOrNull(), playlists, f.getOrElse(8) { "" })
             }
         byTitle.clear()
         songs.forEachIndexed { i, song -> byTitle.getOrPut(song.titleKey) { mutableListOf() } += i }
@@ -174,6 +218,7 @@ object WakanPartyCatalog {
     internal fun pool(
         part: WakanPartyPart,
         close: DoubleArray,
+        style: WakanPartyStyle? = null,
     ): List<Int> {
         fun of(
             kinds: String,
@@ -181,6 +226,10 @@ object WakanPartyCatalog {
         ) = songs.indices
             .filter { songs[it].kind in kinds }
             .sortedByDescending { score(songs[it], close[it]) }
+        // A style asked for: its best known songs, whatever the part.
+        if (style != null && !part.oneOff) {
+            return of("db") { s, c -> c.coerceIn(0.5, 2.0) * ln(1.0 + s.party) }.filter { style.code in songs[it].styles }
+        }
         return when (part) {
             WakanPartyPart.WELCOME -> {
                 // The lesser known of the host's style, between hits of it.
@@ -191,15 +240,10 @@ object WakanPartyCatalog {
             WakanPartyPart.DINNER -> emptyList()
             WakanPartyPart.OPENING -> of("d") { s, c -> c * ln(s.party.toDouble()) * if (s.party >= 100) 1.5 else 1.0 }
             WakanPartyPart.FULL -> of("d") { s, c -> c * ln(s.party.toDouble()) }
-            WakanPartyPart.END -> {
-                // The great classics everyone sings, a slow now and then.
-                val classics = of("d") { s, c -> s.party * c.coerceAtMost(2.0) }.filter { songs[it].party >= 100 }
-                val slows = of("s") { s, _ -> (s.slow + s.party).toDouble() }
-                val mixed = classics.chunked(3).zip(slows) { three, slow -> three + slow }.flatten()
-                mixed + classics.filterNot { it in mixed }
-            }
+            // The great classics everyone sings. No slow on its own: the host starts those with their button.
+            WakanPartyPart.END -> of("d") { s, c -> s.party * c.coerceAtMost(2.0) }.filter { songs[it].party >= 100 }
             WakanPartyPart.SLOWS -> of("s") { s, c -> (s.slow + s.party) * c.coerceIn(0.5, 2.0) }
-            WakanPartyPart.COLLECTIVE -> of("l") { s, _ -> s.group.toDouble() / s.party }
+            WakanPartyPart.COLLECTIVE -> of("l") { s, _ -> s.group.toDouble() }
         }
     }
 
@@ -287,6 +331,12 @@ object WakanPartyRefusals {
             val avoided = Settings.shared.wakanPartyAvoidGenres.split(',').mapNotNull { it.trim().toIntOrNull() }.toSet()
             Settings.shared.wakanPartyAvoidGenres = (avoided + RAP).joinToString(",")
             Settings.shared.wakanPartyRefusalsSeeded = true
+        }
+        // 18/12: « on n'est pas fan du tout des classiques genre Voyage voyage, plutôt Self Control ».
+        if (!Settings.shared.wakanPartyEightiesSeeded) {
+            val avoided = Settings.shared.wakanPartyAvoidGenres.split(',').mapNotNull { it.trim().toIntOrNull() }.toSet()
+            Settings.shared.wakanPartyAvoidGenres = (avoided + WakanPartyGenre.FRENCH_80S.deezerId).joinToString(",")
+            Settings.shared.wakanPartyEightiesSeeded = true
         }
         read()
     }
