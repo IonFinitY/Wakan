@@ -608,4 +608,8 @@
     <string name="wakan_party_refusals">Jamais proposés</string>
     <string name="wakan_party_refusals_desc">Tes « Je n’aime pas ». Touche-en un pour l’annuler.</string>
     <string name="wakan_party_refusal_artist">Tout %1$s</string>
+    <string name="wakan_party_must">À passer absolument</string>
+    <string name="wakan_party_must_desc">Jusqu’à 15 : le DJ les glisse dans la soirée, dès l’ouverture de la piste.</string>
+    <string name="wakan_party_key_moments">Moments clés</string>
+    <string name="wakan_party_key_moments_desc">Le gâteau, la première danse, minuit… Choisis leur morceau : un bouton le lancera quand tu voudras.</string>
 </resources>

@@ -194,6 +194,13 @@ import com.metrolist.shared.generated.resources.wakan_party_title
 import com.metrolist.shared.generated.resources.wakan_party_unlock
 import com.metrolist.shared.generated.resources.wakan_split_kind_usb
 import com.metrolist.shared.model.SongItem
+import androidx.compose.material3.AssistChip
+import kotlinx.coroutines.flow.StateFlow
+import org.jetbrains.compose.resources.StringResource
+import com.metrolist.shared.generated.resources.wakan_party_key_moments_desc
+import com.metrolist.shared.generated.resources.wakan_party_key_moments
+import com.metrolist.shared.generated.resources.wakan_party_must_desc
+import com.metrolist.shared.generated.resources.wakan_party_must
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.playback.MusicQueueEntry
 import com.metrolist.shared.ui.LocalIsTv
@@ -506,6 +513,20 @@ private fun SetupView(wide: Boolean) {
                 seedPicked++
             })
         }
+        briefSongs(
+            key = "must",
+            title = Res.string.wakan_party_must,
+            description = Res.string.wakan_party_must_desc,
+            songs = WakanPartyBriefSongs.mustPlay,
+            toggle = WakanPartyBriefSongs::toggleMustPlay,
+        )
+        briefSongs(
+            key = "moments",
+            title = Res.string.wakan_party_key_moments,
+            description = Res.string.wakan_party_key_moments_desc,
+            songs = WakanPartyBriefSongs.keySongs,
+            toggle = WakanPartyBriefSongs::toggleKeySong,
+        )
         item { EraSection() }
         item { WantSection() }
         item { AvoidSection() }
@@ -987,6 +1008,7 @@ private fun PartButtons(moment: WakanPartyMoment) {
         return
     }
     val current by WakanParty.part.collectAsState()
+    val keySongs by WakanPartyBriefSongs.keySongs.collectAsState()
     val parts =
         WakanPartyPart.main +
             listOfNotNull(
@@ -1012,6 +1034,36 @@ private fun PartButtons(moment: WakanPartyMoment) {
                 modifier = Modifier.partyFocus(RoundedCornerShape(8.dp)),
             )
         }
+        // The key moments: their song comes in now, after a fade.
+        keySongs.forEach { song ->
+            AssistChip(
+                onClick = { WakanParty.playNow(song) },
+                label = { Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = { Icon(MetrolistIcons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp), tint = PartyAccent) },
+                modifier = Modifier.partyFocus(RoundedCornerShape(8.dp)),
+            )
+        }
+    }
+}
+
+/** A list of the brief's songs: those chosen, one touch takes one off, and a search to add more. */
+private fun LazyListScope.briefSongs(
+    key: String,
+    title: StringResource,
+    description: StringResource,
+    songs: StateFlow<List<SongItem>>,
+    toggle: (SongItem) -> Unit,
+) {
+    item(key = "brief-$key") {
+        val chosen by songs.collectAsState()
+        Column {
+            SectionTitle(stringResource(title), stringResource(description))
+            chosen.forEach { song -> SongRow(song = song, selected = true, onClick = { toggle(song) }) }
+        }
+    }
+    searchSection(key = key) { found ->
+        val chosen by songs.collectAsState()
+        SongRow(song = found, selected = chosen.any { it.id == found.id }, onClick = { toggle(found) })
     }
 }
 

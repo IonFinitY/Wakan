@@ -333,6 +333,8 @@ object WakanParty {
     private const val THEME_PLAYLISTS = 3
     private const val THEME_MIN_SONGS = 60
     private const val RETRY_PICK_MS = 8_000L
+    private const val MUST_PLAY_EVERY = 3
+    private const val PLAY_NOW_SLACK_MS = 6_000L
 
     // Playlists made for the other kind of moment.
     private val CALM_PLAYLIST = Regex("""slow|ballad|chill|douce|love song|amour|romanti""", RegexOption.IGNORE_CASE)
@@ -454,6 +456,9 @@ object WakanParty {
     private val catalogPools = mutableMapOf<WakanPartyPart, List<Int>>()
     private val catalogUsed = mutableSetOf<Int>()
     private val catalogSongs = mutableMapOf<Int, SongItem?>()
+
+    /** Picks since the last « À passer absolument » song: one comes every [MUST_PLAY_EVERY] on a dancing part. */
+    private var picksSinceMust = 0
 
     /** Songs the DJ chose itself: it may swap them for others; the host's own songs stay. */
     private val chosenByDj = mutableSetOf<String>()
@@ -1066,6 +1071,7 @@ object WakanParty {
         mutablePart.value = part
         mainPart = part
         oneOffLeft = 0
+        picksSinceMust = MUST_PLAY_EVERY - 1
         start(seed, part.kind, part.moment, playlist, mix)
     }
 
@@ -1158,6 +1164,17 @@ object WakanParty {
         return null
     }
 
+    /** The next song the host wants for sure, on the dancing parts, now and then: never two in a row. */
+    private fun mustPlayPick(
+        part: WakanPartyPart,
+        exclude: Set<String>,
+        titles: Set<String>,
+    ): SongItem? {
+        if (part !in listOf(WakanPartyPart.OPENING, WakanPartyPart.FULL, WakanPartyPart.END) || picksSinceMust < MUST_PLAY_EVERY) return null
+        val avoidTitles = playedTitles + titles
+        return WakanPartyBriefSongs.mustPlay.value.firstOrNull { it.id !in exclude && titleKey(it) !in avoidTitles }
+    }
+
     private suspend fun catalogSong(i: Int): SongItem? {
         if (i in catalogSongs) return catalogSongs[i]
         val wanted = WakanPartyCatalog.songs[i]
@@ -1215,7 +1232,20 @@ object WakanParty {
         val deck = deck ?: return
         stopRestore()
         scope.launch {
-            if (putNext(deck.session, song)) transition { fadeToNext(deck) }
+            val session = deck.session
+            val before = session.currentQueueEntry()?.key ?: return@launch
+            if (!putNext(session, song)) return@launch
+            transition { fadeToNext(deck) }
+            // A blend accepted before the song was loaded may never come (18/12, a key moment's song stayed next):
+            // the song then comes in after a plain fade.
+            delay(mutableKind.value.blendMs + PLAY_NOW_SLACK_MS)
+            val queue = session.queueState.value
+            val stillNext = queue.entries.getOrNull(queue.currentIndex + 1)?.song?.id == song.id
+            if (session.currentQueueEntry()?.key == before && stillNext) {
+                deck.log("party play now: no blend, fading into ${song.title}")
+                transitionJob?.cancel()
+                transitionJob = scope.launch { fadeOut(deck, FADE_OUT_MS) }
+            }
         }
     }
 
@@ -1520,6 +1550,7 @@ object WakanParty {
                 val pick =
                     (if (replaying() && !oneOff) mine.firstOrNull { it.id !in exclude && !refused(it) } else null)
                         ?: (if (fromMine) rankMine(previous, exclude, recentArtists, titles).firstOrNull() else null)
+                        ?: (if (mutableCatalogOn.value && !oneOff) mustPlayPick(part, exclude, titles) else null)
                         ?: (if (mutableCatalogOn.value) catalogPick(part, exclude, titles, recentArtists.takeUnless { oneOff }.orEmpty()) else null)
                         ?: (if (fromLiked) rankMine(previous, exclude, recentArtists, titles, from = likedFitting()).firstOrNull() else null)
                         ?: rank(previous, exclude, recentArtists, titles = titles).firstOrNull()
@@ -1537,6 +1568,7 @@ object WakanParty {
                             return@withLock
                         }
                 if (oneOff && --oneOffLeft <= 0) backToMainPart()
+                picksSinceMust = if (WakanPartyBriefSongs.mustPlay.value.any { it.id == pick.id }) 0 else picksSinceMust + 1
                 picksSinceLiked = if (WakanPartyMemory.isLiked(pick.id)) 0 else picksSinceLiked + 1
                 lastWasMine = pick.id in mineIds
                 chosenByDj += pick.id

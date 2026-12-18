@@ -10,7 +10,12 @@ import com.metrolist.shared.generated.resources.wakan_party_part_slows
 import com.metrolist.shared.generated.resources.wakan_party_part_welcome
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.settings.Settings
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.sync.withLock
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.StringResource
@@ -207,6 +212,39 @@ object WakanPartyCatalog {
         if (left.size <= 1) return left
         val first = left.take(8).shuffled(Random)
         return first + left.drop(8)
+    }
+}
+
+/**
+ * The brief's own songs, kept as found: those to play for sure (15 at most), slipped in from the opening of the
+ * floor on, and the key moments' (the cake, the first dance, midnight), each with its button during the evening.
+ */
+object WakanPartyBriefSongs {
+    const val MUST_PLAY_MAX = 15
+    private val json = Json { ignoreUnknownKeys = true }
+    private val list = ListSerializer(SongItem.serializer())
+
+    private fun read(text: String) = if (text.isBlank()) emptyList() else runCatching { json.decodeFromString(list, text) }.getOrDefault(emptyList())
+
+    private val mutableMustPlay = MutableStateFlow(read(Settings.shared.wakanPartyMustPlay))
+    val mustPlay: StateFlow<List<SongItem>> = mutableMustPlay.asStateFlow()
+    private val mutableKeySongs = MutableStateFlow(read(Settings.shared.wakanPartyKeySongs))
+    val keySongs: StateFlow<List<SongItem>> = mutableKeySongs.asStateFlow()
+
+    private fun toggled(
+        songs: List<SongItem>,
+        song: SongItem,
+        max: Int,
+    ) = if (songs.any { it.id == song.id }) songs.filterNot { it.id == song.id } else (songs + song).take(max)
+
+    fun toggleMustPlay(song: SongItem) {
+        mutableMustPlay.value = toggled(mutableMustPlay.value, song, MUST_PLAY_MAX)
+        Settings.shared.wakanPartyMustPlay = json.encodeToString(list, mutableMustPlay.value)
+    }
+
+    fun toggleKeySong(song: SongItem) {
+        mutableKeySongs.value = toggled(mutableKeySongs.value, song, MUST_PLAY_MAX)
+        Settings.shared.wakanPartyKeySongs = json.encodeToString(list, mutableKeySongs.value)
     }
 }
 
