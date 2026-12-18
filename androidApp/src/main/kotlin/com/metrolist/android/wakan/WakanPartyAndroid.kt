@@ -209,6 +209,11 @@ private class AndroidPartyDeck(
         scope.launch {
             // One at a time, so the song playing never competes with the ones being fetched.
             preparing.withLock {
+                // Another part or style took its place while it waited: the songs coming now go first.
+                if (session.queueState.value.entries.none { it.song.id == song.id }) {
+                    prepared -= song.id
+                    return@withLock
+                }
                 try {
                     // Not fetched yet (being fetched by playback, or no stream): asked again next time.
                     val file = cache.prepareForParty(song)
