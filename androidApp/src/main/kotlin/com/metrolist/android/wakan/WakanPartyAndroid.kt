@@ -22,6 +22,7 @@ import android.media.MediaRouter2
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
@@ -210,7 +211,17 @@ private class AndroidPartyDeck(
             preparing.withLock {
                 try {
                     // Not fetched yet (being fetched by playback, or no stream): asked again next time.
-                    if (cache.prepareForParty(song) == null) prepared -= song.id
+                    val file = cache.prepareForParty(song)
+                    if (file == null) {
+                        prepared -= song.id
+                    } else {
+                        // Read once the song is on the phone, well before its turn.
+                        val started = SystemClock.elapsedRealtime()
+                        WakanPartyCueReader.read(context, file).onSuccess { cue ->
+                            log("party read ${song.id} in ${SystemClock.elapsedRealtime() - started} ms")
+                            WakanParty.onCue(song, cue)
+                        }.onFailure { log("party cue failed ${song.id}: $it") }
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

@@ -125,6 +125,9 @@ interface AndroidPlaybackPlayer {
      */
     suspend fun wakanDjPrepare(plan: WakanDjPlan): Double? = null
 
+    /** Wakan party DJ: the coming song, loaded and not started yet, will come in from [positionMs], past its slow intro. */
+    fun wakanCueNext(positionMs: Long) {}
+
     /** Wakan party: where the beats of the song playing fall, read from its sound; null when no clear beat. */
     fun wakanBeat(hintBpm: Double?): WakanBeat? = null
 

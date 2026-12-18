@@ -614,4 +614,21 @@
     <string name="wakan_party_must_desc">Up to 15: the DJ slips them in from the opening of the floor on.</string>
     <string name="wakan_party_key_moments">Key moments</string>
     <string name="wakan_party_key_moments_desc">The cake, the first dance, midnight… Pick their song: a button plays it whenever you want.</string>
+    <string name="wakan_party_style_disco">Disco</string>
+    <string name="wakan_party_style_funk">Funk</string>
+    <string name="wakan_party_style_eighties">80s (Self Control…)</string>
+    <string name="wakan_party_style_new_wave">New wave</string>
+    <string name="wakan_party_style_rock">Rock</string>
+    <string name="wakan_party_style_hard_rock">Hard rock</string>
+    <string name="wakan_party_style_french_rock">French rock</string>
+    <string name="wakan_party_style_rock_n_roll">Rock \'n\' roll, twist</string>
+    <string name="wakan_party_style_variete">French pop</string>
+    <string name="wakan_party_style_latino">Latin</string>
+    <string name="wakan_party_style_zouk">Zouk, Caribbean</string>
+    <string name="wakan_party_style_reggae">Reggae</string>
+    <string name="wakan_party_style_dance_90">90s dance</string>
+    <string name="wakan_party_style_electro">Electro, house</string>
+    <string name="wakan_party_styles_desc">Change style from the next song on.</string>
+    <string name="wakan_party_style_all">All styles</string>
+    <string name="wakan_party_genre_french_80s">French pop of the 80s (Voyage voyage…)</string>
 </resources>
