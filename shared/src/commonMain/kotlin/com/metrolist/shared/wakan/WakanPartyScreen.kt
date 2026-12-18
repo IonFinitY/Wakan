@@ -122,6 +122,21 @@ import com.metrolist.shared.generated.resources.wakan_party_leave_save
 import com.metrolist.shared.generated.resources.wakan_party_leave_save_desc
 import com.metrolist.shared.generated.resources.wakan_party_evening_title
 import com.metrolist.shared.generated.resources.wakan_party_avoid_desc
+import com.metrolist.shared.generated.resources.wakan_party_part_first
+import com.metrolist.shared.generated.resources.wakan_party_part_first_desc
+import com.metrolist.shared.generated.resources.wakan_party_parts_desc
+import com.metrolist.shared.generated.resources.wakan_party_slows
+import com.metrolist.shared.generated.resources.wakan_party_slows_desc
+import com.metrolist.shared.generated.resources.wakan_party_slows_none
+import com.metrolist.shared.generated.resources.wakan_party_slows_few
+import com.metrolist.shared.generated.resources.wakan_party_slows_many
+import com.metrolist.shared.generated.resources.wakan_party_collective
+import com.metrolist.shared.generated.resources.wakan_party_collective_desc
+import com.metrolist.shared.generated.resources.wakan_party_yes
+import com.metrolist.shared.generated.resources.wakan_party_no
+import com.metrolist.shared.generated.resources.wakan_party_refusals
+import com.metrolist.shared.generated.resources.wakan_party_refusals_desc
+import com.metrolist.shared.generated.resources.wakan_party_refusal_artist
 import com.metrolist.shared.generated.resources.wakan_party_change
 import com.metrolist.shared.generated.resources.wakan_party_dislike
 import com.metrolist.shared.generated.resources.wakan_party_find
@@ -179,6 +194,7 @@ import com.metrolist.shared.generated.resources.wakan_party_title
 import com.metrolist.shared.generated.resources.wakan_party_unlock
 import com.metrolist.shared.generated.resources.wakan_split_kind_usb
 import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.playback.MusicQueueEntry
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.images.AsyncImage
@@ -402,12 +418,7 @@ private fun SetupView(wide: Boolean) {
     var mix by remember { mutableStateOf(WakanParty.mix.value) }
     // With a playlist, the DJ opens with one of its songs unless the host picks one.
     var seed by remember { mutableStateOf(if (playlist == null) playing else null) }
-    var kind by remember { mutableStateOf(WakanParty.kind.value) }
-    var moment by remember {
-        mutableStateOf(
-            WakanParty.moment.value.takeIf { it in WakanParty.kind.value.moments } ?: kind.moments.first(),
-        )
-    }
+    var part by remember { mutableStateOf(WakanParty.part.value.takeUnless { it.oneOff } ?: WakanPartyPart.WELCOME) }
     // With a remote, a song picked as the starting point leads straight to the button that starts the evening.
     val isTv = LocalIsTv.current
     val start = remember { FocusRequester() }
@@ -420,9 +431,9 @@ private fun SetupView(wide: Boolean) {
     }
     val startButton: @Composable () -> Unit = {
         Button(
-            onClick = { WakanParty.start(seed, kind, moment, playlist, mix) },
-            // A decade or a style is enough: the DJ opens with one of its hits.
-            enabled = (seed != null || playlist != null || eras.isNotEmpty() || styles.isNotEmpty()) && !busy && WakanParty.deck != null,
+            onClick = { WakanParty.startPart(seed, part, playlist, mix) },
+            // Nothing chosen is enough: the DJ opens with one of the catalogue's hits.
+            enabled = !busy && WakanParty.deck != null,
             modifier =
                 Modifier
                     .fillMaxWidth()
@@ -445,22 +456,15 @@ private fun SetupView(wide: Boolean) {
     val firstChoice = remember { FocusRequester() }
     RequestTvFocus(firstChoice)
     val evening: LazyListScope.() -> Unit = {
-        item { SectionTitle(stringResource(Res.string.wakan_party_kind), stringResource(Res.string.wakan_party_kind_hint)) }
-        items(WakanPartyKind.entries) { entry ->
-            ChoiceCard(
-                stringResource(entry.label),
-                stringResource(entry.description),
-                selected = entry == kind,
-                modifier = if (entry == WakanPartyKind.entries.first()) Modifier.focusRequester(firstChoice) else Modifier,
-            ) {
-                kind = entry
-                moment = entry.moments.first()
-            }
+        item { SectionTitle(stringResource(Res.string.wakan_party_part_first), stringResource(Res.string.wakan_party_part_first_desc)) }
+        item {
+            ChipChoice(
+                WakanPartyPart.main.map { stringResource(it.label) },
+                WakanPartyPart.main.indexOf(part),
+                Modifier.focusRequester(firstChoice),
+            ) { part = WakanPartyPart.main[it] }
         }
-        item { SectionTitle(stringResource(Res.string.wakan_party_moment), stringResource(Res.string.wakan_party_moment_hint)) }
-        items(kind.moments, key = { "moment-${it.name}" }) { entry ->
-            ChoiceCard(stringResource(entry.label), stringResource(entry.description), selected = entry == moment) { moment = entry }
-        }
+        item { BriefSeries() }
     }
     val music: LazyListScope.() -> Unit = {
         item(key = "playlist") {
@@ -505,6 +509,7 @@ private fun SetupView(wide: Boolean) {
         item { EraSection() }
         item { WantSection() }
         item { AvoidSection() }
+        item { RefusalsSection() }
         // On a big screen the button stays in view below the column, however long the results.
         if (!wide) item { startButton() }
     }
@@ -546,7 +551,7 @@ private fun RunningView() {
             } else {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
                     item { TopBar(locking = true) }
-                    item { MomentChips(moment) }
+                    item { PartButtons(moment) }
                     item { NowPlaying(song, isPlaying, progress, controls = true) }
                     upcomingAndIdeas()
                 }
@@ -573,7 +578,7 @@ private fun WideRunningView() {
                 // A TV is wide but not tall: the cover leaves room for the title and the buttons below it.
                 val cover = (maxHeight - 300.dp).coerceIn(120.dp, 460.dp)
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-                    MomentChips(moment)
+                    PartButtons(moment)
                     NowPlaying(song, isPlaying, progress, controls = true, large = true, coverMax = cover)
                 }
             }
@@ -970,6 +975,131 @@ private fun LockedView() {
                     .combinedClickable(onClick = {}, onLongClick = { WakanParty.setLocked(false) })
                     .padding(horizontal = 24.dp, vertical = 14.dp),
         )
+    }
+}
+
+/** One button a part, as the host starts them (brief-soiree.md), and the slows and group dance when the brief has them. */
+@Composable
+private fun PartButtons(moment: WakanPartyMoment) {
+    val catalog by WakanParty.catalogOn.collectAsState()
+    if (!catalog) {
+        MomentChips(moment)
+        return
+    }
+    val current by WakanParty.part.collectAsState()
+    val parts =
+        WakanPartyPart.main +
+            listOfNotNull(
+                WakanPartyPart.SLOWS.takeIf { Settings.shared.wakanPartySlows > 0 },
+                WakanPartyPart.COLLECTIVE.takeIf { Settings.shared.wakanPartyCollective },
+            )
+    Text(
+        stringResource(Res.string.wakan_party_parts_desc),
+        color = PartyDim,
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(horizontal = 16.dp),
+    )
+    FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        parts.forEach { entry ->
+            FilterChip(
+                selected = entry == current,
+                onClick = { WakanParty.launchPart(entry) },
+                label = { Text(stringResource(entry.label)) },
+                leadingIcon = { Icon(MetrolistIcons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                modifier = Modifier.partyFocus(RoundedCornerShape(8.dp)),
+            )
+        }
+    }
+}
+
+/** A row of choices, one selected. */
+@Composable
+private fun ChipChoice(
+    labels: List<String>,
+    selected: Int,
+    modifier: Modifier = Modifier,
+    onChoose: (Int) -> Unit,
+) {
+    FlowRow(
+        modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        labels.forEachIndexed { i, label ->
+            FilterChip(
+                selected = i == selected,
+                onClick = { onChoose(i) },
+                label = { Text(label) },
+                modifier = Modifier.partyFocus(RoundedCornerShape(8.dp)),
+            )
+        }
+    }
+}
+
+/** How many slows a series holds, and whether the group dance has its button. */
+@Composable
+private fun BriefSeries() {
+    var slows by remember { mutableStateOf(Settings.shared.wakanPartySlows) }
+    var collective by remember { mutableStateOf(Settings.shared.wakanPartyCollective) }
+    val counts = listOf(0, 3, 6)
+    Column {
+        SectionTitle(stringResource(Res.string.wakan_party_slows), stringResource(Res.string.wakan_party_slows_desc))
+        ChipChoice(
+            listOf(
+                stringResource(Res.string.wakan_party_slows_none),
+                stringResource(Res.string.wakan_party_slows_few),
+                stringResource(Res.string.wakan_party_slows_many),
+            ),
+            counts.indexOf(slows).takeIf { it >= 0 } ?: 1,
+        ) {
+            slows = counts[it]
+            Settings.shared.wakanPartySlows = slows
+        }
+        SectionTitle(stringResource(Res.string.wakan_party_collective), stringResource(Res.string.wakan_party_collective_desc))
+        ChipChoice(
+            listOf(stringResource(Res.string.wakan_party_yes), stringResource(Res.string.wakan_party_no)),
+            if (collective) 0 else 1,
+        ) {
+            collective = it == 0
+            Settings.shared.wakanPartyCollective = collective
+        }
+    }
+}
+
+/** The host's refusals kept for good: one touch gives a song or an artist back. */
+@Composable
+private fun RefusalsSection() {
+    var refusals by remember { mutableStateOf(WakanPartyRefusals.all()) }
+    if (refusals.isEmpty()) return
+    Column {
+        SectionTitle(stringResource(Res.string.wakan_party_refusals), stringResource(Res.string.wakan_party_refusals_desc))
+        FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            refusals.forEach { refusal ->
+                FilterChip(
+                    selected = true,
+                    onClick = {
+                        WakanPartyRefusals.remove(refusal)
+                        refusals = WakanPartyRefusals.all()
+                    },
+                    label = {
+                        Text(
+                            if (refusal.kind == WakanPartyRefusals.ARTIST) {
+                                stringResource(Res.string.wakan_party_refusal_artist, refusal.artist)
+                            } else {
+                                "${refusal.title} · ${refusal.artist}"
+                            },
+                        )
+                    },
+                    leadingIcon = { Icon(MetrolistIcons.Outlined.Close, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    modifier = Modifier.partyFocus(RoundedCornerShape(8.dp)),
+                )
+            }
+        }
     }
 }
 

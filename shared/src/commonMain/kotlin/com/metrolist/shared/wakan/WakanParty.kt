@@ -86,6 +86,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -367,6 +368,11 @@ object WakanParty {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
+    init {
+        // The host's first refusals (rap among the styles to avoid) are in the settings before they are read below.
+        WakanPartyRefusals.all()
+    }
+
     private val mutableOpen = MutableStateFlow(false)
     val open: StateFlow<Boolean> = mutableOpen.asStateFlow()
     private val mutableRunning = MutableStateFlow(false)
@@ -427,7 +433,27 @@ object WakanParty {
     private val refusedTitles = mutableSetOf<String>()
 
     private fun refused(song: SongItem) =
-        song.id in refusedIds || titleKey(song) in refusedTitles || SongLikeState.isDisliked(song.id)
+        song.id in refusedIds || titleKey(song) in refusedTitles || SongLikeState.isDisliked(song.id) ||
+            WakanPartyRefusals.refused(song)
+
+    private val mutablePart = MutableStateFlow(WakanPartyPart.WELCOME)
+
+    /** The part of the evening the host started last (brief-soiree.md): it chooses what the DJ plays from the catalogue. */
+    val part: StateFlow<WakanPartyPart> = mutablePart.asStateFlow()
+
+    /** The part a series of slows or a group dance goes back to. */
+    private var mainPart = WakanPartyPart.WELCOME
+    private var oneOffLeft = 0
+
+    private val mutableCatalogOn = MutableStateFlow(false)
+
+    /** Started from the brief: the DJ plays the catalogue's hits, part by part. */
+    val catalogOn: StateFlow<Boolean> = mutableCatalogOn.asStateFlow()
+    private var catalogClose: DoubleArray? = null
+    private var catalogSeeds: Set<Int> = emptySet()
+    private val catalogPools = mutableMapOf<WakanPartyPart, List<Int>>()
+    private val catalogUsed = mutableSetOf<Int>()
+    private val catalogSongs = mutableMapOf<Int, SongItem?>()
 
     /** Songs the DJ chose itself: it may swap them for others; the host's own songs stay. */
     private val chosenByDj = mutableSetOf<String>()
@@ -486,6 +512,7 @@ object WakanParty {
         mutableGuest.value = null
         mutableLocked.value = false
         mutableLeaveAsked.value = false
+        mutableCatalogOn.value = false
         mutableSearchOpen.value = false
         mutableBrowseOpen.value = false
         mutablePickingPlaylist.value = false
@@ -739,7 +766,9 @@ object WakanParty {
                     mutableFailedPlaylist.value = playlist?.id?.takeIf { failed }
                     // The decades and styles chosen: songs of them lead the DJ, and open the evening when nothing else does.
                     theme = loadTheme(moment)
-                    if (failed && seed == null && theme.isEmpty()) return@launch
+                    if (mutableCatalogOn.value) prepareCatalog(songs, seed, keepUsed = restarting)
+                    val fromCatalog = if (mutableCatalogOn.value && seed == null && songs.isEmpty()) catalogOpening() else null
+                    if (failed && seed == null && theme.isEmpty() && fromCatalog == null) return@launch
                     // Changed during the party, the songs already played stay out of the opening too.
                     val notAgain = if (restarting) played + dropped else emptySet()
                     val playing = session.currentSong.value?.takeIf { restarting }
@@ -760,6 +789,8 @@ object WakanParty {
                                 .firstOrNull()
                             ?: rankMine(null, notAgain, emptySet(), from = theme, moment = moment, tempoWeight = kind.tempoWeight, trusted = true)
                                 .firstOrNull()
+                            ?: fromCatalog
+                            ?: (if (mutableCatalogOn.value) catalogOpening() else null)
                             ?: return@launch
                     mine = songs
                     mineIds = songs.mapTo(mutableSetOf()) { it.id }
@@ -1024,6 +1055,128 @@ object WakanParty {
     }
 
     /** Changes the moment: the songs the DJ had lined up make way for ones of the new moment. */
+    /** Starts the evening from the brief, on [part]: the DJ plays the catalogue's hits closest to [playlist]. */
+    fun startPart(
+        seed: SongItem?,
+        part: WakanPartyPart,
+        playlist: WakanPartyPlaylist?,
+        mix: WakanPartyMix,
+    ) {
+        mutableCatalogOn.value = true
+        mutablePart.value = part
+        mainPart = part
+        oneOffLeft = 0
+        start(seed, part.kind, part.moment, playlist, mix)
+    }
+
+    /**
+     * The host's button: the DJ's coming songs make way for the part's, from the next song on (never in the middle
+     * of one). A series of slows or a group dance plays, then the evening goes back to its part.
+     */
+    fun launchPart(part: WakanPartyPart) {
+        if (part.oneOff) {
+            if (!mutablePart.value.oneOff) mainPart = mutablePart.value
+            oneOffLeft = if (part == WakanPartyPart.SLOWS) Settings.shared.wakanPartySlows.coerceAtLeast(1) else 1
+        } else {
+            mainPart = part
+            oneOffLeft = 0
+        }
+        mutablePart.value = part
+        useKind(part.kind)
+        deck?.log("party part ${part.name}")
+        if (mutableMoment.value != part.moment) {
+            setMoment(part.moment)
+        } else {
+            val session = deck?.session ?: return
+            scope.launch { topUpLock.withLock { dropDjSongsAfter(session, session.queueState.value.currentIndex) } }
+        }
+    }
+
+    private fun backToMainPart() {
+        mutablePart.value = mainPart
+        mutableMoment.value = mainPart.moment
+        useKind(mainPart.kind)
+    }
+
+    private fun useKind(kind: WakanPartyKind) {
+        mutableKind.value = kind
+        if (mutableRunning.value) Settings.shared.crossfadeDuration = kind.crossfadeSeconds
+    }
+
+    /** The catalogue, and how close each of its songs is to the host's playlist (or the song they started from). */
+    private suspend fun prepareCatalog(
+        songs: List<SongItem>,
+        seed: SongItem?,
+        keepUsed: Boolean,
+    ) {
+        if (!WakanPartyCatalog.load()) {
+            deck?.log("party catalogue not read")
+            return
+        }
+        val seeds = (songs + listOfNotNull(seed)).mapNotNullTo(mutableSetOf()) { WakanPartyCatalog.indexOf(it) }
+        catalogSeeds = if (songs.isNotEmpty()) seeds else emptySet()
+        catalogClose = withContext(Dispatchers.Default) { WakanPartyCatalog.closeness(seeds) }
+        catalogPools.clear()
+        if (!keepUsed) catalogUsed.clear()
+        deck?.log("party catalogue ${WakanPartyCatalog.songs.size} songs, ${seeds.size} of the playlist found in it")
+    }
+
+    private suspend fun catalogOpening(): SongItem? {
+        val part = mutablePart.value.takeUnless { it == WakanPartyPart.DINNER } ?: WakanPartyPart.WELCOME
+        return catalogPick(part, emptySet(), emptySet(), emptySet())
+    }
+
+    /**
+     * The next song of the part from the catalogue: among its first ones not played yet, of no style nor artist the
+     * host refused, found on YouTube Music as the original (never a cover, a live or a karaoke version).
+     */
+    private suspend fun catalogPick(
+        part: WakanPartyPart,
+        exclude: Set<String>,
+        titles: Set<String>,
+        recentArtists: Set<String>,
+    ): SongItem? {
+        val close = catalogClose ?: return null
+        val pool = catalogPools.getOrPut(part) { withContext(Dispatchers.Default) { WakanPartyCatalog.pool(part, close) } }
+        if (pool.isEmpty()) return null
+        val all = WakanPartyCatalog.songs
+        val avoided = avoidedGenres.value
+        // The host's own songs come from their playlist, in turn with the catalogue's.
+        val seeds = if (mine.isNotEmpty()) catalogSeeds else emptySet()
+        val candidates =
+            WakanPartyCatalog.pick(pool) { i ->
+                i !in catalogUsed && i !in seeds && all[i].genre !in avoided && !WakanPartyRefusals.refused(all[i])
+            }
+        val avoidTitles = playedTitles + titles
+        for (i in candidates.take(6)) {
+            if (all[i].artistKey in recentArtists.map(WakanPartyCatalog::mainArtist)) continue
+            catalogUsed += i
+            val song = catalogSong(i) ?: continue
+            if (song.id in exclude || titleKey(song) in avoidTitles || refused(song)) continue
+            return song
+        }
+        return null
+    }
+
+    private suspend fun catalogSong(i: Int): SongItem? {
+        if (i in catalogSongs) return catalogSongs[i]
+        val wanted = WakanPartyCatalog.songs[i]
+        val found = search("${wanted.artist} ${wanted.title}")
+        val song =
+            found.firstOrNull { song ->
+                !NOT_THE_SONG.containsMatchIn(song.title) &&
+                    WakanPartyCatalog.norm(cleanTitle(song.title, song.artists.firstOrNull()?.name)).let {
+                        it == wanted.titleKey || it.startsWith(wanted.titleKey + " ")
+                    } &&
+                    song.artists.any { artist ->
+                        WakanPartyCatalog.mainArtist(artist.name).let { it.contains(wanted.artistKey) || wanted.artistKey.contains(it) }
+                    }
+            }
+        if (song == null) deck?.log("party catalogue: ${wanted.artist} - ${wanted.title} not found")
+        catalogSongs[i] = song
+        return song
+    }
+
     fun setMoment(moment: WakanPartyMoment) {
         if (mutableMoment.value == moment) return
         mutableMoment.value = moment
@@ -1074,6 +1227,10 @@ object WakanParty {
         val deck = deck ?: return
         val session = deck.session
         if (!SongLikeState.isDisliked(entry.song.id)) session.toggleDislike(entry.song)
+        val artist = entry.song.artists.firstOrNull()?.name.orEmpty()
+        if (artist.isNotBlank()) {
+            WakanPartyRefusals.add(WakanPartyRefusals.Refusal(WakanPartyRefusals.SONG, artist, cleanTitle(entry.song.title, artist)))
+        }
         refusedIds += entry.song.id
         refusedTitles += titleKey(entry.song)
         pushedAside(entry)
@@ -1352,15 +1509,18 @@ object WakanParty {
                 val titles = lined.map(::titleKey).toSet()
                 // With the host's playlist: only theirs, or theirs and a discovery in turn. When all of
                 // theirs have played, the discoveries carry on in their style.
-                val fromMine = mine.isNotEmpty() && (mutableMix.value == WakanPartyMix.MINE_ONLY || !lastWasMine)
+                val part = mutablePart.value
+                val oneOff = mutableCatalogOn.value && part.oneOff
+                val fromMine = !oneOff && mine.isNotEmpty() && (mutableMix.value == WakanPartyMix.MINE_ONLY || !lastWasMine)
                 // Without a playlist, a song liked at an earlier party now and then, when it fits this one.
                 // With decades or styles chosen, a liked song comes back only through their playlists (see rankTheme):
                 // liked at another party, it may be of another mood (17/12: « La danse des canards » among the slows).
                 val fromLiked =
                     mine.isEmpty() && theme.isEmpty() && picksSinceLiked >= LIKED_EVERY && WakanPartyMemory.liked.isNotEmpty()
                 val pick =
-                    (if (replaying()) mine.firstOrNull { it.id !in exclude && !refused(it) } else null)
+                    (if (replaying() && !oneOff) mine.firstOrNull { it.id !in exclude && !refused(it) } else null)
                         ?: (if (fromMine) rankMine(previous, exclude, recentArtists, titles).firstOrNull() else null)
+                        ?: (if (mutableCatalogOn.value) catalogPick(part, exclude, titles, recentArtists.takeUnless { oneOff }.orEmpty()) else null)
                         ?: (if (fromLiked) rankMine(previous, exclude, recentArtists, titles, from = likedFitting()).firstOrNull() else null)
                         ?: rank(previous, exclude, recentArtists, titles = titles).firstOrNull()
                         ?: rank(previous, exclude, emptySet(), titles = titles, loose = true).firstOrNull()
@@ -1376,6 +1536,7 @@ object WakanParty {
                                 }
                             return@withLock
                         }
+                if (oneOff && --oneOffLeft <= 0) backToMainPart()
                 picksSinceLiked = if (WakanPartyMemory.isLiked(pick.id)) 0 else picksSinceLiked + 1
                 lastWasMine = pick.id in mineIds
                 chosenByDj += pick.id
