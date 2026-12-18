@@ -474,6 +474,9 @@ object WakanParty {
     /** Slows of a series: they play from their first note. */
     private val slowIds = mutableSetOf<String>()
 
+    /** The songs of the series of slows and group dances the host started: another style leaves them in place. */
+    private val oneOffIds = mutableSetOf<String>()
+
     /** Picks since the last « À passer absolument » song: one comes every [MUST_PLAY_EVERY] on a dancing part. */
     private var picksSinceMust = 0
 
@@ -1124,7 +1127,12 @@ object WakanParty {
         deck?.log("party style ${style?.name ?: "all"}")
         val session = deck?.session ?: return
         if (!mutableRunning.value) return
-        scope.launch { topUpLock.withLock { dropDjSongsAfter(session, session.queueState.value.currentIndex) } }
+        scope.launch {
+            topUpLock.withLock {
+                val queue = session.queueState.value
+                dropDjSongsAfter(session, maxOf(queue.currentIndex, queue.entries.indexOfLast { it.song.id in oneOffIds }))
+            }
+        }
     }
 
     /**
@@ -1659,6 +1667,7 @@ object WakanParty {
                             return@withLock
                         }
                 if (part == WakanPartyPart.SLOWS) slowIds += pick.id
+                if (oneOff) oneOffIds += pick.id
                 if (oneOff && --oneOffLeft <= 0) backToMainPart()
                 picksSinceMust = if (WakanPartyBriefSongs.mustPlay.value.any { it.id == pick.id }) 0 else picksSinceMust + 1
                 picksSinceLiked = if (WakanPartyMemory.isLiked(pick.id)) 0 else picksSinceLiked + 1

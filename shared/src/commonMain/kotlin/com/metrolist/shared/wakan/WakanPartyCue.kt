@@ -16,7 +16,8 @@ import kotlin.math.pow
  * Where a song really starts for a dance floor: past a slow intro, at the first moment its bass, its beat and its
  * level are all those of the rest of the song. Read from the song's own sound (mono samples, fed in order), each
  * second against the song's usual second, so a quiet recording and a loud one are judged alike.
- * Measured on 59 songs (~/Wakan-dj/intros): Freed From Desire 57 s, Wake Me Up 38 s, Billie Jean at once.
+ * Measured on 64 songs (~/Wakan-dj/intros): Freed From Desire 57 s, Wake Me Up 38 s, Uptown Funk 16 s,
+ * Billie Jean at once.
  */
 class WakanPartyCueFinder(
     sampleRate: Int,
@@ -100,8 +101,8 @@ class WakanPartyCueFinder(
         private const val BASS_HZ = 150.0
         private const val HOLD_S = 8
         private const val LEVEL_DB = -6.0
-        private const val BASS_DB = -8.0
-        private const val BEAT_SHARE = 0.65
+        private const val BASS_DB = -10.0
+        private const val BEAT_SHARE = 0.55
 
         /** A groove that comes later than this is no dance song's: a ballad that builds up (Careless Whisper, 81 s). */
         private const val LATEST_S = 70
