@@ -609,4 +609,8 @@
     <string name="wakan_party_refusals">Never played</string>
     <string name="wakan_party_refusals_desc">Your « I don\'t like it ». Tap one to cancel it.</string>
     <string name="wakan_party_refusal_artist">All of %1$s</string>
+    <string name="wakan_party_must">Must play</string>
+    <string name="wakan_party_must_desc">Up to 15: the DJ slips them in from the opening of the floor on.</string>
+    <string name="wakan_party_key_moments">Key moments</string>
+    <string name="wakan_party_key_moments_desc">The cake, the first dance, midnight… Pick their song: a button plays it whenever you want.</string>
 </resources>

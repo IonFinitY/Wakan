@@ -805,6 +805,10 @@ class Settings(
     var wakanPartySlows by preference(3)
     var wakanPartyCollective by preference(true)
 
+    // Wakan party mode: the brief's « À passer absolument » and key moments' songs (JSON lists of songs).
+    var wakanPartyMustPlay by preference("")
+    var wakanPartyKeySongs by preference("")
+
     // Wakan party mode: the user's own crossfade ("enabled,seconds") while a party overrides it.
     var wakanPartySavedCrossfade by preference("")
 
