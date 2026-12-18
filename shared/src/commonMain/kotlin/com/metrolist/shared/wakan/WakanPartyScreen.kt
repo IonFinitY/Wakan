@@ -138,6 +138,7 @@ import com.metrolist.shared.generated.resources.wakan_party_refusals
 import com.metrolist.shared.generated.resources.wakan_party_refusals_desc
 import com.metrolist.shared.generated.resources.wakan_party_refusal_artist
 import com.metrolist.shared.generated.resources.wakan_party_change
+import com.metrolist.shared.generated.resources.wakan_party_ban_artist
 import com.metrolist.shared.generated.resources.wakan_party_dislike
 import com.metrolist.shared.generated.resources.wakan_party_find
 import com.metrolist.shared.generated.resources.wakan_party_fits
@@ -1231,6 +1232,13 @@ private fun NowPlaying(
                         tint = PartyText,
                     )
                 }
+                IconButton(onClick = { session.currentQueueEntry()?.let(WakanParty::banArtist) }, modifier = Modifier.partyFocus(CircleShape)) {
+                    Icon(
+                        MetrolistIcons.Outlined.Block,
+                        contentDescription = stringResource(Res.string.wakan_party_ban_artist),
+                        tint = PartyText,
+                    )
+                }
                 // Pressed before the DJ has the next song: kept, and said so until the song changes.
                 val skipPending by WakanParty.skipPending.collectAsState()
                 FilledTonalButton(onClick = WakanParty::skip, modifier = Modifier.partyFocus(CircleShape)) {
@@ -1457,6 +1465,9 @@ private fun AheadRow(
         }
         IconButton(onClick = { WakanParty.dislike(entry) }, modifier = Modifier.partyFocus(CircleShape)) {
             Icon(MetrolistIcons.Outlined.ThumbDown, contentDescription = stringResource(Res.string.wakan_party_dislike), tint = PartyDim)
+        }
+        IconButton(onClick = { WakanParty.banArtist(entry) }, modifier = Modifier.partyFocus(CircleShape)) {
+            Icon(MetrolistIcons.Outlined.Block, contentDescription = stringResource(Res.string.wakan_party_ban_artist), tint = PartyDim)
         }
     }
 }

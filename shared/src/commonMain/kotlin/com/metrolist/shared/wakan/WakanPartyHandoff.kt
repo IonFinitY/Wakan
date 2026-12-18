@@ -85,6 +85,7 @@ data class WakanPartyControl(
         const val PAUSE = "pause"
         const val RESUME = "resume"
         const val DISLIKE = "dislike"
+        const val BAN_ARTIST = "ban_artist"
         const val REMOVE = "remove"
         const val STOP = "stop"
         const val TAKE_BACK = "take_back"

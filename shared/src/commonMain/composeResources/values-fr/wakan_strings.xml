@@ -363,6 +363,7 @@
     <string name="wakan_party_stay">Rester</string>
     <string name="wakan_party_ahead_desc">Pas à ton goût ? Les flèches en mettent un autre du même style ; le pouce en bas fait aussi que l'appli ne le propose plus jamais.</string>
     <string name="wakan_party_dislike">Je n'aime pas (plus jamais proposé)</string>
+    <string name="wakan_party_ban_artist">Plus jamais cet artiste</string>
     <string name="wakan_party_avoid">Styles à éviter</string>
     <string name="wakan_party_avoid_desc">Le DJ ne passe jamais ces styles. Les morceaux que tu choisis toi-même passent toujours.</string>
     <string name="wakan_party_genre_rap">Rap / Hip-hop</string>
