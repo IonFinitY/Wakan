@@ -438,8 +438,8 @@
     <string name="wakan_party_playlist_desc">Optional: the DJ starts from your own songs.</string>
     <string name="wakan_party_playlist_none">No playlist</string>
     <string name="wakan_party_playlist_none_desc">The DJ starts from the song below.</string>
-    <string name="wakan_party_mix_new">My songs + discoveries</string>
-    <string name="wakan_party_mix_new_desc">One of your songs, then a new one in the same style: never the same evening twice.</string>
+    <string name="wakan_party_mix_new">My songs + close hits</string>
+    <string name="wakan_party_mix_new_desc">One of your songs, then a well-known hit close to them: never the same evening twice.</string>
     <string name="wakan_party_mix_mine">Only my songs</string>
     <string name="wakan_party_mix_mine_desc">Your playlist, in an order that flows. Once all have played, the DJ carries on in their style.</string>
     <string name="wakan_party_seed_optional">Optional with a playlist: otherwise the DJ opens with one of your songs.</string>
@@ -587,4 +587,26 @@
     <string name="wakan_remaster_eclat_desc">Punchy and bright: the kick hits, voices step forward, air on top.</string>
     <string name="wakan_remaster_club">Club</string>
     <string name="wakan_remaster_club_desc">Deep bass, as at a party, with clear voices.</string>
+    <string name="wakan_party_part_welcome">Welcome</string>
+    <string name="wakan_party_part_dinner">Dinner</string>
+    <string name="wakan_party_part_opening">Opening the floor</string>
+    <string name="wakan_party_part_full">Peak of the night</string>
+    <string name="wakan_party_part_end">End of the night</string>
+    <string name="wakan_party_part_slows">Slow series</string>
+    <string name="wakan_party_part_collective">Group dance</string>
+    <string name="wakan_party_part_first">Start with</string>
+    <string name="wakan_party_part_first_desc">During the evening you start each part yourself, with its button. No schedule.</string>
+    <string name="wakan_party_parts_desc">Tap a part to start it: it begins with the next song.</string>
+    <string name="wakan_party_slows">Slows</string>
+    <string name="wakan_party_slows_desc">How many in a series, when you start one.</string>
+    <string name="wakan_party_slows_none">None</string>
+    <string name="wakan_party_slows_few">A few (3)</string>
+    <string name="wakan_party_slows_many">Many (6)</string>
+    <string name="wakan_party_collective">Group dances</string>
+    <string name="wakan_party_collective_desc">A button to start one: the conga, the chicken dance…</string>
+    <string name="wakan_party_yes">Yes</string>
+    <string name="wakan_party_no">No</string>
+    <string name="wakan_party_refusals">Never played</string>
+    <string name="wakan_party_refusals_desc">Your « I don\'t like it ». Tap one to cancel it.</string>
+    <string name="wakan_party_refusal_artist">All of %1$s</string>
 </resources>

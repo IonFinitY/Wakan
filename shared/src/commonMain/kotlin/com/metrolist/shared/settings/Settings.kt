@@ -798,6 +798,13 @@ class Settings(
     var wakanPartyPlaylist by preference("")
     var wakanPartyMix by preference("")
 
+    // Wakan party mode: the host's « Je n'aime pas » kept for good (kind TAB artist TAB title a line), whether
+    // the first ones (rap, GIMS…) were put in, the slows a series holds (0 for none) and the group dance button.
+    var wakanPartyRefusals by preference("")
+    var wakanPartyRefusalsSeeded by preference(false)
+    var wakanPartySlows by preference(3)
+    var wakanPartyCollective by preference(true)
+
     // Wakan party mode: the user's own crossfade ("enabled,seconds") while a party overrides it.
     var wakanPartySavedCrossfade by preference("")
 
