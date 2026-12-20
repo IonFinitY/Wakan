@@ -46,6 +46,7 @@ internal data class DlnaDescriptor(
     val renderingControlType: String?,
     val renderingControlUrl: String?,
     val isSonos: Boolean = false,
+    val isSamsung: Boolean = false,
     val manufacturer: String? = null,
     val model: String? = null,
 )
@@ -57,7 +58,9 @@ internal suspend fun fetchDlnaDescriptor(location: String): DlnaDescriptor =
         check(response.status in 200..299) { "DLNA descriptor fetch failed with HTTP ${response.status}" }
         val document = parseXml(response.body)
         val device = document.elements("device").firstOrNull() ?: error("Missing DLNA device")
-        val isSonos = device.text("manufacturer")?.contains("Sonos", ignoreCase = true) == true
+        val manufacturer = device.text("manufacturer")
+        val isSonos = manufacturer?.contains("Sonos", ignoreCase = true) == true
+        val isSamsung = manufacturer?.contains("Samsung", ignoreCase = true) == true
         // Sonos friendlyName is "<ip> - <model> - RINCON_…"; roomName is what users recognize.
         val name =
             device.text("roomName")?.trim()?.takeIf { isSonos && it.isNotEmpty() }
@@ -81,6 +84,7 @@ internal suspend fun fetchDlnaDescriptor(location: String): DlnaDescriptor =
             renderingType,
             renderingUrl,
             isSonos,
+            isSamsung,
             device.text("manufacturer")?.trim(),
             device.text("modelName")?.trim(),
         )
@@ -95,6 +99,7 @@ internal class DlnaSession(
     private lateinit var descriptor: DlnaDescriptor
     private var pollingJob: Job? = null
     private var handoffSeekJob: Job? = null
+    private var mediaDurationMs = 0L
     private var lastPoll: TimeMark? = null
     private var lastVolumePoll: TimeMark? = null
 
@@ -148,6 +153,11 @@ internal class DlnaSession(
             lastPlayingPositionMs = null
             lastPlayingTrackUri = null
             stopRequested = false
+            // The receiver may switch tracks even if the SetAVTransportURI reply never arrives.
+            synchronized(seekLock) {
+                mediaDurationMs = 0L
+                _state.value = _state.value.copy(durationMs = 0L)
+            }
             WakanCastLog.line(
                 "DLNA ${descriptor.name} [${descriptor.manufacturer} ${descriptor.model}] ← ${media.resource.mimeType} ${WakanCastLog.safe(
                     mediaUrl,
@@ -160,6 +170,8 @@ internal class DlnaSession(
                     "full description" to dlnaTrackMetadata(mediaUrl, media),
                     "TV-friendly description" to dlnaTrackMetadata(mediaUrl, media, tvFriendly = true),
                     "minimal description" to dlnaTrackMetadata(mediaUrl, media, minimal = true),
+                    "minimal description without duration" to
+                        dlnaTrackMetadata(mediaUrl, media.copy(durationMs = 0L), minimal = true),
                     "no description" to "",
                 ).distinctBy { it.second }
             var setUriFailure: Exception? = null
@@ -186,6 +198,11 @@ internal class DlnaSession(
                 }
             }
             setUriFailure?.let { throw it }
+            synchronized(seekLock) {
+                if (closed) return@withContext
+                mediaDurationMs = media.durationMs
+                _state.value = _state.value.withAcceptedDlnaTrack(mediaDurationMs, mediaGeneration)
+            }
             normalizeSonosPlayMode()
             // Samsung and many other renderers reject Seek while STOPPED (UPnP 701), so retry it once playback starts.
             var startPositionMs = positionMs
@@ -531,7 +548,7 @@ internal class DlnaSession(
                     transportState == "STOPPED" && !stopRequested && pendingStartSeekMs != null -> pendingStartSeekMs ?: current.positionMs
                     else -> reportedPositionMs ?: current.positionMs
                 }
-            val durationMs = position.text("TrackDuration")?.let(::parseDlnaTime)?.takeIf { it > 0L } ?: current.durationMs
+            val durationMs = dlnaTrackDurationMs(mediaDurationMs, current.durationMs, position.text("TrackDuration"), descriptor.isSamsung)
             val trackUri = position.text("TrackURI")
             val transportOk = transportStatus.equals("OK", ignoreCase = true)
             val volume =
