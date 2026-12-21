@@ -163,6 +163,11 @@ class App :
         if (currentProcessName() == "${base.packageName}:potoken") {
             super.attachBaseContext(base)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) WebView.setDataDirectorySuffix("potoken")
+        } else if (process == "${base.packageName}:tvlogin") {
+            // Wakan: the TV's Google sign-in keeps its WebView storage apart. Set once, as the process starts:
+            // set again when Android recreated the page (turned screen, keyboard), it ended in a crash.
+            super.attachBaseContext(AppLocale.wrap(base))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) WebView.setDataDirectorySuffix("wakan-tvlogin")
         } else if (process == base.packageName) {
             recovery =
                 StartupRecovery(CrashHandler.store(base).pendingReportId()) {

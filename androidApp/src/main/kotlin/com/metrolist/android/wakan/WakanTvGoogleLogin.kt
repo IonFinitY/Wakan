@@ -89,8 +89,7 @@ class WakanTvGoogleLoginActivity : ComponentActivity() {
     private var webView: WebView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Set before any WebView of this process exists: its cookies live in their own folder.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) WebView.setDataDirectorySuffix(STORAGE_SUFFIX)
+        // Its cookies live in their own folder: set by App as this process starts (STORAGE_SUFFIX), once only.
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
@@ -157,13 +156,19 @@ class WakanTvGoogleLoginContract : ActivityResultContract<Unit, WakanTvLinkGoogl
 val canSignInForTv: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
 
 /** Ends the sign-in page's process if it still runs, then removes what its WebView left in its folders. */
-fun wipeTvGoogleLoginStorage(context: Context) {
+fun wipeTvGoogleLoginStorage(
+    context: Context,
+    endPage: Boolean = true,
+) {
     // Same app, same user: the page's process can be ended from here, so it writes nothing after the wipe.
-    context
-        .getSystemService(ActivityManager::class.java)
-        ?.runningAppProcesses
-        ?.filter { it.processName == context.packageName + ":" + PROCESS_SUFFIX }
-        ?.forEach { Process.killProcess(it.pid) }
+    // Not just before opening the page: it would then open in the process being ended and vanish.
+    if (endPage) {
+        context
+            .getSystemService(ActivityManager::class.java)
+            ?.runningAppProcesses
+            ?.filter { it.processName == context.packageName + ":" + PROCESS_SUFFIX }
+            ?.forEach { Process.killProcess(it.pid) }
+    }
     listOfNotNull(context.dataDir, context.cacheDir)
         .flatMap { root -> root.listFiles().orEmpty().toList() + root.resolve("WebView").listFiles().orEmpty().toList() }
         .filter { STORAGE_SUFFIX in it.name }

@@ -630,4 +630,8 @@
     <string name="wakan_party_styles_desc">Change de style dès le morceau suivant.</string>
     <string name="wakan_party_style_all">Tous les styles</string>
     <string name="wakan_party_genre_french_80s">Variété française 80 (Voyage voyage…)</string>
+    <string name="wakan_send_connecting">Connexion à %1$s…</string>
+    <string name="wakan_send_music_failed">%1$s n’a pas pu lire la musique.</string>
+    <string name="wakan_send_nothing_playing">Rien en lecture : lance d’abord un morceau ou une vidéo, puis choisis la télé.</string>
+    <string name="wakan_send_kept_for_tv">Télé retenue : les chaînes et les films que tu ouvriras s’y afficheront.</string>
 </resources>

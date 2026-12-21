@@ -1273,10 +1273,14 @@ class MusicService :
                 }
                 val previousCastState = castManager.state.value.takeIf { it.isConnected }
                 val position = previousCastState?.positionMs ?: player.getRealtimePositionMs()
-                val playing = previousCastState?.isPlaying ?: player.isPlaying.value
+                // Wakan: sending to a TV is asked for, so it plays there even from a pause (a TV that only
+                // loads it looks like nothing happened); a TV that takes over from another keeps its state.
+                val playing = previousCastState?.isPlaying ?: true
+                // What the phone did: a send that fails gives the phone back its own state, a pause stays a pause.
+                val wasPlaying = previousCastState?.isPlaying ?: player.isPlaying.value
                 val duration = previousCastState?.durationMs?.takeIf { it > 0L } ?: player.duration.value
                 val volume = previousCastState?.volume ?: player.volume.value
-                if (previousCastState == null && playing) player.pause()
+                if (previousCastState == null && wasPlaying) player.pause()
                 previousCastState?.let { castDisconnectSuppression.beginReplacement() }
                 handedOff = true
                 val connected =
@@ -1306,7 +1310,7 @@ class MusicService :
                         }
                     }
                 if (!connected && isCurrentHandoff()) {
-                    restoreLocalPlaybackAfterCast(position, playing)
+                    restoreLocalPlaybackAfterCast(position, wasPlaying)
                 }
             } finally {
                 if (!handedOff) resource?.discardCastTemporaryFile()
