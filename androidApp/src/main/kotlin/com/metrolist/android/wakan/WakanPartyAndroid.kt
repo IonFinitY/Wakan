@@ -222,9 +222,9 @@ private class AndroidPartyDeck(
                     } else {
                         // Read once the song is on the phone, well before its turn.
                         val started = SystemClock.elapsedRealtime()
-                        WakanPartyCueReader.read(context, file).onSuccess { cue ->
+                        WakanPartyCueReader.read(context, file).onSuccess { (cue, grooveEnd) ->
                             log("party read ${song.id} in ${SystemClock.elapsedRealtime() - started} ms")
-                            WakanParty.onCue(song, cue)
+                            WakanParty.onCue(song, cue, grooveEnd)
                         }.onFailure { log("party cue failed ${song.id}: $it") }
                     }
                 } catch (e: CancellationException) {
