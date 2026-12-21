@@ -631,4 +631,8 @@
     <string name="wakan_party_styles_desc">Change style from the next song on.</string>
     <string name="wakan_party_style_all">All styles</string>
     <string name="wakan_party_genre_french_80s">French pop of the 80s (Voyage voyage…)</string>
+    <string name="wakan_send_connecting">Connecting to %1$s…</string>
+    <string name="wakan_send_music_failed">%1$s could not play the music.</string>
+    <string name="wakan_send_nothing_playing">Nothing playing: start a song or a video first, then choose the TV.</string>
+    <string name="wakan_send_kept_for_tv">TV kept: the channels and films you open will show on it.</string>
 </resources>

@@ -256,6 +256,7 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:process=":tvlogin"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
             android:theme="@style/Theme.Metrolist"
             android:windowSoftInputMode="adjustResize" />
 

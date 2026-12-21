@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.metrolist.android.ui.screens.settings.SettingsSubScreen
+import com.metrolist.shared.cast.WakanCastLog
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.wakan_link_address_bad
@@ -475,6 +476,7 @@ private fun PhoneSender() {
     val signIn =
         rememberLauncherForActivityResult(WakanTvGoogleLoginContract()) { account ->
             wipeTvGoogleLoginStorage(context)
+            WakanCastLog.line("TV link: Google sign-in ${if (account != null) "done" else "left without an account"}")
             if (account != null) google = account
         }
     DisposableEffect(Unit) { onDispose { wipeTvGoogleLoginStorage(context) } }
@@ -605,7 +607,8 @@ private fun PhoneSender() {
             Text(stringResource(Res.string.wakan_link_google_connect_desc), style = MaterialTheme.typography.bodyMedium)
             if (canSignInForTv) {
                 FilledTonalButton(onClick = {
-                    wipeTvGoogleLoginStorage(context)
+                    wipeTvGoogleLoginStorage(context, endPage = false)
+                    WakanCastLog.line("TV link: Google sign-in page opened")
                     signIn.launch(Unit)
                 }) { Text(stringResource(Res.string.wakan_link_google_connect)) }
             }
@@ -647,7 +650,12 @@ private fun PhoneSender() {
                     outcome = null
                     val payload = WakanTvLinkPayload(google = google, iptv = iptv)
                     scope.launch {
+                        val sendStarted = System.currentTimeMillis()
                         val sent = WakanTvLink.send(client, tv.endpoint, code.takeUnless { paired }, me, payload)
+                        WakanCastLog.line(
+                            "TV link: sent to ${tv.name} in ${System.currentTimeMillis() - sendStarted} ms: " +
+                                (if (sent is WakanTvLinkSendOutcome.Done) "done" else sent.toString()),
+                        )
                         // Once at the TV, the TV's account leaves this phone's memory too; the phone is now paired.
                         if (sent is WakanTvLinkSendOutcome.Done) {
                             google = null
