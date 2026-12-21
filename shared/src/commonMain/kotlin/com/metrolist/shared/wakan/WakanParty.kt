@@ -471,6 +471,9 @@ object WakanParty {
     /** Where each prepared song's groove comes in ([WakanPartyCueFinder]), null for one that has none to dance to. */
     private val cues = mutableMapOf<String, Long?>()
 
+    /** Where each prepared song's groove ends ([WakanPartyCueFinder.grooveEndMs]), null when it runs to the end. */
+    private val grooveEnds = mutableMapOf<String, Long?>()
+
     /** Slows of a series: they play from their first note. */
     private val slowIds = mutableSetOf<String>()
 
@@ -1142,9 +1145,14 @@ object WakanParty {
     fun onCue(
         song: SongItem,
         cueMs: Long?,
+        grooveEndMs: Long? = null,
     ) {
         cues[song.id] = cueMs
-        deck?.log("party cue ${song.title}: ${cueMs?.let { "${it / 1000} s" } ?: "no groove"}")
+        grooveEnds[song.id] = grooveEndMs
+        deck?.log(
+            "party cue ${song.title}: ${cueMs?.let { "${it / 1000} s" } ?: "no groove"}" +
+                (grooveEndMs?.let { ", groove ends at ${it / 1000} s" } ?: ""),
+        )
         if (cueMs != null || !mutableRunning.value || mutableKind.value != WakanPartyKind.DANCE) return
         if (song.id !in chosenByDj || song.id in slowIds || song.id in mineIds) return
         if (WakanPartyBriefSongs.mustPlay.value.any { it.id == song.id }) return
@@ -1792,9 +1800,15 @@ object WakanParty {
         if (durationMs <= 0L) return null
         // Counted from where it came in, past its intro.
         val from = cueMs(song.id)
-        val target = minOf(durationMs - beforeEnd, kind.longestPlayMs?.let { it + from } ?: Long.MAX_VALUE)
-        if (target - from < MIN_PLAY_MS) return null
         val bpm = WakanTrackInfo.cached(song)?.bpm ?: 0.0
+        // The mix is over before the groove ends: no slowing down, fade-out or silence heard on the floor (21/12).
+        // Not for the slows, which end as they are.
+        val mixMs = if (bpm >= 60.0) (DJ_MIX_BEATS * 60_000 / bpm).toLong() else kind.blendMs
+        val grooveEnd = grooveEnds[song.id]?.takeIf { song.id !in slowIds }?.minus(mixMs) ?: Long.MAX_VALUE
+        val usual = minOf(durationMs - beforeEnd, kind.longestPlayMs?.let { it + from } ?: Long.MAX_VALUE)
+        // A groove heard too briefly to be sure of its end: the usual point.
+        val target = minOf(usual, grooveEnd).takeIf { it - from >= MIN_PLAY_MS } ?: usual
+        if (target - from < MIN_PLAY_MS) return null
         if (bpm < 60.0) return target
         val phraseMs = (32 * 60_000 / bpm).toLong()
         val onPhrase = target / phraseMs * phraseMs

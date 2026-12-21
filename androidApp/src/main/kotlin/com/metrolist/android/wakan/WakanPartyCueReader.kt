@@ -23,11 +23,14 @@ import java.nio.ByteOrder
 internal object WakanPartyCueReader {
     private const val WAIT_US = 10_000L
 
-    /** The cue in ms, or null for a song with no groove to dance to; a failure when the file cannot be read. */
+    /**
+     * Where the groove comes in (null for a song with none to dance to) and where it ends (null when it runs to the
+     * end), in ms; a failure when the file cannot be read.
+     */
     suspend fun read(
         context: Context,
         url: String,
-    ): Result<Long?> =
+    ): Result<Pair<Long?, Long?>> =
         withContext(Dispatchers.Default) {
             val extractor = MediaExtractor()
             var codec: MediaCodec? = null
@@ -97,7 +100,7 @@ internal object WakanPartyCueReader {
                     decoder.releaseOutputBuffer(index, false)
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
                 }
-                Result.success(finder.cueMs())
+                Result.success(finder.cueMs() to finder.grooveEndMs())
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

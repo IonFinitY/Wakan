@@ -88,6 +88,28 @@ class WakanPartyCueFinder(
         return if (second < EARLY_S) 0L else second * 1_000L
     }
 
+    /**
+     * The second the song's groove ends, in ms: past it come the fade-out, the slowing down or the silence that
+     * leave a hole on the floor (« certains sont très lents faisant un trou de rythme », 21/12). Null when the
+     * groove runs to the end, or the song is too short to tell.
+     * Measured on 64 songs (~/Wakan-dj/intros/sortie_kotlin.py): The Rakes 79 s before the end, Portugal. The Man
+     * 39 s, Bruno Mars 34 s, Uptown Funk 2 s.
+     */
+    fun grooveEndMs(): Long? {
+        if (levels.size < 4 * HOLD_S) return null
+        val level = usual(levels) * 10.0.pow(LEVEL_DB / 10)
+        val bass = usual(basses) * 10.0.pow(BASS_DB / 10)
+        val rhythm = usual(beats) * BEAT_SHARE
+
+        fun on(
+            from: Int,
+            seconds: Int,
+        ) = mean(levels, from, seconds) >= level && mean(basses, from, seconds) >= bass && mean(beats, from, seconds) >= rhythm
+        // The last seconds as a whole, and the last two as well: not a bar after the beat stops.
+        val end = (levels.size downTo HOLD_S).firstOrNull { on(it - HOLD_S, HOLD_S) && on(it - 2, 2) } ?: return null
+        return if (levels.size - end <= EARLY_S) null else end * 1_000L
+    }
+
     private fun usual(values: List<Double>) = values.sorted()[(values.size * 0.7).toInt().coerceAtMost(values.lastIndex)]
 
     private fun mean(
@@ -107,7 +129,7 @@ class WakanPartyCueFinder(
         /** A groove that comes later than this is no dance song's: a ballad that builds up (Careless Whisper, 81 s). */
         private const val LATEST_S = 70
 
-        /** A groove this early needs no cue: the mix covers it. */
+        /** A groove this early, or ending this close to the end, needs no cue: the mix covers it. */
         private const val EARLY_S = 4
     }
 }
