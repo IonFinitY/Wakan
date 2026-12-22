@@ -267,8 +267,8 @@ fi
 
 # Keep archives outside read-only installations, including AppImage mounts and Flatpak's /app.
 case "$XDG_CACHE_HOME" in
-    /*) METROLIST_CDS_CACHE="$XDG_CACHE_HOME/metrolist" ;;
-    *) METROLIST_CDS_CACHE="$HOME/.cache/metrolist" ;;
+    /*) METROLIST_CDS_CACHE="$XDG_CACHE_HOME/wakan" ;;
+    *) METROLIST_CDS_CACHE="$HOME/.cache/wakan" ;;
 esac
 export METROLIST_CDS_CACHE
 
