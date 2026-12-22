@@ -210,6 +210,7 @@ class VideosViewModel : ViewModel() {
     val home = WakanFeedLoader(viewModelScope) { WakanVideoRepository.home(it) }
     val subscriptions = WakanFeedLoader(viewModelScope) { WakanVideoRepository.subscriptions(it) }
     val playlists = WakanFeedLoader(viewModelScope) { WakanVideoRepository.playlists(it) }
+    val shorts = WakanFeedLoader(viewModelScope) { WakanVideoRepository.shorts(continuation = it) }
 
     init {
         // Back online after a failed load: what showed "Retry" loads again by itself.
@@ -219,7 +220,7 @@ class VideosViewModel : ViewModel() {
                 .distinctUntilChanged()
                 .drop(1)
                 .filter { it }
-                .collect { listOf(home, subscriptions, playlists).filter { it.hasError }.forEach(WakanFeedLoader::retry) }
+                .collect { listOf(home, subscriptions, playlists, shorts).filter { it.hasError }.forEach(WakanFeedLoader::retry) }
         }
     }
 }
@@ -280,7 +281,7 @@ fun VideosScreen(
                     WakanVideoLibraryTab(loader = viewModel.playlists, onOpenPlaylist = onOpenPlaylist)
                 } else if (WakanParts.videoTab == 1) {
                     WakanShortsTab(
-                        home = viewModel.home,
+                        feed = viewModel.shorts,
                         subscriptions = viewModel.subscriptions,
                         onShortClick = ::openShort,
                     )
@@ -561,25 +562,23 @@ private fun rememberUnseenFirst(shorts: List<WakanVideo>): List<WakanVideo> {
     }
 }
 
-/** Shorts from the subscriptions feed and from as many home pages as needed, in a 2-column grid. */
+/** YouTube's Shorts feed and the Shorts of the subscriptions, in a 2-column grid. */
 @Composable
 private fun WakanShortsTab(
-    home: WakanFeedLoader,
+    feed: WakanFeedLoader,
     subscriptions: WakanFeedLoader,
     onShortClick: (WakanVideo, List<WakanVideo>) -> Unit,
 ) {
     val shorts =
-        rememberUnseenFirst(remember(home.shorts, subscriptions.shorts) { (subscriptions.shorts + home.shorts).distinctBy { it.id } })
+        rememberUnseenFirst(remember(feed.shorts, subscriptions.shorts) { mixShorts(feed.shorts, subscriptions.shorts) })
     val bottomInset = LocalMiniPlayerBottomInset.current
     val gridState = rememberLazyGridState()
     LaunchedEffect(Unit) {
-        home.loadIfNeeded()
+        feed.loadIfNeeded()
         subscriptions.loadIfNeeded()
     }
-    // The first home page often has no Shorts shelf; keep paging a little until some show up.
-    LaunchedEffect(shorts.size, home.isLoading, home.canLoadMore) {
-        if (shorts.size < MIN_SHORTS && home.hasLoaded && home.pagesLoaded < MAX_HOME_PAGES_FOR_SHORTS) home.loadMore()
-    }
+    // A page only has a handful: fill the screen first.
+    LaunchedEffect(feed.shorts.size, feed.canLoadMore) { if (feed.shorts.size < MIN_SHORTS) feed.loadMore() }
     val nearEnd by remember {
         derivedStateOf {
             val info = gridState.layoutInfo
@@ -587,12 +586,12 @@ private fun WakanShortsTab(
             info.totalItemsCount > 0 && last >= info.totalItemsCount - 4
         }
     }
-    LaunchedEffect(nearEnd, home.canLoadMore) { if (nearEnd) home.loadMore() }
+    LaunchedEffect(nearEnd, feed.canLoadMore) { if (nearEnd) feed.loadMore() }
 
     PullToRefreshBox(
-        isRefreshing = home.isLoading && home.pagesLoaded <= 1 && home.hasLoaded,
+        isRefreshing = feed.isLoading && feed.pagesLoaded <= 1 && feed.hasLoaded,
         onRefresh = {
-            home.refresh()
+            feed.refresh()
             subscriptions.refresh()
         },
         modifier = Modifier.fillMaxSize(),
@@ -609,14 +608,14 @@ private fun WakanShortsTab(
             gridItems(shorts, key = { it.id }) { short ->
                 WakanShortTile(short, onClick = { onShortClick(short, shorts) })
             }
-            if (home.isLoading || subscriptions.isLoading) {
+            if (feed.isLoading || subscriptions.isLoading) {
                 item(span = { GridItemSpan(maxLineSpan) }) { WakanLoading() }
-            } else if (shorts.isEmpty() && (home.hasLoaded || home.hasError)) {
+            } else if (shorts.isEmpty() && (feed.hasLoaded || feed.hasError)) {
                 // A first load that failed has loaded nothing: it is offered again, also to a remote.
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    if (home.hasError) {
+                    if (feed.hasError) {
                         WakanRetry(stringResource(Res.string.wakan_load_error)) {
-                            if (home.hasError) home.retry()
+                            if (feed.hasError) feed.retry()
                             if (subscriptions.hasError) subscriptions.retry()
                         }
                     } else {
@@ -628,7 +627,21 @@ private fun WakanShortsTab(
     }
 }
 
+/** One Short of the subscriptions after every [FEED_PER_SUBSCRIPTION] of the feed: they barely change from one day to the next. */
+private fun mixShorts(
+    feed: List<WakanVideo>,
+    subscriptions: List<WakanVideo>,
+): List<WakanVideo> {
+    val own = subscriptions.iterator()
+    val mixed =
+        feed.chunked(FEED_PER_SUBSCRIPTION).flatMap { part ->
+            if (part.size == FEED_PER_SUBSCRIPTION && own.hasNext()) part + own.next() else part
+        }
+    // Without the feed (offline page kept, YouTube refusing it), the subscriptions alone.
+    return (if (feed.isEmpty()) subscriptions else mixed).distinctBy { it.id }
+}
+
+private const val FEED_PER_SUBSCRIPTION = 3
 private const val MIN_SHORTS = 24
 private const val TV_CARD_MIN_WIDTH_DP = 280
 private val TV_SHORT_TILE_WIDTH = 150.dp
-private const val MAX_HOME_PAGES_FOR_SHORTS = 6

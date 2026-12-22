@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -86,6 +87,7 @@ import com.metrolist.shared.wakan.WakanLikeStatus
 import com.metrolist.shared.wakan.WakanVideo
 import com.metrolist.shared.wakan.WakanVideoRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -104,21 +106,17 @@ class ShortsViewModel(
         private set
     val startIndex = shorts.indexOfFirst { it.id == startVideoId }.coerceAtLeast(0)
 
-    /** More Shorts come from the home feed, the same source as YouTube's own Shorts shelf. */
-    private val moreShorts = WakanFeedLoader(viewModelScope) { WakanVideoRepository.home(it) }
+    /** YouTube's endless Shorts feed, starting from the Short that was opened. */
+    private val moreShorts = WakanFeedLoader(viewModelScope) { WakanVideoRepository.shorts(startVideoId, it) }
 
-    /** Shorts shown in the last weeks, and when; the home shelf keeps offering them, so they come after the new ones. */
+    /** Shorts shown in the last weeks, and when: they only come back when YouTube has nothing else. */
     private var seen: Map<String, Long>? = null
 
-    /**
-     * Shorts already seen, set aside. YouTube's shelf mostly repeats itself: once nothing new is left
-     * (17/12: the feed stopped after two or three Shorts), they come back, the oldest seen first,
-     * so that the feed never ends on the Short being watched.
-     */
+    /** Shorts already seen, set aside: they come back, the oldest seen first, when several pages in a row bring nothing new. */
     private val held = LinkedHashMap<String, WakanVideo>()
     private var lastPage = startIndex
     private var dryPages = 0
-    private var refreshes = 0
+    private var retryJob: Job? = null
 
     private suspend fun seenTimes(): Map<String, Long> =
         seen ?: withContext(Dispatchers.IO) { WakanVideoHistory.seenShortTimes() }.also { seen = it }
@@ -139,43 +137,66 @@ class ShortsViewModel(
 
     fun loadMoreIfNeeded(currentPage: Int) {
         lastPage = currentPage
-        if (currentPage < shorts.size - 3) return
-        dryPages = 0
-        if (!moreShorts.hasLoaded) moreShorts.loadIfNeeded() else moreShorts.loadMore()
         topUp()
     }
 
-    /** Called for each page of the home feed that arrived, with or without Shorts in it, and when a load failed. */
+    /** Called for each page of the feed that arrived and when a load failed. */
     fun mergeLoaded() {
-        if (moreShorts.isLoading) return
-        add(moreShorts.shorts, loadMoreWhenNothingNew = true)
+        if (moreShorts.isLoading || !moreShorts.hasLoaded && !moreShorts.hasError) return
+        viewModelScope.launch {
+            val skipped = seenTimes()
+            val known = shorts.mapTo(HashSet()) { it.id }
+            val (old, fresh) =
+                withContext(Dispatchers.IO) {
+                    moreShorts.shorts
+                        .filter { it.id !in known && !WakanVideoHistory.isChannelHidden(it.channelId) }
+                        .partition { it.id in skipped }
+                }
+            old.forEach { held.putIfAbsent(it.id, it) }
+            if (fresh.isEmpty()) {
+                dryPages++
+            } else {
+                // Read again: another page may have been added while the channels were checked.
+                val now = shorts.mapTo(HashSet()) { it.id }
+                shorts = shorts + fresh.filter { it.id !in now }
+                dryPages = 0
+            }
+            topUp()
+        }
     }
 
     /**
-     * Near the end with nothing new on its way: Shorts already seen follow, and when even those are
-     * out, the home feed is asked again from its top.
+     * Near the end, more Shorts are always on their way: the next page of the feed; after several pages without
+     * anything new, Shorts already seen; and after a failure or an ended feed, another try a little later, for
+     * as long as the user stays there. The last Short must never be a dead end.
      */
     private fun topUp() {
         if (lastPage < shorts.size - NEAR_END || moreShorts.isLoading) return
-        val known = shorts.mapTo(HashSet()) { it.id }
-        held.keys.removeAll(known)
+        if (!moreShorts.hasLoaded && !moreShorts.hasError) {
+            moreShorts.refresh()
+            return
+        }
+        if (moreShorts.canLoadMore && dryPages < MAX_DRY_PAGES) {
+            moreShorts.loadMore()
+            return
+        }
+        held.keys.removeAll(shorts.mapTo(HashSet()) { it.id })
         if (held.isNotEmpty()) {
             val times = seen.orEmpty()
             val back = held.values.sortedBy { times[it.id] ?: 0L }.take(HELD_PER_TOP_UP)
             back.forEach { held.remove(it.id) }
             shorts = shorts + back
-        } else if (!moreShorts.canLoadMore && moreShorts.hasLoaded && refreshes < MAX_REFRESHES) {
-            refreshes++
-            moreShorts.refresh()
+            dryPages = 0
         }
-    }
-
-    /**
-     * Shorts YouTube relates to the one on screen: fresh ones the home shelf does not repeat. Only a
-     * few of them, as they mostly come from the same channel and would soon fill the whole feed.
-     */
-    fun addRelated(related: List<WakanVideo>) {
-        add(related.filter { it.isShort }, loadMoreWhenNothingNew = false, limit = RELATED_PER_SHORT)
+        if (retryJob?.isActive == true) return
+        retryJob =
+            viewModelScope.launch {
+                delay(RETRY_MS)
+                dryPages = 0
+                if (lastPage < shorts.size - NEAR_END || moreShorts.isLoading) return@launch
+                // From the top: the feed has a new choice each time it is started.
+                moreShorts.refresh()
+            }
     }
 
     /** Whose each Short is, once its details say it: the home shelf does not always. */
@@ -212,53 +233,21 @@ class ShortsViewModel(
         shorts = list.toMutableList().apply { add(next, removeAt(other)) }
     }
 
-    private fun add(
-        candidates: List<WakanVideo>,
-        loadMoreWhenNothingNew: Boolean,
-        limit: Int = Int.MAX_VALUE,
-    ) {
-        if (candidates.isEmpty() && !loadMoreWhenNothingNew) return
-        viewModelScope.launch {
-            val skipped = seenTimes()
-            val known = shorts.mapTo(HashSet()) { it.id }
-            val (old, fresh) =
-                withContext(Dispatchers.IO) {
-                    candidates
-                        .filter { it.id !in known && !WakanVideoHistory.isChannelHidden(it.channelId) }
-                        .partition { it.id in skipped }
-                }
-            old.forEach { held.putIfAbsent(it.id, it) }
-            val added = fresh.take(limit)
-            if (added.isNotEmpty()) {
-                // Read again: another page may have been added while the channels were checked.
-                val now = shorts.mapTo(HashSet()) { it.id }
-                shorts = shorts + added.filter { it.id !in now }
-                dryPages = 0
-            } else if (loadMoreWhenNothingNew && dryPages < MAX_DRY_PAGES && moreShorts.canLoadMore) {
-                // Everything on this page was already seen, or it had no Shorts: look further down the feed.
-                dryPages++
-                moreShorts.loadMore()
-            }
-            topUp()
-        }
-    }
-
     val loadedShorts get() = moreShorts.shorts
 
-    /** Changes with every page of the home feed, even one without any new Short, and when a load ends. */
+    /** Changes with every page of the feed, even one without any new Short, and when a load ends. */
     val feedProgress get() = moreShorts.pagesLoaded to moreShorts.isLoading
 
     private companion object {
-        const val RELATED_PER_SHORT = 3
         const val RECENT_CHANNELS = 3
 
-        // Shorts left after the one on screen under which the feed is topped up.
-        const val NEAR_END = 3
+        // Shorts left after the one on screen under which the feed is topped up: enough for quick swipes.
+        const val NEAR_END = 6
         const val HELD_PER_TOP_UP = 5
 
-        // Pages of the home feed read in a row without a new Short, before waiting for the next swipe.
-        const val MAX_DRY_PAGES = 4
-        const val MAX_REFRESHES = 3
+        // Pages of the feed read in a row without a new Short before those already seen come back.
+        const val MAX_DRY_PAGES = 5
+        const val RETRY_MS = 4_000L
     }
 }
 
@@ -275,6 +264,9 @@ fun ShortsScreen(
     val actionFailed = stringResource(Res.string.wakan_action_failed)
     val isConnected by (playerConnection?.isConnected ?: remember { MutableStateFlow(false) }).collectAsState()
     val isPlaying by (playerConnection?.isPlaying ?: remember { MutableStateFlow(false) }).collectAsState()
+    val playbackState by (
+        playerConnection?.playbackState ?: remember { MutableStateFlow(PlayerConnection.PlaybackState.IDLE) }
+    ).collectAsState()
     val pagerState = rememberPagerState(initialPage = viewModel.startIndex) { viewModel.shorts.size }
 
     WakanImmersiveScreen()
@@ -312,14 +304,13 @@ fun ShortsScreen(
         if (next < viewModel.shorts.size) scope.launch { pagerState.animateScrollToPage(next) }
     }
 
-    // Once the current Short's details arrive: Shorts related to it join the feed, and a Short from a
-    // hidden channel (the home shelf does not say whose it is) is skipped, unless the user opened it.
+    // Once the current Short's details arrive, one from a hidden channel (the feed does not say whose it is)
+    // is skipped, unless the user opened it.
     val currentPage = pagerState.settledPage
     val currentDetails = viewModel.shorts.getOrNull(currentPage)?.let { detailsViewModel.details[it.id] }
     LaunchedEffect(currentDetails) {
         val details = currentDetails ?: return@LaunchedEffect
         viewModel.shorts.getOrNull(currentPage)?.let { viewModel.noteChannel(it.id, details.channelId) }
-        viewModel.addRelated(details.related)
         if (currentPage != viewModel.startIndex &&
             withContext(Dispatchers.IO) { WakanVideoHistory.isChannelHidden(details.channelId) }
         ) {
@@ -426,7 +417,9 @@ fun ShortsScreen(
                         showControls = false,
                     )
                 }
-                if (isCurrent && !isPlaying) {
+                if (isCurrent && !isPlaying && playbackState == PlayerConnection.PlaybackState.BUFFERING) {
+                    CircularProgressIndicator(color = Color.White.copy(alpha = 0.8f), modifier = Modifier.align(Alignment.Center))
+                } else if (isCurrent && !isPlaying) {
                     Icon(
                         MetrolistIcons.Filled.Pause,
                         contentDescription = null,

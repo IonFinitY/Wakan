@@ -306,6 +306,30 @@ object WakanVideoParser {
         )
     }
 
+    /** A page of the Shorts player's feed: the IDs and pictures only, the watch page says the rest. */
+    fun parseShortsSequence(root: JsonObject): WakanVideoPage {
+        val shorts = LinkedHashMap<String, WakanVideo>()
+        for (entry in (root["entries"] as? JsonArray).orEmpty()) {
+            val reel = entry.asObj()?.obj("command")?.obj("reelWatchEndpoint") ?: continue
+            // An advertisement takes a place in the feed too.
+            if (reel.containsKey("adClientParams")) continue
+            val id = reel.str("videoId") ?: continue
+            val about = findFirst(reel, "videoDetails")
+            shorts.getOrPut(id) {
+                WakanVideo(
+                    id = id,
+                    title = about?.str("title").orEmpty(),
+                    thumbnail = "https://i.ytimg.com/vi/$id/oar2.jpg",
+                    channelName = about?.str("author"),
+                    channelId = about?.str("channelId"),
+                    isShort = true,
+                )
+            }
+        }
+        val next = root.obj("continuationEndpoint")?.obj("continuationCommand")?.str("token")
+        return WakanVideoPage(emptyList(), shorts.values.toList(), next)
+    }
+
     private fun parseShortsLockup(value: JsonElement): WakanVideo? {
         val o = value.asObj() ?: return null
         val id =

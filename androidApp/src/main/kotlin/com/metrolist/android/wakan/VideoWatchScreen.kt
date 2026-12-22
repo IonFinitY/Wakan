@@ -116,12 +116,18 @@ class VideoWatchViewModel : ViewModel() {
         failed.remove(videoId)
         viewModelScope.launch {
             try {
-                details[videoId] = WakanVideoRepository.details(videoId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Timber.tag("WakanVideos").w(e, "Watch page load failed")
-                failed[videoId] = true
+                for (attempt in 1..LOAD_ATTEMPTS) {
+                    try {
+                        details[videoId] = WakanVideoRepository.details(videoId)
+                        break
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.tag("WakanVideos").w(e, "Watch page load failed, attempt $attempt")
+                        // Quick swipes through the Shorts lose some requests that go through a moment later.
+                        if (attempt == LOAD_ATTEMPTS) failed[videoId] = true else delay(attempt * RETRY_DELAY_MS)
+                    }
+                }
             } finally {
                 loading -= videoId
             }
@@ -158,6 +164,11 @@ class VideoWatchViewModel : ViewModel() {
                 onFailure()
             }
         }
+    }
+
+    private companion object {
+        const val LOAD_ATTEMPTS = 3
+        const val RETRY_DELAY_MS = 800L
     }
 }
 
