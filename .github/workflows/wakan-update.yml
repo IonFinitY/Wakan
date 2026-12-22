@@ -184,11 +184,13 @@ jobs:
           set -euo pipefail
           # The updater looks for this file name.
           cp androidApp/build/outputs/apk/izzy/androidApp-izzy.apk "metrolist-android-$NAME.apk"
-          # What's new: Wakan's own commits since the previous release, not the merge or rebrand commits.
+          # What's new, in French, as the app shows it: nouveautes.md, when it was rewritten since the previous release.
           previous=$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)
-          changes=$(git log --first-parent --no-merges --invert-grep --grep='^Restore the Wakan name' \
-            -n 12 --format='- %s' "${previous:+$previous..}HEAD" | sed -E 's/^- [a-z]+(\([^)]*\))?!?: /- /')
-          [[ -n "$changes" ]] || changes="- Mise à jour de Wakan"
+          changes=""
+          if [[ -z "$previous" ]] || ! git diff --quiet "$previous" HEAD -- nouveautes.md; then
+            changes=$(cat nouveautes.md)
+          fi
+          [[ -n "$changes" ]] || changes="- Corrections et améliorations"
           notes=$(printf 'Wakan %s\n\n%s' "$NAME" "$changes")
           # A draft first, published only once the app is attached: the updater never sees a release without it.
           gh release create -R "$GITHUB_REPOSITORY" "v$NAME" --draft \
