@@ -10,6 +10,7 @@ import com.metrolist.shared.deviceconnect.AccountIdentity
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.wakan.iptv.IptvAccount
 import com.metrolist.shared.wakan.iptv.IptvAccounts
+import com.metrolist.shared.wakan.iptv.IptvProfile
 import com.metrolist.shared.wakan.iptv.IptvProfileList
 import com.metrolist.shared.wakan.iptv.IptvProfiles
 import com.metrolist.shared.wakan.sync.WakanSyncOrder
@@ -250,8 +251,7 @@ object WakanTvSync {
                 // Who watches first: someone added on the other TV then gets their lists here too.
                 val people = IptvProfiles.all().filterNot { it.isFamily }.map { it.id to it.name }
                 share(PROFILES, people, WakanSyncOrder.NEWEST_LAST) { shown ->
-                    (people - shown.toSet()).forEach { IptvProfiles.remove(it.first) }
-                    (shown - people.toSet()).forEach { IptvProfiles.add(it.second) }
+                    IptvProfiles.setOthers(shown.map { (id, name) -> IptvProfile(id, name) })
                 }
                 IptvProfiles.all().forEach { profile ->
                     val prefix = if (profile.isFamily) "" else profile.id + "/"

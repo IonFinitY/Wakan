@@ -284,7 +284,7 @@ fun TvScreen(
             return@Column
         }
         // In the guide already: someone added on another TV does not bring the question up in the middle of it.
-        LaunchedEffect(Unit) { WakanTvSession.profileChosen = true }
+        LaunchedEffect(WakanTvSession.profileChosen) { WakanTvSession.profileChosen = true }
         LaunchedEffect(WakanTvSession.enterContent, WakanTvSession.contentFocusAttached) {
             if (!WakanTvSession.enterContent || !WakanTvSession.contentFocusAttached) return@LaunchedEffect
             withFrameNanos { }
