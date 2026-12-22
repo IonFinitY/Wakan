@@ -9,6 +9,7 @@ import android.content.res.Configuration
 import android.nfc.NfcAdapter
 import android.os.Build
 import android.provider.MediaStore
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -891,9 +892,13 @@ fun MetrolistApp(
             navigationState.topLevelRoute in topLevelScreens && currentRoute in topLevelScreens
 
         val useFloatingTopBar = Settings.shared.floatingTopBar && !hasDesktopCaption
-        val topAppBarScrollBehavior = appBarScrollBehavior()
+        // Wakan: on a TV the bar stays: rolled up with the list, the remote landed on tabs nobody could see.
+        val topAppBarScrollBehavior = appBarScrollBehavior(canScroll = { !isAndroidTv })
         val selectedRailFocusRequester = remember { FocusRequester() }
         val contentFocusRequester = remember { FocusRequester() }
+        // Wakan: on a TV, Back from anywhere in a part's page goes to its app bar (tabs, search) first.
+        val topBarFocusRequester = remember { FocusRequester() }
+        var pageHasFocus by remember { mutableStateOf(false) }
         // Wakan: the element Left to the side menu came from; another screen forgets it.
         val railReturn = remember { mutableStateOf<FocusRequester?>(null) }
         LaunchedEffect(navigationState.topLevelRoute, currentRoute) { railReturn.value = null }
@@ -1584,6 +1589,7 @@ fun MetrolistApp(
                                                 // side menu (the parts with tabs also send their tabs down themselves).
                                                 modifier =
                                                     Modifier
+                                                        .focusRequester(topBarFocusRequester)
                                                         .focusProperties {
                                                             onExit = {
                                                                 if (requestedFocusDirection == FocusDirection.Down &&
@@ -1838,7 +1844,8 @@ fun MetrolistApp(
                                                                 } else {
                                                                     Modifier
                                                                 },
-                                                            ).focusRequester(contentFocusRequester)
+                                                            ).onFocusChanged { pageHasFocus = it.hasFocus }
+                                                            .focusRequester(contentFocusRequester)
                                                             .focusRestorer()
                                                             .focusGroup(),
                                                 ) {
@@ -1912,6 +1919,15 @@ fun MetrolistApp(
                                                                 onBackCancelled = { input.cancelBack() },
                                                                 onBackCompleted = onBack,
                                                             )
+                                                            // Wakan: before the screens' own Back (a family opened, a full screen), after
+                                                            // the navigation's. A second Back, from the app bar, does what it always did.
+                                                            BackHandler(
+                                                                enabled =
+                                                                    isAndroidTv && pageHasFocus && shouldShowTopBar && !playerHandlesBack &&
+                                                                        currentRoute in setOf(Screen.Home, Screen.Library, Screen.Videos, Screen.Tv),
+                                                            ) {
+                                                                if (!runCatching { topBarFocusRequester.requestFocus() }.getOrDefault(false)) onBack()
+                                                            }
                                                             NavDisplay(
                                                                 sceneState = sceneState,
                                                                 navigationEventState = backState,

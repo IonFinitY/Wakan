@@ -634,4 +634,9 @@
     <string name="wakan_send_music_failed">%1$s n’a pas pu lire la musique.</string>
     <string name="wakan_send_nothing_playing">Rien en lecture : lance d’abord un morceau ou une vidéo, puis choisis la télé.</string>
     <string name="wakan_send_kept_for_tv">Télé retenue : les chaînes et les films que tu ouvriras s’y afficheront.</string>
+    <plurals name="wakan_iptv_family_count">
+        <item quantity="one">%1$d chaîne</item>
+        <item quantity="other">%1$d chaînes</item>
+    </plurals>
+    <string name="wakan_iptv_family_close">Revenir à la liste</string>
 </resources>

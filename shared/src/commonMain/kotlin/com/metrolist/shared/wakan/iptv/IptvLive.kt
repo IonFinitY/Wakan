@@ -104,7 +104,7 @@ object IptvLive {
                         number = if (first.parsed.country == null || first.parsed.country == "FR") tntNumbers[IptvNames.fold(first.parsed.name)] else null,
                         versions = sorted,
                     )
-                }.sortedWith(compareBy<IptvChannel>({ it.number ?: Int.MAX_VALUE }, { IptvNames.fold(it.name) }))
+                }.sortedWith(compareBy<IptvChannel>({ it.number ?: Int.MAX_VALUE }, { IptvFamilies.naturalKey(it.name) }))
         val countries =
             channels.groupingBy { it.country ?: "" }.eachCount()
                 .filterKeys { it.isNotBlank() }

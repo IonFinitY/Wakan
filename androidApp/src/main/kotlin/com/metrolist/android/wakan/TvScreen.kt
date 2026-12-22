@@ -6,6 +6,30 @@
 
 package com.metrolist.android.wakan
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.key as keyed
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import com.metrolist.shared.generated.resources.search
+import com.metrolist.shared.generated.resources.wakan_iptv_family_close
+import com.metrolist.shared.generated.resources.wakan_iptv_family_count
+import com.metrolist.shared.generated.resources.wakan_iptv_recents
+import com.metrolist.shared.wakan.iptv.IptvFamilies
+import com.metrolist.shared.wakan.iptv.IptvGuideLine
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import org.jetbrains.compose.resources.pluralStringResource
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.foundation.background
@@ -104,6 +128,7 @@ import com.metrolist.shared.generated.resources.wakan_iptv_theme_other
 import com.metrolist.shared.generated.resources.wakan_iptv_theme_sport
 import com.metrolist.shared.generated.resources.wakan_retry
 import com.metrolist.shared.ui.components.ChipShelf
+import com.metrolist.shared.ui.navigation.LocalNavigator
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.wakan.iptv.IptvAccounts
@@ -127,8 +152,14 @@ object WakanTvSession {
     /** The guide's theme, kept while the app runs; null until the user picks one. */
     internal var liveFilter by mutableStateOf<TvFilter?>(null)
 
+    /** The numbered family opened in the guide ("DISNEY+"), null on the guide itself. */
+    internal var openFamily by mutableStateOf<String?>(null)
+
     /** The line under the app bar, where the remote goes down to from the tabs. */
     internal val contentFocus = FocusRequester()
+
+    /** The family just closed: the remote comes back on its line. */
+    internal var familyLeft: String? = null
     internal var contentFocusAttached by mutableStateOf(false)
 
     // What the user opened, one level inside the other (poster, then Play), for the remote to land
@@ -162,6 +193,8 @@ internal val IptvTheme.label: StringResource
 
 internal sealed interface TvFilter {
     data object Favorites : TvFilter
+
+    data object Recents : TvFilter
 
     data class Theme(
         val theme: IptvTheme,
@@ -263,7 +296,6 @@ private fun TvLiveContent(onOpenChannel: (IptvChannel) -> Unit) {
         value = runCatching { IptvLive.catalog(account) }
     }
     var favoritesVersion by remember { mutableIntStateOf(0) }
-    val bottomInset = LocalMiniPlayerBottomInset.current
 
     Column(Modifier.fillMaxSize()) {
         val loaded = catalog
@@ -285,7 +317,15 @@ private fun TvLiveContent(onOpenChannel: (IptvChannel) -> Unit) {
         val chosenLanguages = remember(data, languageVersion) { IptvLive.chosenCountries(data) }
         // A guide by themes, one at a time: favourites, then the themes in the order people look for them.
         val themes = remember(channels) { IptvTheme.entries.filter { theme -> channels.any { it.theme == theme } } }
-        val filters = remember(themes) { listOf<TvFilter>(TvFilter.Favorites) + themes.map { TvFilter.Theme(it) } }
+        val recents =
+            remember(channels) {
+                val byKey = channels.associateBy { it.key }
+                IptvLive.recents().mapNotNull { byKey[it] }
+            }
+        val filters =
+            remember(themes, recents) {
+                listOfNotNull(TvFilter.Favorites, TvFilter.Recents.takeIf { recents.isNotEmpty() }) + themes.map { TvFilter.Theme(it) }
+            }
         val favorites =
             remember(channels, favoritesVersion) {
                 val byKey = channels.associateBy { it.key }
@@ -294,87 +334,350 @@ private fun TvLiveContent(onOpenChannel: (IptvChannel) -> Unit) {
         // Favourites first when there are some, otherwise the general channels.
         val filter =
             WakanTvSession.liveFilter?.takeIf { it in filters }
-                ?: if (favorites.isNotEmpty()) TvFilter.Favorites else filters.getOrElse(1) { TvFilter.Favorites }
+                ?: if (favorites.isNotEmpty()) TvFilter.Favorites else filters.firstOrNull { it is TvFilter.Theme } ?: TvFilter.Favorites
         val list =
             remember(channels, filter, favorites) {
                 when (filter) {
                     is TvFilter.Theme -> channels.filter { it.theme == filter.theme }
+                    TvFilter.Recents -> recents
                     else -> favorites
                 }
             }
         val resume = rememberWakanResume(WakanResumePart.TV)
-        TvFilterBar(nothingBelow = list.isEmpty() && resume.items.isEmpty()) { modifier ->
-            Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-                ChipShelf(
-                    options = filters,
-                    selectedOption = filter,
-                    onSelectionChange = { if (it != null) WakanTvSession.liveFilter = it },
-                    label = {
-                        when (it) {
-                            is TvFilter.Theme -> stringResource(it.theme.label)
-                            else -> stringResource(Res.string.wakan_iptv_favorites)
-                        }
+        // Numbered channels ("DISNEY+ 1" to "33") hold on one line; the user's own lists stay as they are.
+        val guide =
+            remember(list, filter) {
+                if (filter is TvFilter.Theme) IptvFamilies.lines(list) else list.map { IptvGuideLine.Single(it) }
+            }
+        val family = guide.firstOrNull { it.key == WakanTvSession.openFamily } as? IptvGuideLine.Family
+        val lines = family?.channels?.map { IptvGuideLine.Single(it) } ?: guide
+        // What the player zaps through: the family opened, or the guide without its families' dozens of channels.
+        val zapList = remember(guide, family) { family?.channels ?: guide.mapNotNull { (it as? IptvGuideLine.Single)?.channel } }
+        val selectFilter: (TvFilter) -> Unit = {
+            WakanTvSession.openFamily = null
+            WakanTvSession.liveFilter = it
+        }
+        val language: @Composable () -> Unit = {
+            // The channels' language: the app's own (French) by default, first in the list.
+            TvLanguageChip(
+                languages = remember(data) { IptvLive.languages(data) },
+                chosen = chosenLanguages,
+                followsChannels = false,
+                onChoose = {
+                    IptvLive.setChosenCountries(it)
+                    languageVersion++
+                },
+                offerChannels = false,
+            )
+        }
+        val content: @Composable (Modifier) -> Unit = { modifier ->
+            // Each list keeps its own place: a family opened starts at its top, the guide comes back where it was.
+            keyed(filter, family?.key) {
+                TvGuideList(
+                    lines = lines,
+                    family = family,
+                    resume = resume.takeIf { filter == TvFilter.Favorites },
+                    emptyFavorites = filter == TvFilter.Favorites && list.isEmpty(),
+                    favorites = favorites,
+                    onOpenChannel = { channel ->
+                        WakanTvSession.zapList = if (channel in zapList) zapList else list
+                        WakanTvSession.opening("channel-${channel.key}")
+                        onOpenChannel(channel)
                     },
-                    selectionRequired = true,
-                    modifier = Modifier.weight(1f),
-                )
-                // The channels' language: the app's own (French) by default, first in the list.
-                TvLanguageChip(
-                    languages = remember(data) { IptvLive.languages(data) },
-                    chosen = chosenLanguages,
-                    followsChannels = false,
-                    onChoose = {
-                        IptvLive.setChosenCountries(it)
-                        languageVersion++
+                    onToggleFavorite = {
+                        IptvLive.toggleFavorite(it)
+                        favoritesVersion++
                     },
-                    offerChannels = false,
+                    modifier = modifier,
                 )
             }
         }
-        val columns = if (LocalConfiguration.current.screenWidthDp >= 600 && !LocalIsTv.current) 2 else 1
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = bottomInset + 24.dp),
-        ) {
-            if (filter == TvFilter.Favorites) {
-                wakanResumeShelf(resume)
-                if (list.isEmpty()) {
-                    item(key = "favorites-empty") {
-                        Text(
-                            stringResource(Res.string.wakan_iptv_favorites_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp),
-                        )
-                    }
+        if (LocalIsTv.current) {
+            // On a TV the categories stay beside the list: Left reaches them from any line, however far down.
+            Row(Modifier.fillMaxSize()) {
+                TvCategoryColumn(filters, filter, selectFilter, language)
+                content(Modifier.weight(1f))
+            }
+        } else {
+            TvFilterBar(nothingBelow = list.isEmpty() && resume.items.isEmpty()) { modifier ->
+                Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+                    ChipShelf(
+                        options = filters,
+                        selectedOption = filter,
+                        onSelectionChange = { if (it != null) selectFilter(it) },
+                        label = { tvFilterLabel(it) },
+                        selectionRequired = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    language()
                 }
             }
-            // A wide screen (a phone on its side, a tablet) shows the guide on two columns.
-            items(list.chunked(columns), key = { row -> row.first().key }) { row ->
-                Row {
-                    row.forEach { channel ->
-                        TvChannelRow(
-                            channel = channel,
-                            onClick = {
-                                WakanTvSession.zapList = list
-                                WakanTvSession.opening("channel-${channel.key}")
-                                onOpenChannel(channel)
-                            },
-                            onLongClick = {
-                                IptvLive.toggleFavorite(channel)
-                                favoritesVersion++
-                            },
-                            favorite = channel in favorites,
-                            onToggleFavorite = {
-                                IptvLive.toggleFavorite(channel)
-                                favoritesVersion++
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-                }
+            content(Modifier)
+        }
+    }
+}
+
+@Composable
+private fun tvFilterLabel(filter: TvFilter): String =
+    when (filter) {
+        is TvFilter.Theme -> stringResource(filter.theme.label)
+        TvFilter.Recents -> stringResource(Res.string.wakan_iptv_recents)
+        TvFilter.Favorites -> stringResource(Res.string.wakan_iptv_favorites)
+    }
+
+/** The guide's categories down the left of a TV, with the search over them. */
+@Composable
+private fun TvCategoryColumn(
+    filters: List<TvFilter>,
+    selected: TvFilter,
+    onSelect: (TvFilter) -> Unit,
+    language: @Composable () -> Unit,
+) {
+    val navigator = LocalNavigator.current
+    val updating by IptvUpdater.step.collectAsState()
+    DisposableEffect(Unit) {
+        WakanTvSession.contentFocusAttached = true
+        onDispose { WakanTvSession.contentFocusAttached = false }
+    }
+    Column(
+        modifier =
+            Modifier
+                .width(250.dp)
+                .fillMaxHeight()
+                .focusProperties {
+                    // On the category shown, from wherever the remote comes, not on whichever is level with it.
+                    onEnter = { runCatching { WakanTvSession.contentFocus.requestFocus() } }
+                }.focusGroup()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 8.dp, end = 8.dp, bottom = 24.dp),
+    ) {
+        TvCategoryLine(
+            label = stringResource(Res.string.search),
+            icon = MetrolistIcons.Filled.Search,
+            selected = false,
+            onClick = { WakanSearch.open(navigator, WakanSearchType.TV) },
+        )
+        filters.forEach { filter ->
+            TvCategoryLine(
+                label = tvFilterLabel(filter),
+                icon = if (filter == TvFilter.Favorites) MetrolistIcons.Filled.Star else null,
+                selected = filter == selected,
+                onClick = { onSelect(filter) },
+                modifier = if (filter == selected) Modifier.focusRequester(WakanTvSession.contentFocus) else Modifier,
+            )
+        }
+        language()
+        if (updating != null) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 3.dp)
+    }
+}
+
+@Composable
+private fun TvCategoryLine(
+    label: String,
+    icon: ImageVector?,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(vertical = 2.dp)
+                .tvFocusHighlight(RoundedCornerShape(12.dp))
+                .then(if (selected) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+        Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** The guide's lines: channels and numbered families, or one family's channels. */
+@Composable
+private fun TvGuideList(
+    lines: List<IptvGuideLine>,
+    family: IptvGuideLine.Family?,
+    resume: WakanResumeState?,
+    emptyFavorites: Boolean,
+    favorites: List<IptvChannel>,
+    onOpenChannel: (IptvChannel) -> Unit,
+    onToggleFavorite: (IptvChannel) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isTv = LocalIsTv.current
+    // A wide screen (a phone on its side, a tablet) shows the guide on two columns.
+    val columns = if (LocalConfiguration.current.screenWidthDp >= 600 && !isTv) 2 else 1
+    val rows = remember(lines, columns) { lines.chunked(columns) }
+    val headers = listOf(family != null, resume?.items?.isNotEmpty() == true, emptyFavorites).count { it }
+    val state =
+        rememberSaveable(saver = LazyListState.Saver) {
+            // Back from a family: on its line again.
+            val at = WakanTvSession.familyLeft?.let { left -> rows.indexOfFirst { row -> row.any { it.key == left } } } ?: -1
+            LazyListState(firstVisibleItemIndex = if (at >= 0) (at + headers - 2).coerceAtLeast(0) else 0)
+        }
+    val bottomInset = LocalMiniPlayerBottomInset.current
+    // The line the remote must land on, by its key: a page further, or a family just opened or closed.
+    var wanted by remember {
+        mutableStateOf(if (!isTv) null else WakanTvSession.familyLeft?.takeIf { family == null } ?: lines.firstOrNull()?.key?.takeIf { family != null })
+    }
+    var focusedKey by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { WakanTvSession.familyLeft = null }
+
+    fun closeFamily() {
+        WakanTvSession.familyLeft = family?.key
+        WakanTvSession.openFamily = null
+    }
+
+    fun page(direction: Int): Boolean {
+        val from = rows.indexOfFirst { row -> row.any { it.key == focusedKey } }
+        if (from < 0) return false
+        val step = (state.layoutInfo.visibleItemsInfo.size - 1).coerceAtLeast(1)
+        val to = (from + direction * step).coerceIn(0, rows.lastIndex)
+        if (to != from) {
+            scope.launch {
+                state.scrollToItem(to + headers)
+                wanted = rows[to].first().key
             }
+        }
+        return true
+    }
+    BackHandler(enabled = family != null) { closeFamily() }
+    LazyColumn(
+        state = state,
+        modifier =
+            modifier
+                .fillMaxSize()
+                .onPreviewKeyEvent { event ->
+                    // P+ and P- turn the page.
+                    val direction =
+                        when (event.key) {
+                            Key.ChannelUp, Key.PageUp -> -1
+                            Key.ChannelDown, Key.PageDown -> 1
+                            else -> return@onPreviewKeyEvent false
+                        }
+                    if (event.type == KeyEventType.KeyDown) page(direction) else true
+                }.focusGroup(),
+        contentPadding = PaddingValues(bottom = bottomInset + 24.dp),
+    ) {
+        if (family != null) item(key = "family-header") { TvFamilyHeader(family, onClose = ::closeFamily) }
+        if (resume != null) wakanResumeShelf(resume)
+        if (emptyFavorites) {
+            item(key = "favorites-empty") {
+                Text(
+                    stringResource(Res.string.wakan_iptv_favorites_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp),
+                )
+            }
+        }
+        items(rows, key = { row -> row.first().key }) { row ->
+            Row {
+                row.forEach { line ->
+                    val requester = remember(line.key) { FocusRequester() }
+                    if (wanted == line.key) {
+                        LaunchedEffect(line.key) {
+                            // The line that had the focus is gone: ask until this one holds it.
+                            withTimeoutOrNull(FOCUS_WAIT_MS) {
+                                while (focusedKey != line.key) {
+                                    runCatching { requester.requestFocus() }
+                                    delay(40)
+                                }
+                            }
+                            wanted = null
+                        }
+                    }
+                    val lineModifier =
+                        Modifier.weight(1f).focusRequester(requester).onFocusChanged {
+                            if (it.hasFocus) focusedKey = line.key else if (focusedKey == line.key) focusedKey = null
+                        }
+                    when (line) {
+                        is IptvGuideLine.Single ->
+                            TvChannelRow(
+                                channel = line.channel,
+                                onClick = { onOpenChannel(line.channel) },
+                                onLongClick = { onToggleFavorite(line.channel) },
+                                favorite = line.channel in favorites,
+                                onToggleFavorite = { onToggleFavorite(line.channel) },
+                                modifier = lineModifier,
+                            )
+                        is IptvGuideLine.Family ->
+                            TvFamilyRow(line, onClick = { WakanTvSession.openFamily = line.key }, modifier = lineModifier)
+                    }
+                }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/** A numbered family on one line: its name, how many channels it holds, and the matches some announce. */
+@Composable
+private fun TvFamilyRow(
+    family: IptvGuideLine.Family,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val events = remember(family) { family.channels.mapNotNull { IptvFamilies.event(it.name) } }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .tvFocusHighlight(RoundedCornerShape(12.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        TvChannelLogo(family.logo, family.name)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(family.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                (listOf(pluralStringResource(Res.plurals.wakan_iptv_family_count, family.channels.size, family.channels.size)) + events.take(1))
+                    .joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(MetrolistIcons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, modifier = Modifier.padding(12.dp).size(24.dp))
+    }
+}
+
+/** Over an opened family's channels: its name, and the way back (Back does the same). */
+@Composable
+private fun TvFamilyHeader(
+    family: IptvGuideLine.Family,
+    onClose: () -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+        IconButton(onClick = onClose, modifier = Modifier.tvFocusHighlight(CircleShape)) {
+            Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.wakan_iptv_family_close))
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(family.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun TvChannelLogo(
+    logo: String?,
+    name: String,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.size(width = 76.dp, height = 48.dp).background(LogoBackground, RoundedCornerShape(8.dp)),
+    ) {
+        if (logo != null) {
+            TvImage(url = logo, modifier = Modifier.fillMaxSize().padding(4.dp))
+        } else {
+            Text(name.take(3), style = MaterialTheme.typography.labelMedium)
         }
     }
 }
@@ -416,16 +719,7 @@ internal fun TvChannelRow(
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.size(width = 76.dp, height = 48.dp).background(LogoBackground, RoundedCornerShape(8.dp)),
-        ) {
-            if (channel.logo != null) {
-                TvImage(url = channel.logo, modifier = Modifier.fillMaxSize().padding(4.dp))
-            } else {
-                Text(channel.name.take(3), style = MaterialTheme.typography.labelMedium)
-            }
-        }
+        TvChannelLogo(channel.logo, channel.name)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -489,3 +783,5 @@ private fun GuideLines(programs: List<IptvProgram>) {
 }
 
 private val LogoBackground = Color(0x14808080)
+
+private const val FOCUS_WAIT_MS = 1500L
