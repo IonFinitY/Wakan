@@ -1,0 +1,146 @@
+# Wakan: builds the PC app (Windows and Linux, 64-bit) and starts it once on each to check that it opens.
+#
+# On a push to an `essai-pc*` branch it only leaves the files on the run's page. Started by hand with a release
+# tag, it also attaches them to that release, where the PC app's own updater looks for them.
+name: Wakan PC
+
+on:
+  push:
+    branches: ['essai-pc*']
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Release to attach the files to, such as v14.1.2614 (empty to only build)
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.system }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: windows
+            runner: windows-2025
+            platform: windows-x86_64
+          - system: linux
+            runner: ubuntu-24.04
+            platform: linux-x86_64
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE: ${{ inputs.release }}
+    steps:
+      - name: Check out Wakan
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.release || github.sha }}
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The same number as the phone's app from the same commit.
+      - name: Read the version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -r name _ < <(scripts/wakan_build.sh --print)
+          if [[ -n "$RELEASE" ]]; then name="${RELEASE#v}"; fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare FFmpeg
+        uses: ./.github/actions/desktop-ffmpeg
+        with:
+          platform: ${{ matrix.platform }}
+
+      - name: Prepare Gradle
+        uses: ./.github/actions/prepare-ci-gradle
+        with:
+          cache-scope: wakan-pc-${{ matrix.system }}
+          persist-configuration-cache: 'false'
+
+      - name: Set up .NET 10
+        if: matrix.system == 'windows'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          global-json-file: metro-wv2-helper/global.json
+
+      - name: Build the Windows sign-in window
+        if: matrix.system == 'windows'
+        shell: pwsh
+        working-directory: metro-wv2-helper
+        run: |
+          dotnet publish metro-wv2-helper.csproj --configuration Release --runtime win-x64 --self-contained true --output ../desktopApp/src/desktopMain/resources/windows -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false -p:PublishReadyToRun=true
+          if ($LASTEXITCODE -ne 0) { throw "Sign-in window build failed with exit code $LASTEXITCODE" }
+
+      - name: Build for Windows
+        if: matrix.system == 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :desktopApp:assembleWindowsRelease -PappVersion="${{ steps.version.outputs.name }}" \
+            -Pmetrolist.debug=false -Pmetrolist.desktop.arch=x86_64 --no-daemon --no-configuration-cache
+          mv dist/Wakan-Desktop-Windows.zip "dist/wakan-windows-x64-${{ steps.version.outputs.name }}.zip"
+
+      - name: Build for Linux
+        if: matrix.system == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          scripts/build_appimage.sh -PappVersion="${{ steps.version.outputs.name }}"
+          mv dist/Wakan.AppImage "dist/wakan-linux-x64-${{ steps.version.outputs.name }}.AppImage"
+
+      - name: Install a display for the check
+        if: matrix.system == 'linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth scrot imagemagick libgl1-mesa-dri libasound2t64 libdrm2 libegl1 \
+            libfontconfig1 libfreetype6 libgl1 libpulse0 libva-drm2 libva2 libx11-6 libxcb-shm0
+
+      - name: Start it once
+        id: smoke
+        timeout-minutes: 5
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          SKIKO_RENDER_API: SOFTWARE
+          SKIKO_WAYLAND: '0'
+        run: |
+          set -euo pipefail
+          package=$(ls dist/wakan-*-x64-*)
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a -s '-screen 0 1440x1000x24' python3 scripts/desktop_smoke.py "$package" --output "$RUNNER_TEMP/smoke"
+          else
+            python scripts/desktop_smoke.py "$package" --output "$RUNNER_TEMP/smoke"
+          fi
+
+      - name: Keep the check's screenshot and logs
+        if: always() && steps.smoke.outcome != 'skipped'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: essai-${{ matrix.system }}
+          path: ${{ runner.temp }}/smoke
+          retention-days: 7
+
+      - name: Keep the app on this page
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: wakan-${{ matrix.system }}
+          path: dist/wakan-*-x64-*
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Attach it to the release
+        if: inputs.release != ''
+        shell: bash
+        run: gh release upload "$RELEASE" dist/wakan-*-x64-* --clobber --repo "$GITHUB_REPOSITORY"
