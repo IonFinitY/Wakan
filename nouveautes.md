@@ -1,4 +1,2 @@
-- L'appli Wakan existe aussi pour PC (Windows et Linux), avec Écouter ensemble entre PC et téléphone.
-- Télés de la maison : les favoris et les chaînes récentes passent d'une télé à l'autre sur le même Wi-Fi.
-- Télé : un profil par personne, chacun garde ses favoris, même si le prénom est écrit avec ou sans accent.
-- Télé : « Qui regarde ? » ne s'affiche plus en pleine navigation.
+- Shorts : le vrai fil de YouTube, qui se renouvelle sans fin. Fini les mêmes Shorts qui reviennent et le blocage au bout de quelques-uns.
+- Shorts : un rond s'affiche pendant le chargement, et leur titre apparaît aussi sur l'écran verrouillé.
