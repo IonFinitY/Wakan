@@ -35,7 +35,9 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlin.time.TimeSource
 
 internal fun runCastProxyWorker(
     isClosed: () -> Boolean = { false },
@@ -107,6 +109,10 @@ internal class CastProxyServer(
         @Volatile var active = true
 
         @Volatile var requested = false
+
+        // Wakan: the first reads of the TV, timed, to tell a slow TV from a slow stream.
+        val createdAt = TimeSource.Monotonic.markNow()
+        val requestCount = AtomicInteger()
     }
 
     @Volatile private var currentStream = Stream(media)
@@ -245,6 +251,14 @@ internal class CastProxyServer(
                 }
 
                 stream.requested = true
+                val requestNumber = stream.requestCount.incrementAndGet()
+                val requestStarted = TimeSource.Monotonic.markNow()
+                if (requestNumber <= LOGGED_REQUESTS) {
+                    WakanCastLog.line(
+                        "  TV read #$requestNumber after ${stream.createdAt.elapsedNow().inWholeMilliseconds} ms: " +
+                            "$method ${headers["range"] ?: "whole"} of ${stream.contentLength}",
+                    )
+                }
                 val contentLength = stream.contentLength
                 val requestedRange = headers["range"]
                 val range = if (requestedRange == null) ByteRange(0L, contentLength - 1L) else parseByteRange(requestedRange, contentLength)
@@ -258,14 +272,37 @@ internal class CastProxyServer(
                     return
                 }
                 val file = stream.localFile
-                if (file != null) {
-                    serveFile(it, file, range, responseHeaders, stream)
-                } else {
-                    proxyRange(it, range, responseHeaders, stream)
+                val transfer = Transfer()
+                try {
+                    if (file != null) {
+                        serveFile(it, file, range, responseHeaders, stream, transfer)
+                    } else {
+                        proxyRange(it, range, responseHeaders, stream, transfer)
+                    }
+                } finally {
+                    if (requestNumber <= LOGGED_REQUESTS) {
+                        WakanCastLog.line(
+                            "  TV read #$requestNumber ended: ${transfer.bytes / 1024} KB in " +
+                                "${requestStarted.elapsedNow().inWholeMilliseconds} ms, first bytes after " +
+                                "${transfer.firstByteAt?.let { first -> (first - requestStarted).inWholeMilliseconds } ?: "never"} ms",
+                        )
+                    }
                 }
             } finally {
                 stream.sockets.remove(it)
             }
+        }
+    }
+
+    private class Transfer {
+        var bytes = 0L
+            private set
+        var firstByteAt: TimeSource.Monotonic.ValueTimeMark? = null
+            private set
+
+        fun add(count: Int) {
+            if (firstByteAt == null) firstByteAt = TimeSource.Monotonic.markNow()
+            bytes += count
         }
     }
 
@@ -275,6 +312,7 @@ internal class CastProxyServer(
         range: ByteRange,
         responseHeaders: ByteArray,
         stream: Stream,
+        transfer: Transfer,
     ) {
         RandomAccessFile(file, "r").use { source ->
             source.seek(range.start)
@@ -287,6 +325,7 @@ internal class CastProxyServer(
                 val count = source.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
                 if (count < 0) break
                 output.write(buffer, 0, count)
+                transfer.add(count)
                 remaining -= count
             }
             output.flush()
@@ -298,6 +337,7 @@ internal class CastProxyServer(
         range: ByteRange,
         responseHeaders: ByteArray,
         stream: Stream,
+        transfer: Transfer,
     ) {
         var output: BufferedSink? = null
         var position = range.start
@@ -374,6 +414,7 @@ internal class CastProxyServer(
                                 output = sink
                             }
                         sink.write(buffer, 0, count)
+                        transfer.add(count)
                         copied += count
                     }
                     if (copied == 0L) {
@@ -526,6 +567,7 @@ internal class CastProxyServer(
 }
 
 private const val PROXY_WORKERS = 8
+private const val LOGGED_REQUESTS = 30
 private const val PROXY_BACKLOG = 16
 private const val ACCEPT_THREAD_JOIN_TIMEOUT_MS = 2_000L
 private const val MAX_UPSTREAM_RETRIES = 3
