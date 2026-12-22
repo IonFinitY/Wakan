@@ -251,6 +251,16 @@ class ShortsViewModel(
     }
 }
 
+/** The feed gives most Shorts without a title: the details fetched ahead name them for the lock screen and the history. */
+private fun VideoWatchViewModel.named(short: WakanVideo): WakanVideo {
+    val known = details[short.id] ?: return short
+    return short.copy(
+        title = short.title.ifBlank { known.title.orEmpty() },
+        channelName = short.channelName ?: known.channelName,
+        channelId = short.channelId ?: known.channelId,
+    )
+}
+
 @Composable
 fun ShortsScreen(
     startVideoId: String,
@@ -291,7 +301,7 @@ fun ShortsScreen(
             .distinctUntilChanged()
             .collect { page ->
                 val short = viewModel.shorts.getOrNull(page) ?: return@collect
-                if (playerConnection?.currentSong?.value?.id != short.id) playerConnection?.playVideos(listOf(short))
+                if (playerConnection?.currentSong?.value?.id != short.id) playerConnection?.playVideos(listOf(detailsViewModel.named(short)))
                 WakanVideoHistory.markShortSeen(short.id)
                 detailsViewModel.load(short.id)
                 viewModel.loadMoreIfNeeded(page)
