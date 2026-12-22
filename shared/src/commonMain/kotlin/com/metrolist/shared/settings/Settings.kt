@@ -786,8 +786,9 @@ class Settings(
     var wakanPartyWantGenres by preference("")
     var wakanPartyEras by preference("")
 
-    // Wakan party mode: the TV's stage shows the song's clip rather than its living cover.
-    var wakanPartyStageClip by preference(false)
+    // Wakan party mode: the TV's stage shows the song's clip rather than its cover. A new name: the old one
+    // kept "no clip", its default then, on TVs that had tried both.
+    var wakanPartyClips by preference(true)
 
     // Wakan party mode: what the DJ learnt of the host's taste, the evenings they saved, and songs' first years.
     var wakanPartyTaste by preference("")

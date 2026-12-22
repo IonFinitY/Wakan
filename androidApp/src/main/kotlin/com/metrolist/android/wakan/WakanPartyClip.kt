@@ -36,6 +36,7 @@ import com.metrolist.shared.playback.SeekableMediaSource
 import com.metrolist.shared.state.GlobalYouTube
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
@@ -93,6 +94,12 @@ internal fun WakanPartyClip(
             exo.prepare()
             exo.playWhenReady = connection.isPlaying.value
             player = exo
+            // The next song's clip is looked for now: it takes over from its first seconds.
+            launch {
+                delay(NEXT_CLIP_MS)
+                val queue = connection.queueState.value
+                queue.entries.getOrNull(queue.currentIndex + 1)?.song?.let { val _ = runCatching { connection.wakanClip(it) } }
+            }
             // The clip follows the song: a touch faster or slower while it is a little off, a jump when far.
             while (isActive) {
                 delay(SYNC_EVERY_MS)
@@ -138,6 +145,7 @@ internal fun WakanPartyClip(
     )
 }
 
+private const val NEXT_CLIP_MS = 20_000L
 private const val SYNC_EVERY_MS = 500L
 private const val JUMP_MS = 1_500L
 private const val CATCH_UP_MS = 4_000f

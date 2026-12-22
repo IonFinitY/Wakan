@@ -706,21 +706,21 @@ object WakanParty {
 
     private val mutableStage = MutableStateFlow(false)
 
-    /** The TV's stage is shown: the song playing, large and alive, instead of the party's controls. */
+    /** The TV's stage is shown: the song playing, large, instead of the party's controls. */
     val stage: StateFlow<Boolean> = mutableStage.asStateFlow()
 
     fun showStage(shown: Boolean) {
         mutableStage.value = shown
     }
 
-    private val mutableStageClip = MutableStateFlow(Settings.shared.wakanPartyStageClip)
+    private val mutableStageClip = MutableStateFlow(Settings.shared.wakanPartyClips)
 
-    /** The stage shows the song's clip (when it has one) rather than its living cover. */
+    /** The stage shows the song's clip (when it has one) rather than its cover. */
     val stageClip: StateFlow<Boolean> = mutableStageClip.asStateFlow()
 
     fun setStageClip(clip: Boolean) {
         mutableStageClip.value = clip
-        Settings.shared.wakanPartyStageClip = clip
+        Settings.shared.wakanPartyClips = clip
     }
 
     private val mutableSearchOpen = MutableStateFlow(false)
