@@ -80,6 +80,14 @@ object IptvProfiles {
         stored = now.copy(others = now.others.filterNot { it.id == id }, aside = now.aside - id)
     }
 
+    /** Everyone but the family, as the TVs agreed: who stays keeps their lists, even under another spelling ("Lea", "Léa"). */
+    internal fun setOthers(people: List<IptvProfile>) {
+        val others = people.filter { it.id.startsWith("p-") && it.name.isNotBlank() }.distinctBy { it.id }
+        val ids = others.map { it.id }
+        stored.others.filterNot { it.id in ids }.forEach { remove(it.id) }
+        stored = stored.copy(others = others)
+    }
+
     fun switchTo(id: String) {
         val now = stored
         val from = active().id

@@ -62,6 +62,9 @@ jobs:
 
   update:
     if: github.event_name != 'schedule'
+    permissions:
+      contents: write
+      actions: write
     concurrency:
       group: wakan-update
       cancel-in-progress: false
@@ -197,3 +200,12 @@ jobs:
             echo "::error::The app could not be attached to release v$NAME; nothing was published."
             exit 1
           fi
+
+      # The PC app of the same version joins the release about half an hour later (wakan-pc.yml).
+      - name: Build the PC app
+        if: steps.merge.outputs.build == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.merge.outputs.name }}
+        run: gh workflow run wakan-pc.yml -R "$GITHUB_REPOSITORY" --ref wakan -f release="v$NAME"

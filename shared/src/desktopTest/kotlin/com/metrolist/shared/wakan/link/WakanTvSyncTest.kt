@@ -120,6 +120,23 @@ class WakanTvSyncTest {
         }
 
     @Test
+    fun theSamePersonSpelledOtherwiseOnAnotherTvKeepsTheirFavorites() =
+        runBlocking {
+            IptvAccounts.save(house)
+            val lea = assertNotNull(IptvProfiles.add("Lea"))
+            IptvProfiles.switchTo(lea.id)
+            Settings.shared.wakanIptvFavorites = "FR|TF1"
+            assertNotNull(WakanTvSync.state(now))
+            val other =
+                WakanTvSyncState(
+                    sections = mapOf("profiles" to mapOf(lea.id to WakanSyncItem(now + 1_000, "Léa")), "${lea.id}/live.favorites" to mapOf("FR|GULLI" to WakanSyncItem(now + 1_000, ""))),
+                )
+            assertNotNull(WakanTvSync.absorb(other, now + 2_000))
+            assertEquals("Léa", IptvProfiles.active().name)
+            assertEquals("FR|TF1\nFR|GULLI", Settings.shared.wakanIptvFavorites)
+        }
+
+    @Test
     fun removingTheSubscriptionHereRemovesNothingElsewhere() =
         runBlocking {
             IptvAccounts.save(house)
