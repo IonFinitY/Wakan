@@ -348,6 +348,7 @@ class JvmCastManager(
                 var stagedUrl: String? = null
                 var loadStarted = false
                 val nextMediaGeneration = mediaGeneration + 1L
+                val replaceStarted = TimeSource.Monotonic.markNow()
                 try {
                     val replacementUrl =
                         activeProxy.stageMedia(media).also {
@@ -452,6 +453,7 @@ class JvmCastManager(
                         observeSessionState(activeSession, device, nextMediaGeneration)
                         if (autoplay) watchStreamRequest(activeProxy, nextMediaGeneration)
                     }
+                    WakanCastLog.line("Next song accepted by ${device.name} in ${replaceStarted.elapsedNow().inWholeMilliseconds} ms")
                     true
                 } catch (e: CancellationException) {
                     stagedUrl?.let(activeProxy::discardMedia)
@@ -464,6 +466,10 @@ class JvmCastManager(
                     )
                     throw e
                 } catch (error: Exception) {
+                    WakanCastLog.line(
+                        "Next song refused by ${device.name} after ${replaceStarted.elapsedNow().inWholeMilliseconds} ms: " +
+                            "${error::class.simpleName} ${error.message}",
+                    )
                     PlaybackEventLog.error(
                         PlaybackEventKind.NETWORK,
                         "Cast",

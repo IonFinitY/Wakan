@@ -100,6 +100,11 @@ internal class DlnaSession(
     private var pollingJob: Job? = null
     private var handoffSeekJob: Job? = null
     private var mediaDurationMs = 0L
+
+    // Wakan: what the TV says between Play and the first sound, written until it really moves forward.
+    private var startWatch: TimeMark? = null
+    private var startWatchState: String? = null
+    private var startWatchPositionMs: Long? = null
     private var lastPoll: TimeMark? = null
     private var lastVolumePoll: TimeMark? = null
 
@@ -153,6 +158,9 @@ internal class DlnaSession(
             lastPlayingPositionMs = null
             lastPlayingTrackUri = null
             stopRequested = false
+            startWatch = TimeSource.Monotonic.markNow()
+            startWatchState = null
+            startWatchPositionMs = null
             // The receiver may switch tracks even if the SetAVTransportURI reply never arrives.
             synchronized(seekLock) {
                 mediaDurationMs = 0L
@@ -531,6 +539,7 @@ internal class DlnaSession(
             val transportState = transport.text("CurrentTransportState")
             val transportStatus = transport.text("CurrentTransportStatus")
             val reportedPositionMs = position.text("RelTime")?.let(::parseDlnaTime)
+            logStart(transportState, transportStatus, reportedPositionMs, position.text("TrackDuration"))
             val externalStartSeekMs =
                 if (transportState == "PLAYING" && !stopRequested) {
                     pendingStartSeekMs.also { pendingStartSeekMs = null }
@@ -627,6 +636,25 @@ internal class DlnaSession(
                     mediaGeneration = pollGeneration,
                 )
         }
+
+    private fun logStart(
+        transportState: String?,
+        transportStatus: String?,
+        positionMs: Long?,
+        trackDuration: String?,
+    ) {
+        val started = startWatch ?: return
+        val elapsedMs = started.elapsedNow().inWholeMilliseconds
+        if (transportState != startWatchState) {
+            startWatchState = transportState
+            WakanCastLog.line("  TV after $elapsedMs ms: $transportState ($transportStatus), at ${positionMs ?: "?"} ms of $trackDuration")
+        }
+        val previousMs = startWatchPositionMs
+        if (transportState == "PLAYING" && positionMs != null) startWatchPositionMs = positionMs
+        val moving = transportState == "PLAYING" && positionMs != null && previousMs != null && positionMs > previousMs
+        if (moving) WakanCastLog.line("  TV really playing after $elapsedMs ms")
+        if (moving || elapsedMs > START_WATCH_MS) startWatch = null
+    }
 
     private fun normalizeSonosPlayMode() {
         if (!descriptor.isSonos) return
@@ -949,6 +977,7 @@ private const val MAX_HTTP_LINE_BYTES = 8_192
 private const val HTTP_TIMEOUT_MS = 8_000
 private const val POLL_INTERVAL_MS = 1_000L
 private const val OPENING_ATTEMPTS = 8
+private const val START_WATCH_MS = 120_000L
 private const val OPENING_RETRY_MS = 750L
 private const val IDLE_POLL_INTERVAL_MS = 5_000L
 private const val VOLUME_POLL_INTERVAL_MS = 15_000L

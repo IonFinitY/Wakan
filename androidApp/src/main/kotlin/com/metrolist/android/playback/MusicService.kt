@@ -105,6 +105,7 @@ import com.metrolist.shared.cast.createCastTemporaryFile
 import com.metrolist.shared.cast.deleteCastTemporaryFile
 import com.metrolist.shared.cast.discardCastTemporaryFile
 import com.metrolist.shared.cast.forQueueEntry
+import com.metrolist.shared.cast.isCastTemporaryFile
 import com.metrolist.shared.cast.isPlayableOn
 import com.metrolist.shared.cast.resolveCastResource
 import com.metrolist.shared.cast.shouldHandleCastPlaybackEnd
@@ -1324,6 +1325,25 @@ class MusicService :
     }
 
     private suspend fun castStream(
+        song: SongItem,
+        protocol: CastProtocol?,
+    ): PlaybackResource? {
+        // Wakan: the wait before the TV is even asked; a file here means the whole song was fetched first.
+        WakanCastLog.line("Song asked for the TV: ${song.id}")
+        val started = SystemClock.elapsedRealtime()
+        val resource = findCastStream(song, protocol)
+        WakanCastLog.line(
+            "Song ${song.id}: stream ready after ${SystemClock.elapsedRealtime() - started} ms (" +
+                when {
+                    resource == null -> "none"
+                    resource.isCastTemporaryFile() -> "whole song fetched first, ${(resource.contentLengthBytes ?: 0L) / 1024} KB"
+                    else -> "${resource.clientName}, ${(resource.contentLengthBytes ?: 0L) / 1024} KB"
+                } + ")",
+        )
+        return resource
+    }
+
+    private suspend fun findCastStream(
         song: SongItem,
         protocol: CastProtocol?,
     ): PlaybackResource? =
