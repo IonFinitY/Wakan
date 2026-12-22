@@ -42,6 +42,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -69,10 +70,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.metrolist.android.LocalMiniPlayerBottomInset
 import com.metrolist.android.ui.screens.settings.SettingsSubScreen
 import com.metrolist.shared.cast.WakanCastLog
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.back
+import com.metrolist.shared.generated.resources.wakan_iptv_from_image
+import com.metrolist.shared.generated.resources.wakan_iptv_image_no_text
+import com.metrolist.shared.generated.resources.wakan_iptv_not_found
 import com.metrolist.shared.generated.resources.wakan_link_address_bad
 import com.metrolist.shared.generated.resources.wakan_link_address_hint
 import com.metrolist.shared.generated.resources.wakan_link_again
@@ -82,9 +87,8 @@ import com.metrolist.shared.generated.resources.wakan_link_closed
 import com.metrolist.shared.generated.resources.wakan_link_code_hint
 import com.metrolist.shared.generated.resources.wakan_link_done
 import com.metrolist.shared.generated.resources.wakan_link_entry
-import com.metrolist.shared.generated.resources.wakan_iptv_from_image
-import com.metrolist.shared.generated.resources.wakan_iptv_image_no_text
-import com.metrolist.shared.generated.resources.wakan_iptv_not_found
+import com.metrolist.shared.generated.resources.wakan_link_forget
+import com.metrolist.shared.generated.resources.wakan_link_forgotten
 import com.metrolist.shared.generated.resources.wakan_link_google_connect
 import com.metrolist.shared.generated.resources.wakan_link_google_connect_desc
 import com.metrolist.shared.generated.resources.wakan_link_google_done
@@ -102,6 +106,9 @@ import com.metrolist.shared.generated.resources.wakan_link_no_network
 import com.metrolist.shared.generated.resources.wakan_link_no_tv_there
 import com.metrolist.shared.generated.resources.wakan_link_other_tv
 import com.metrolist.shared.generated.resources.wakan_link_other_ways
+import com.metrolist.shared.generated.resources.wakan_link_paired
+import com.metrolist.shared.generated.resources.wakan_link_paired_phones
+import com.metrolist.shared.generated.resources.wakan_link_paired_phones_desc
 import com.metrolist.shared.generated.resources.wakan_link_phone_intro
 import com.metrolist.shared.generated.resources.wakan_link_receiving
 import com.metrolist.shared.generated.resources.wakan_link_searching
@@ -112,14 +119,9 @@ import com.metrolist.shared.generated.resources.wakan_link_tv_address
 import com.metrolist.shared.generated.resources.wakan_link_tv_entry
 import com.metrolist.shared.generated.resources.wakan_link_tv_steps
 import com.metrolist.shared.generated.resources.wakan_link_unreachable
+import com.metrolist.shared.generated.resources.wakan_link_unsupported
 import com.metrolist.shared.generated.resources.wakan_link_waiting
 import com.metrolist.shared.generated.resources.wakan_link_wrong_code
-import com.metrolist.shared.generated.resources.wakan_link_forget
-import com.metrolist.shared.generated.resources.wakan_link_paired_phones_desc
-import com.metrolist.shared.generated.resources.wakan_link_paired_phones
-import com.metrolist.shared.generated.resources.wakan_link_unsupported
-import com.metrolist.shared.generated.resources.wakan_link_forgotten
-import com.metrolist.shared.generated.resources.wakan_link_paired
 import com.metrolist.shared.network.createHttpClient
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.icons.MetrolistIcons
@@ -134,15 +136,14 @@ import com.metrolist.shared.wakan.link.WakanTvLinkCodec
 import com.metrolist.shared.wakan.link.WakanTvLinkEndpoint
 import com.metrolist.shared.wakan.link.WakanTvLinkGoogle
 import com.metrolist.shared.wakan.link.WakanTvLinkPayload
+import com.metrolist.shared.wakan.link.WakanTvLinkPeer
 import com.metrolist.shared.wakan.link.WakanTvLinkResult
 import com.metrolist.shared.wakan.link.WakanTvLinkSendOutcome
 import com.metrolist.shared.wakan.link.WakanTvLinkServer
-import androidx.compose.material3.OutlinedButton
-import kotlinx.coroutines.flow.MutableStateFlow
 import com.metrolist.shared.wakan.link.WakanTvLinkTrustStore
-import com.metrolist.shared.wakan.link.WakanTvLinkPeer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -198,7 +199,8 @@ private fun TvWaitingScreen(
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.statusBars)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 32.dp, vertical = 16.dp),
+            .padding(horizontal = 32.dp, vertical = 16.dp)
+            .padding(bottom = LocalMiniPlayerBottomInset.current),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         val firstButton = remember { FocusRequester() }
@@ -415,7 +417,7 @@ private fun rememberFoundTvs(enabled: Boolean): List<FoundTv> {
         val started = runCatching { nsd.discoverServices(WakanTvLinkCodec.SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener) }.isSuccess
         try {
             for (info in queue) {
-                val resolved = resolve(nsd, info) ?: continue
+                val resolved = resolveService(nsd, info) ?: continue
                 // The single host is what Android 7 to 13 give; newer versions keep it filled in too.
                 @Suppress("DEPRECATION")
                 val address = (resolved.host as? Inet4Address)?.hostAddress ?: continue
@@ -433,7 +435,8 @@ private fun rememberFoundTvs(enabled: Boolean): List<FoundTv> {
     return found
 }
 
-private suspend fun resolve(
+/** Where a service found on the network is reached; null when it is gone. One at a time: Android refuses two at once. */
+internal suspend fun resolveService(
     nsd: NsdManager,
     info: NsdServiceInfo,
 ): NsdServiceInfo? =

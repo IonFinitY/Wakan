@@ -337,6 +337,36 @@ object WakanVideoHistory {
         forgotten.clear()
     }
 
+    /** YouTube videos left part way since [sinceMs], for the other TVs of the house. */
+    fun startedSince(sinceMs: Long): List<WakanStartedVideo> = started(limit = 1000).filter { it.video != null && it.updatedAt >= sinceMs }
+
+    /** Another TV went further in [id], or took it off its list ([video] null). */
+    fun syncProgress(
+        id: String,
+        video: WakanVideo?,
+        positionMs: Long,
+        durationMs: Long,
+        atMs: Long,
+    ) {
+        if (video == null) {
+            db.delete("progress", "video_id = ?", arrayOf(id))
+            return
+        }
+        store(video)
+        sessionIds.add(id)
+        db.insertWithOnConflict(
+            "progress",
+            null,
+            ContentValues().apply {
+                put("video_id", id)
+                put("position_ms", positionMs)
+                put("duration_ms", durationMs)
+                put("updated_at", atMs)
+            },
+            SQLiteDatabase.CONFLICT_REPLACE,
+        )
+    }
+
     /**
      * Videos left part way, most recently watched first: YouTube ones (not Shorts) with what they are,
      * phone ones by their id only.

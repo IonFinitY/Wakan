@@ -642,4 +642,15 @@
     <string name="wakan_iptv_family_close">Back to the list</string>
     <string name="wakan_iptv_shelf_loops">Films and series on a loop</string>
     <string name="wakan_iptv_shelf_world_4k">4K channels of the world</string>
+    <string name="wakan_conn_tvs_none">Favorites and films started are shared with the other TVs of the house on this subscription, as soon as one is found.</string>
+    <string name="wakan_conn_tvs_shared">Shared with %1$s, %2$s: favorites and films started</string>
+    <string name="wakan_profile_who">Who is watching?</string>
+    <string name="wakan_profile_line">Profile: %1$s</string>
+    <string name="wakan_profile_family">Family</string>
+    <string name="wakan_profile_add">Add a profile</string>
+    <string name="wakan_profile_name">First name</string>
+    <string name="wakan_profile_delete">Delete a profile</string>
+    <string name="wakan_profile_delete_pick">Which profile to delete?</string>
+    <string name="wakan_profile_delete_title">Delete the profile “%1$s”?</string>
+    <string name="wakan_profile_delete_desc">Their favorites and films started are deleted on all the TVs of the house.</string>
 </resources>
