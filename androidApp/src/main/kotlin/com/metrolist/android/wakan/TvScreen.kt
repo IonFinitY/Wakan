@@ -6,121 +6,99 @@
 
 package com.metrolist.android.wakan
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.key as keyed
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
-import com.metrolist.shared.generated.resources.search
-import com.metrolist.shared.generated.resources.wakan_iptv_family_close
-import com.metrolist.shared.generated.resources.wakan_iptv_family_count
-import com.metrolist.shared.generated.resources.wakan_iptv_shelf_loops
-import com.metrolist.shared.generated.resources.wakan_iptv_shelf_world_4k
-import com.metrolist.shared.generated.resources.wakan_iptv_recents
-import com.metrolist.shared.wakan.iptv.IptvFamilies
-import com.metrolist.shared.wakan.iptv.IptvGuideLine
-import com.metrolist.shared.wakan.iptv.IptvChannelShelf
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
-import org.jetbrains.compose.resources.pluralStringResource
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.foundation.focusGroup
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.staticCompositionLocalOf
-import com.metrolist.shared.generated.resources.wakan_iptv_setup_title
-import androidx.compose.ui.graphics.vector.ImageVector
 import android.text.format.DateFormat
 import android.text.format.DateUtils
-import androidx.compose.ui.platform.LocalConfiguration
-import com.metrolist.shared.ui.LocalIsTv
-import androidx.compose.ui.platform.LocalContext
-import com.metrolist.shared.generated.resources.wakan_iptv_next
-import java.util.Date
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.IconButton
-import androidx.compose.runtime.collectAsState
-import com.metrolist.shared.generated.resources.wakan_iptv_live
-import com.metrolist.shared.generated.resources.wakan_iptv_movies
-import com.metrolist.shared.generated.resources.wakan_iptv_series
-import com.metrolist.shared.generated.resources.wakan_iptv_update
-import com.metrolist.shared.generated.resources.wakan_iptv_update_failed
-import com.metrolist.shared.generated.resources.wakan_iptv_updated
-import com.metrolist.shared.generated.resources.wakan_iptv_updating_guide
-import com.metrolist.shared.generated.resources.wakan_iptv_updating_live
-import com.metrolist.shared.generated.resources.wakan_iptv_updating_movies
-import com.metrolist.shared.generated.resources.wakan_iptv_updating_series
-import com.metrolist.shared.wakan.iptv.IptvAccount
-import com.metrolist.shared.wakan.iptv.IptvCatalogs
-import com.metrolist.shared.wakan.iptv.IptvSection
-import com.metrolist.shared.wakan.iptv.IptvShow
-import com.metrolist.shared.wakan.iptv.IptvUpdateStep
-import com.metrolist.shared.wakan.iptv.IptvUpdater
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.metrolist.android.LocalMiniPlayerBottomInset
 import com.metrolist.android.ui.component.tabContentTopPadding
 import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.search
 import com.metrolist.shared.generated.resources.wakan_iptv_add_favorite
-import com.metrolist.shared.generated.resources.wakan_iptv_remove_favorite
+import com.metrolist.shared.generated.resources.wakan_iptv_family_close
+import com.metrolist.shared.generated.resources.wakan_iptv_family_count
 import com.metrolist.shared.generated.resources.wakan_iptv_favorites
 import com.metrolist.shared.generated.resources.wakan_iptv_favorites_empty
+import com.metrolist.shared.generated.resources.wakan_iptv_live
 import com.metrolist.shared.generated.resources.wakan_iptv_loading_error
+import com.metrolist.shared.generated.resources.wakan_iptv_movies
+import com.metrolist.shared.generated.resources.wakan_iptv_next
+import com.metrolist.shared.generated.resources.wakan_iptv_recents
+import com.metrolist.shared.generated.resources.wakan_iptv_remove_favorite
+import com.metrolist.shared.generated.resources.wakan_iptv_series
+import com.metrolist.shared.generated.resources.wakan_iptv_setup_title
+import com.metrolist.shared.generated.resources.wakan_iptv_shelf_loops
+import com.metrolist.shared.generated.resources.wakan_iptv_shelf_world_4k
 import com.metrolist.shared.generated.resources.wakan_iptv_theme_cinema
 import com.metrolist.shared.generated.resources.wakan_iptv_theme_docs
 import com.metrolist.shared.generated.resources.wakan_iptv_theme_general
@@ -129,20 +107,48 @@ import com.metrolist.shared.generated.resources.wakan_iptv_theme_music
 import com.metrolist.shared.generated.resources.wakan_iptv_theme_news
 import com.metrolist.shared.generated.resources.wakan_iptv_theme_other
 import com.metrolist.shared.generated.resources.wakan_iptv_theme_sport
+import com.metrolist.shared.generated.resources.wakan_iptv_update
+import com.metrolist.shared.generated.resources.wakan_iptv_update_failed
+import com.metrolist.shared.generated.resources.wakan_iptv_updated
+import com.metrolist.shared.generated.resources.wakan_iptv_updating_guide
+import com.metrolist.shared.generated.resources.wakan_iptv_updating_live
+import com.metrolist.shared.generated.resources.wakan_iptv_updating_movies
+import com.metrolist.shared.generated.resources.wakan_iptv_updating_series
+import com.metrolist.shared.generated.resources.wakan_profile_line
 import com.metrolist.shared.generated.resources.wakan_retry
+import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.ChipShelf
-import com.metrolist.shared.ui.navigation.LocalNavigator
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.navigation.LocalNavigator
 import com.metrolist.shared.ui.tv.tvFocusHighlight
+import com.metrolist.shared.wakan.iptv.IptvAccount
 import com.metrolist.shared.wakan.iptv.IptvAccounts
+import com.metrolist.shared.wakan.iptv.IptvCatalogs
 import com.metrolist.shared.wakan.iptv.IptvChannel
+import com.metrolist.shared.wakan.iptv.IptvChannelShelf
 import com.metrolist.shared.wakan.iptv.IptvEpg
+import com.metrolist.shared.wakan.iptv.IptvFamilies
+import com.metrolist.shared.wakan.iptv.IptvGuideLine
 import com.metrolist.shared.wakan.iptv.IptvLive
 import com.metrolist.shared.wakan.iptv.IptvLiveCatalog
+import com.metrolist.shared.wakan.iptv.IptvProfiles
 import com.metrolist.shared.wakan.iptv.IptvProgram
+import com.metrolist.shared.wakan.iptv.IptvSection
+import com.metrolist.shared.wakan.iptv.IptvShow
 import com.metrolist.shared.wakan.iptv.IptvTheme
+import com.metrolist.shared.wakan.iptv.IptvUpdateStep
+import com.metrolist.shared.wakan.iptv.IptvUpdater
+import com.metrolist.shared.wakan.link.WakanTvSync
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
+import androidx.compose.runtime.key as keyed
+import java.util.Date
 import kotlin.time.Clock
 
 /** The channels the player zaps through: the list the user picked a channel from. */
@@ -164,6 +170,16 @@ object WakanTvSession {
     /** The family just closed: the remote comes back on its line. */
     internal var familyLeft: String? = null
     internal var contentFocusAttached by mutableStateOf(false)
+
+    /** « Qui regarde ? » is on the screen, from the guide's own line. */
+    internal var choosingProfile by mutableStateOf(false)
+
+    /** Someone said who they are since the app was last left for a while. */
+    internal var profileChosen by mutableStateOf(false)
+    internal var leftAtMs = 0L
+
+    /** A profile was just chosen: the remote goes to the guide, not to the bar above it. */
+    internal var enterContent by mutableStateOf(false)
 
     // What the user opened, one level inside the other (poster, then Play), for the remote to land
     // on each again on the way back.
@@ -203,6 +219,9 @@ internal sealed interface TvFilter {
         val theme: IptvTheme,
     ) : TvFilter
 }
+
+/** Left this long, the TV asks again who is watching. */
+private const val ASK_AGAIN_AFTER_MS = 30 * 60_000L
 
 internal val LocalTvOpenSetup = staticCompositionLocalOf<() -> Unit> { {} }
 
@@ -245,12 +264,41 @@ fun TvScreen(
             }
         if (stale) IptvUpdater.start(account)
     }
+    val isTv = LocalIsTv.current
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { WakanTvSession.leftAtMs = System.currentTimeMillis() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        val left = WakanTvSession.leftAtMs
+        if (left > 0 && System.currentTimeMillis() - left > ASK_AGAIN_AFTER_MS) WakanTvSession.profileChosen = false
+        WakanTvSession.leftAtMs = 0
+    }
     Column(Modifier.fillMaxSize().padding(top = tabContentTopPadding())) {
+        // Asked only once there is someone to choose from; the family alone never sees it.
+        if (isTv && (WakanTvSession.choosingProfile || (!WakanTvSession.profileChosen && IptvProfiles.all().size > 1))) {
+            TvProfilePicker {
+                WakanTvSession.choosingProfile = false
+                WakanTvSession.profileChosen = true
+                WakanTvSession.liveFilter = null
+                WakanTvSession.openFamily = null
+                WakanTvSession.enterContent = true
+            }
+            return@Column
+        }
+        // In the guide already: someone added on another TV does not bring the question up in the middle of it.
+        LaunchedEffect(Unit) { WakanTvSession.profileChosen = true }
+        LaunchedEffect(WakanTvSession.enterContent, WakanTvSession.contentFocusAttached) {
+            if (!WakanTvSession.enterContent || !WakanTvSession.contentFocusAttached) return@LaunchedEffect
+            withFrameNanos { }
+            runCatching { WakanTvSession.contentFocus.requestFocus() }
+            WakanTvSession.enterContent = false
+        }
         CompositionLocalProvider(LocalTvOpenSetup provides onOpenSetup) {
-            when (WakanTvSession.tab) {
-                TvSectionTab.LIVE -> TvLiveContent(onOpenChannel)
-                TvSectionTab.MOVIES -> TvVodContent(series = false, onOpenShow = onOpenShow)
-                TvSectionTab.SERIES -> TvVodContent(series = true, onOpenShow = onOpenShow)
+            // Another profile: every list is read again.
+            keyed(IptvProfiles.active().id) {
+                when (WakanTvSession.tab) {
+                    TvSectionTab.LIVE -> TvLiveContent(onOpenChannel)
+                    TvSectionTab.MOVIES -> TvVodContent(series = false, onOpenShow = onOpenShow)
+                    TvSectionTab.SERIES -> TvVodContent(series = true, onOpenShow = onOpenShow)
+                }
             }
         }
     }
@@ -316,12 +364,20 @@ private fun TvLiveContent(onOpenChannel: (IptvChannel) -> Unit) {
                 return@Column
             }
         var languageVersion by remember { mutableIntStateOf(0) }
+        // Another TV of the house changed the favourites, the recents or the language.
+        val shared by WakanTvSync.changes.collectAsState()
+        LaunchedEffect(shared) {
+            if (shared > 0) {
+                favoritesVersion++
+                languageVersion++
+            }
+        }
         val channels = remember(data, languageVersion) { IptvLive.visible(data) }
         val chosenLanguages = remember(data, languageVersion) { IptvLive.chosenCountries(data) }
         // A guide by themes, one at a time: favourites, then the themes in the order people look for them.
         val themes = remember(channels) { IptvTheme.entries.filter { theme -> channels.any { it.theme == theme } } }
         val recents =
-            remember(channels) {
+            remember(channels, languageVersion) {
                 val byKey = channels.associateBy { it.key }
                 IptvLive.recents().mapNotNull { byKey[it] }
             }
@@ -338,6 +394,10 @@ private fun TvLiveContent(onOpenChannel: (IptvChannel) -> Unit) {
         val filter =
             WakanTvSession.liveFilter?.takeIf { it in filters }
                 ?: if (favorites.isNotEmpty()) TvFilter.Favorites else filters.firstOrNull { it is TvFilter.Theme } ?: TvFilter.Favorites
+        // Kept from then on: the first favourite put on must not take the guide away from under the remote.
+        LaunchedEffect(filter, channels.isEmpty()) {
+            if (WakanTvSession.liveFilter == null && channels.isNotEmpty()) WakanTvSession.liveFilter = filter
+        }
         val list =
             remember(channels, filter, favorites) {
                 when (filter) {
@@ -458,8 +518,14 @@ private fun TvCategoryColumn(
                     onEnter = { runCatching { WakanTvSession.contentFocus.requestFocus() } }
                 }.focusGroup()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 8.dp, end = 8.dp, bottom = 24.dp),
+                .padding(start = 8.dp, end = 8.dp, bottom = LocalMiniPlayerBottomInset.current + 24.dp),
     ) {
+        TvCategoryLine(
+            label = stringResource(Res.string.wakan_profile_line, profileName(IptvProfiles.active())),
+            icon = MetrolistIcons.Filled.Person,
+            selected = false,
+            onClick = { WakanTvSession.choosingProfile = true },
+        )
         TvCategoryLine(
             label = stringResource(Res.string.search),
             icon = MetrolistIcons.Filled.Search,

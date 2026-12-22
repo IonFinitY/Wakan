@@ -58,6 +58,9 @@ object IptvAccounts {
         Settings.shared.wakanIptvResume = ""
         Settings.shared.wakanIptvVodFavorites = ""
         Settings.shared.wakanIptvSubtitleShifts = ""
+        IptvProfiles.forgetStreamIds()
+        // Emptied here, not by the user: the other TVs must not take it for a removal.
+        Settings.shared.wakanTvSync = ""
     }
 
     /**

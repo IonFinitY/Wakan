@@ -109,6 +109,9 @@ object WakanTvLinkTypes {
 
     /** No body. Answer: [WakanPartyHandoff], the party the TV hands back and stops, or none. */
     const val PARTY_TAKE_BACK = "party.take_back"
+
+    /** Between TVs only, sealed with their shared key. Body and answer: [WakanTvSyncState]. */
+    const val TV_SYNC = "tv.sync"
 }
 
 /** One message from a phone, before it is sealed. */
@@ -437,7 +440,12 @@ class WakanTvLinkServer(
                                     runCatching {
                                         WakanTvLinkCodec.json.decodeFromString(WakanTvLinkSealed.serializer(), call.receiveText().take(MAX_BODY))
                                     }.getOrNull() ?: return@post call.respondText("", status = HttpStatusCode.BadRequest)
-                                val (status, body) = if (sealed.phone == null) pair(sealed) else trusted(sealed, sealed.phone)
+                                val (status, body) =
+                                    when (sealed.phone) {
+                                        null -> pair(sealed)
+                                        WakanTvSync.GROUP -> group(sealed)
+                                        else -> trusted(sealed, sealed.phone)
+                                    }
                                 call.respondText(body, ContentType.Application.Json, status)
                             }
                         }
@@ -510,6 +518,16 @@ class WakanTvLinkServer(
         val body = run(message) ?: return HttpStatusCode.NotImplemented to ""
         val reply = WakanTvLinkCodec.sealReply(WakanTvLinkReply(body), key)
         return HttpStatusCode.OK to WakanTvLinkCodec.json.encodeToString(WakanTvLinkSealed.serializer(), reply)
+    }
+
+    // Another TV of the house, on the same subscription: the two share their lists.
+    private suspend fun group(sealed: WakanTvLinkSealed): Pair<HttpStatusCode, String> {
+        val reply = WakanTvSync.receive(sealed)
+        if (reply == null) {
+            delay(WRONG_CODE_DELAY_MS)
+            return HttpStatusCode.Unauthorized to ""
+        }
+        return HttpStatusCode.OK to reply
     }
 
     private suspend fun run(message: WakanTvLinkMessage): JsonElement? {

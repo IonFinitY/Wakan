@@ -7,46 +7,15 @@
 package com.metrolist.android.wakan
 
 import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.EncodeHintType
-import com.google.zxing.qrcode.QRCodeWriter
-import com.metrolist.shared.generated.resources.wakan_iptv_page_done
-import com.metrolist.shared.generated.resources.wakan_iptv_page_hint
-import com.metrolist.shared.generated.resources.wakan_iptv_page_send
-import com.metrolist.shared.generated.resources.wakan_iptv_page_title
-import com.metrolist.shared.generated.resources.wakan_iptv_tv_qr
-import com.metrolist.shared.generated.resources.wakan_link_entry
-import com.metrolist.shared.generated.resources.wakan_link_tv_entry
-import com.metrolist.shared.wakan.iptv.IptvPairingPage
-import com.metrolist.shared.wakan.iptv.IptvPairingServer
-import android.content.Context
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.AlertDialog
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import com.metrolist.shared.generated.resources.cancel
-import com.metrolist.shared.generated.resources.wakan_iptv_choose_server
-import com.metrolist.shared.generated.resources.wakan_iptv_from_image
-import com.metrolist.shared.generated.resources.wakan_iptv_image_no_text
-import com.metrolist.shared.wakan.iptv.IptvAccount
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -58,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -65,6 +35,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -75,48 +46,78 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import com.metrolist.android.LocalMiniPlayerBottomInset
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.back
+import com.metrolist.shared.generated.resources.cancel
+import com.metrolist.shared.generated.resources.wakan_iptv_choose_server
 import com.metrolist.shared.generated.resources.wakan_iptv_connect
 import com.metrolist.shared.generated.resources.wakan_iptv_connected
 import com.metrolist.shared.generated.resources.wakan_iptv_connected_no_date
 import com.metrolist.shared.generated.resources.wakan_iptv_forget
+import com.metrolist.shared.generated.resources.wakan_iptv_from_image
+import com.metrolist.shared.generated.resources.wakan_iptv_image_no_text
 import com.metrolist.shared.generated.resources.wakan_iptv_link_hint
 import com.metrolist.shared.generated.resources.wakan_iptv_not_found
+import com.metrolist.shared.generated.resources.wakan_iptv_page_done
+import com.metrolist.shared.generated.resources.wakan_iptv_page_hint
+import com.metrolist.shared.generated.resources.wakan_iptv_page_send
+import com.metrolist.shared.generated.resources.wakan_iptv_page_title
 import com.metrolist.shared.generated.resources.wakan_iptv_paste
 import com.metrolist.shared.generated.resources.wakan_iptv_setup_desc
 import com.metrolist.shared.generated.resources.wakan_iptv_setup_title
+import com.metrolist.shared.generated.resources.wakan_iptv_tv_qr
 import com.metrolist.shared.generated.resources.wakan_iptv_unreachable
 import com.metrolist.shared.generated.resources.wakan_iptv_wrong_codes
-import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.generated.resources.wakan_link_entry
+import com.metrolist.shared.generated.resources.wakan_link_tv_entry
 import com.metrolist.shared.ui.LocalIsTv
+import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.tv.RequestTvFocus
 import com.metrolist.shared.ui.tv.tvFocusHighlight
+import com.metrolist.shared.wakan.iptv.IptvAccount
 import com.metrolist.shared.wakan.iptv.IptvAccounts
 import com.metrolist.shared.wakan.iptv.IptvApi
 import com.metrolist.shared.wakan.iptv.IptvAuthException
+import com.metrolist.shared.wakan.iptv.IptvPairingPage
+import com.metrolist.shared.wakan.iptv.IptvPairingServer
 import com.metrolist.shared.wakan.iptv.IptvSubscription
 import com.metrolist.shared.wakan.iptv.IptvUpdater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import java.text.DateFormat
 import java.util.Date
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * Setting up the IPTV subscription by pasting what the provider sent (a link or a whole message):
@@ -203,7 +204,8 @@ fun TvSetupScreen(
         Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.statusBars)
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = LocalMiniPlayerBottomInset.current + 24.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onNavigateBack, modifier = Modifier.tvFocusHighlight(CircleShape)) {

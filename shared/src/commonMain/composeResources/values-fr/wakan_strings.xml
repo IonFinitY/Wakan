@@ -641,4 +641,15 @@
     <string name="wakan_iptv_family_close">Revenir à la liste</string>
     <string name="wakan_iptv_shelf_loops">Films et séries en continu</string>
     <string name="wakan_iptv_shelf_world_4k">Chaînes 4K du monde</string>
+    <string name="wakan_conn_tvs_none">Les favoris et les films commencés se partagent avec les autres télés de la maison qui ont cet abonnement, dès qu’une est trouvée.</string>
+    <string name="wakan_conn_tvs_shared">Partagé avec %1$s, %2$s : favoris et films commencés</string>
+    <string name="wakan_profile_who">Qui regarde ?</string>
+    <string name="wakan_profile_line">Profil : %1$s</string>
+    <string name="wakan_profile_family">Famille</string>
+    <string name="wakan_profile_add">Ajouter un profil</string>
+    <string name="wakan_profile_name">Prénom</string>
+    <string name="wakan_profile_delete">Supprimer un profil</string>
+    <string name="wakan_profile_delete_pick">Quel profil supprimer ?</string>
+    <string name="wakan_profile_delete_title">Supprimer le profil « %1$s » ?</string>
+    <string name="wakan_profile_delete_desc">Ses favoris et ses films commencés seront effacés sur toutes les télés de la maison.</string>
 </resources>

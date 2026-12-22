@@ -244,12 +244,10 @@ object WakanSearch {
         return true
     }
 
-    // Kept on the device, one per line, and shown as soon as it changes.
-    private val tvSearchesShown by lazy { mutableStateOf(Settings.shared.wakanTvSearches.lines().filter { it.isNotBlank() }) }
+    // Kept on the device, one per line, and shown as soon as it changes, here or from another TV of the house.
     private var tvSearches: List<String>
-        get() = tvSearchesShown.value
+        get() = Settings.shared.wakanTvSearches.lines().filter { it.isNotBlank() }
         set(value) {
-            tvSearchesShown.value = value
             Settings.shared.wakanTvSearches = value.joinToString("\n")
         }
 

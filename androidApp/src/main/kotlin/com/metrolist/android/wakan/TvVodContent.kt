@@ -81,6 +81,7 @@ import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.ChipShelf
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.tv.tvFocusHighlight
+import com.metrolist.shared.wakan.link.WakanTvSync
 import com.metrolist.shared.wakan.iptv.IptvAccounts
 import com.metrolist.shared.wakan.iptv.IptvCatalogs
 import com.metrolist.shared.wakan.iptv.IptvGenre
@@ -164,7 +165,8 @@ fun TvVodContent(
     val selectedGenre = genres.firstOrNull { it.name == genre }
 
     var favoritesVersion by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { favoritesVersion++ }
+    val shared by WakanTvSync.changes.collectAsState()
+    LaunchedEffect(shared) { favoritesVersion++ }
     TvFilterBar { modifier ->
         ChipShelf(
             options = listOf<String?>(null, FAVORITES) + genres.map { it.name },

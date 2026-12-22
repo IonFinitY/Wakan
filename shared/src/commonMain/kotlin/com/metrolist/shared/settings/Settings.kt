@@ -765,6 +765,13 @@ class Settings(
     var wakanTvLinkPhones by preference("")
     var wakanTvLinkTvs by preference("")
 
+    // Wakan: on a TV, what it last had in common with the others: the lists by subscription, the videos by account.
+    var wakanTvSync by preference("")
+    var wakanTvSyncVideos by preference("")
+
+    // Wakan: on a TV, who watches it, and the lists of those not watching now (see IptvProfiles).
+    var wakanTvProfiles by preference("")
+
     // Wakan: on a phone, the id of the TV it handed its party to, while that party runs there.
     var wakanPartyRemoteTv by preference("")
     var wakanIptvFavorites by preference("")

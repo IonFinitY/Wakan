@@ -49,6 +49,7 @@ object WakanTvLinkHost {
             }
         }
         Thread { val _ = start(app) }.start()
+        WakanTvSyncHost.start(app)
     }
 
     /** The running server, started if needed; null when the TV is on no home network. Blocks: never on the main thread. */

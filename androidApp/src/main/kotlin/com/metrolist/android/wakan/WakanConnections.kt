@@ -64,10 +64,6 @@ import com.metrolist.shared.generated.resources.wakan_conn_lt_off
 import com.metrolist.shared.generated.resources.wakan_conn_lt_people
 import com.metrolist.shared.generated.resources.wakan_conn_lt_title
 import com.metrolist.shared.generated.resources.wakan_conn_open
-import com.metrolist.shared.generated.resources.wakan_link_entry
-import com.metrolist.shared.generated.resources.wakan_link_entry_desc
-import com.metrolist.shared.generated.resources.wakan_link_tv_entry
-import com.metrolist.shared.generated.resources.wakan_link_tv_entry_desc
 import com.metrolist.shared.generated.resources.wakan_conn_tv_choose
 import com.metrolist.shared.generated.resources.wakan_conn_tv_disconnect
 import com.metrolist.shared.generated.resources.wakan_conn_tv_iptv_on
@@ -77,6 +73,8 @@ import com.metrolist.shared.generated.resources.wakan_conn_tv_music_on
 import com.metrolist.shared.generated.resources.wakan_conn_tv_music_phone
 import com.metrolist.shared.generated.resources.wakan_conn_tv_music_tv
 import com.metrolist.shared.generated.resources.wakan_conn_tv_title
+import com.metrolist.shared.generated.resources.wakan_conn_tvs_none
+import com.metrolist.shared.generated.resources.wakan_conn_tvs_shared
 import com.metrolist.shared.generated.resources.wakan_connections_menu_desc
 import com.metrolist.shared.generated.resources.wakan_connections_title
 import com.metrolist.shared.generated.resources.wakan_iptv_connected_no_date
@@ -87,14 +85,18 @@ import com.metrolist.shared.generated.resources.wakan_iptv_updating_guide
 import com.metrolist.shared.generated.resources.wakan_iptv_updating_live
 import com.metrolist.shared.generated.resources.wakan_iptv_updating_movies
 import com.metrolist.shared.generated.resources.wakan_iptv_updating_series
+import com.metrolist.shared.generated.resources.wakan_link_entry
+import com.metrolist.shared.generated.resources.wakan_link_entry_desc
+import com.metrolist.shared.generated.resources.wakan_link_tv_entry
+import com.metrolist.shared.generated.resources.wakan_link_tv_entry_desc
 import com.metrolist.shared.generated.resources.wakan_pc_entry
 import com.metrolist.shared.generated.resources.wakan_send_stop_tv
 import com.metrolist.shared.generated.resources.wakan_settings_open
 import com.metrolist.shared.listentogether.ListenTogetherConnectionState
 import com.metrolist.shared.listentogether.ListenTogetherRoomRole
 import com.metrolist.shared.settings.Settings
-import com.metrolist.shared.ui.components.CastDeviceDialog
 import com.metrolist.shared.ui.LocalIsTv
+import com.metrolist.shared.ui.components.CastDeviceDialog
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.LocalNavigator
 import com.metrolist.shared.ui.navigation.Navigator
@@ -105,6 +107,7 @@ import com.metrolist.shared.wakan.iptv.IptvAccounts
 import com.metrolist.shared.wakan.iptv.IptvCatalogs
 import com.metrolist.shared.wakan.iptv.IptvUpdateStep
 import com.metrolist.shared.wakan.iptv.IptvUpdater
+import com.metrolist.shared.wakan.link.WakanTvSync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -429,6 +432,19 @@ private fun IptvCard(onNavigate: (Screen) -> Unit) {
                 )
             }
         }
+        if (LocalIsTv.current) SharedTvsLine()
+    }
+}
+
+/** On a TV: the other TVs of the house its favourites and films started are shared with. */
+@Composable
+private fun SharedTvsLine() {
+    val peers by WakanTvSync.peers.collectAsState()
+    val latest = peers.values.maxByOrNull { it.atMs }
+    if (latest == null) {
+        StateLine(stringResource(Res.string.wakan_conn_tvs_none))
+    } else {
+        StateLine(stringResource(Res.string.wakan_conn_tvs_shared, peers.values.joinToString { it.name }, relativeTime(latest.atMs)), on = true)
     }
 }
 

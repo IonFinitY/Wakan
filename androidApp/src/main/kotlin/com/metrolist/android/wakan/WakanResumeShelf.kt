@@ -69,6 +69,7 @@ import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.LocalNavigator
 import com.metrolist.shared.ui.navigation.Screen
 import com.metrolist.shared.ui.tv.tvFocusHighlight
+import com.metrolist.shared.wakan.link.WakanTvSync
 import com.metrolist.shared.wakan.WakanResume
 import com.metrolist.shared.wakan.WakanResumeItem
 import com.metrolist.shared.wakan.WakanResumeKind
@@ -263,7 +264,8 @@ fun rememberWakanResume(part: WakanResumePart): WakanResumeState {
             ?.value
             ?.id
     val iptvVersion by IptvUpdater.version.collectAsState()
-    LaunchedEffect(currentId, iptvVersion, state.version) {
+    val shared by WakanTvSync.changes.collectAsState()
+    LaunchedEffect(currentId, iptvVersion, state.version, shared) {
         state.items = withContext(Dispatchers.IO) { WakanResumeSource.load(context.applicationContext) }.filter { it.kind in part.kinds }
     }
     return state
