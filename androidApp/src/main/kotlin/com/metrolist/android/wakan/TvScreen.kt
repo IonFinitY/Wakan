@@ -23,9 +23,12 @@ import androidx.compose.ui.input.key.type
 import com.metrolist.shared.generated.resources.search
 import com.metrolist.shared.generated.resources.wakan_iptv_family_close
 import com.metrolist.shared.generated.resources.wakan_iptv_family_count
+import com.metrolist.shared.generated.resources.wakan_iptv_shelf_loops
+import com.metrolist.shared.generated.resources.wakan_iptv_shelf_world_4k
 import com.metrolist.shared.generated.resources.wakan_iptv_recents
 import com.metrolist.shared.wakan.iptv.IptvFamilies
 import com.metrolist.shared.wakan.iptv.IptvGuideLine
+import com.metrolist.shared.wakan.iptv.IptvChannelShelf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -349,10 +352,15 @@ private fun TvLiveContent(onOpenChannel: (IptvChannel) -> Unit) {
             remember(list, filter) {
                 if (filter is TvFilter.Theme) IptvFamilies.lines(list) else list.map { IptvGuideLine.Single(it) }
             }
-        val family = guide.firstOrNull { it.key == WakanTvSession.openFamily } as? IptvGuideLine.Family
-        val lines = family?.channels?.map { IptvGuideLine.Single(it) } ?: guide
+        // The families opened, one inside the other: "LUXPLAY", then "LUXPLAY ACTION".
+        val opened =
+            remember(guide, WakanTvSession.openFamily) {
+                WakanTvSession.openFamily?.let { key -> guide.filterIsInstance<IptvGuideLine.Family>().map { it.path(key) }.firstOrNull { it.isNotEmpty() } }.orEmpty()
+            }
+        val family = opened.lastOrNull()
+        val lines = family?.lines ?: guide
         // What the player zaps through: the family opened, or the guide without its families' dozens of channels.
-        val zapList = remember(guide, family) { family?.channels ?: guide.mapNotNull { (it as? IptvGuideLine.Single)?.channel } }
+        val zapList = remember(lines) { lines.mapNotNull { (it as? IptvGuideLine.Single)?.channel } }
         val selectFilter: (TvFilter) -> Unit = {
             WakanTvSession.openFamily = null
             WakanTvSession.liveFilter = it
@@ -376,6 +384,7 @@ private fun TvLiveContent(onOpenChannel: (IptvChannel) -> Unit) {
                 TvGuideList(
                     lines = lines,
                     family = family,
+                    parentKey = opened.getOrNull(opened.lastIndex - 1)?.key,
                     resume = resume.takeIf { filter == TvFilter.Favorites },
                     emptyFavorites = filter == TvFilter.Favorites && list.isEmpty(),
                     favorites = favorites,
@@ -501,6 +510,8 @@ private fun TvCategoryLine(
 private fun TvGuideList(
     lines: List<IptvGuideLine>,
     family: IptvGuideLine.Family?,
+    /** The family [family] was opened from, when it is inside another. */
+    parentKey: String?,
     resume: WakanResumeState?,
     emptyFavorites: Boolean,
     favorites: List<IptvChannel>,
@@ -522,7 +533,7 @@ private fun TvGuideList(
     val bottomInset = LocalMiniPlayerBottomInset.current
     // The line the remote must land on, by its key: a page further, or a family just opened or closed.
     var wanted by remember {
-        mutableStateOf(if (!isTv) null else WakanTvSession.familyLeft?.takeIf { family == null } ?: lines.firstOrNull()?.key?.takeIf { family != null })
+        mutableStateOf(if (!isTv) null else WakanTvSession.familyLeft?.takeIf { left -> lines.any { it.key == left } } ?: lines.firstOrNull()?.key?.takeIf { family != null })
     }
     var focusedKey by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -530,7 +541,7 @@ private fun TvGuideList(
 
     fun closeFamily() {
         WakanTvSession.familyLeft = family?.key
-        WakanTvSession.openFamily = null
+        WakanTvSession.openFamily = parentKey
     }
 
     fun page(direction: Int): Boolean {
@@ -616,14 +627,23 @@ private fun TvGuideList(
     }
 }
 
-/** A numbered family on one line: its name, how many channels it holds, and the matches some announce. */
+@Composable
+private fun tvFamilyName(family: IptvGuideLine.Family): String =
+    when (family.shelf) {
+        IptvChannelShelf.LOOPS -> stringResource(Res.string.wakan_iptv_shelf_loops)
+        IptvChannelShelf.WORLD_4K -> stringResource(Res.string.wakan_iptv_shelf_world_4k)
+        null -> family.name
+    }
+
+/** A family on one line: its name, how many channels it holds, and the matches some announce. */
 @Composable
 private fun TvFamilyRow(
     family: IptvGuideLine.Family,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val events = remember(family) { family.channels.mapNotNull { IptvFamilies.event(it.name) } }
+    val events = remember(family) { family.events }
+    val name = tvFamilyName(family)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier =
@@ -633,10 +653,10 @@ private fun TvFamilyRow(
                 .clickable(onClick = onClick)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
-        TvChannelLogo(family.logo, family.name)
+        TvChannelLogo(family.logo.takeIf { family.shelf == null }, name)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(family.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 (listOf(pluralStringResource(Res.plurals.wakan_iptv_family_count, family.channels.size, family.channels.size)) + events.take(1))
                     .joinToString(" · "),
@@ -661,7 +681,7 @@ private fun TvFamilyHeader(
             Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.wakan_iptv_family_close))
         }
         Spacer(Modifier.width(8.dp))
-        Text(family.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(tvFamilyName(family), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -734,6 +754,9 @@ internal fun TvChannelRow(
                     Spacer(Modifier.width(6.dp))
                     Icon(MetrolistIcons.Filled.Star, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                 }
+            }
+            channel.event?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             programs?.let { GuideLines(it) }
         }

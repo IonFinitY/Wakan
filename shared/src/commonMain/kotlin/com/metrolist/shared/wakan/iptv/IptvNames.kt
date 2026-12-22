@@ -48,10 +48,19 @@ object IptvNames {
     // A language written after the title, as film and series names do: "Dune (FR)", "Dune [EN] (2021)".
     private val countryTag = Regex("""\s*[(\[]\s*([A-Z]{2})\s*[)\]]""")
 
-    private val themeTags = setOf("MU", "SP", "VO", "TV", "HD", "4K")
+    internal val themeTags = setOf("MU", "SP", "VO", "TV", "HD", "4K")
 
     // Words that only tell the version apart and never belong to the channel's name.
     private val noise = setOf("VIP", "HEVC", "H265", "H264", "60FPS", "50FPS", "25FPS", "FPS", "BACKUP", "MULTI", "VF", "VFF", "VOSTFR")
+
+    /** Without its accents, the rest as written: "L'ÉQUIPE" → "L'EQUIPE". */
+    internal fun unaccented(text: String): String =
+        buildString {
+            text.forEach { c ->
+                val base = if (c.isLetter() && c.code > 127) fold(c.toString()) else ""
+                append(if (base.isEmpty()) c.toString() else if (c.isUpperCase()) base.uppercase() else base)
+            }
+        }
 
     fun plain(text: String): String = buildString { text.forEach { append(superscripts[it] ?: it) } }
 
