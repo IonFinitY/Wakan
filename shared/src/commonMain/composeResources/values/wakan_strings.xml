@@ -635,4 +635,9 @@
     <string name="wakan_send_music_failed">%1$s could not play the music.</string>
     <string name="wakan_send_nothing_playing">Nothing playing: start a song or a video first, then choose the TV.</string>
     <string name="wakan_send_kept_for_tv">TV kept: the channels and films you open will show on it.</string>
+    <plurals name="wakan_iptv_family_count">
+        <item quantity="one">%1$d channel</item>
+        <item quantity="other">%1$d channels</item>
+    </plurals>
+    <string name="wakan_iptv_family_close">Back to the list</string>
 </resources>
