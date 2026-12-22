@@ -639,4 +639,6 @@
         <item quantity="other">%1$d chaînes</item>
     </plurals>
     <string name="wakan_iptv_family_close">Revenir à la liste</string>
+    <string name="wakan_iptv_shelf_loops">Films et séries en continu</string>
+    <string name="wakan_iptv_shelf_world_4k">Chaînes 4K du monde</string>
 </resources>
