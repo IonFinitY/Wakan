@@ -7,6 +7,7 @@
 package com.metrolist.android.wakan
 
 import android.content.Context
+import android.os.Handler
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
@@ -27,15 +28,19 @@ import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.session.MediaSession
 import com.metrolist.android.deviceconnect.AndroidDeviceConnect
 import com.metrolist.android.playback.EqualizerAudioProcessor
+import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.utils.isAndroidTv
 import com.metrolist.shared.wakan.WakanPart
-import com.metrolist.android.playback.LocalPlayerConnection
 
 /** How the IPTV players play: a film's sound, which asks the music player to stop. */
 internal val wakanMovieAudio: AudioAttributes =
@@ -49,6 +54,9 @@ internal val wakanMovieAudio: AudioAttributes =
  * The IPTV players' sound goes through Wakan's sound too, with the TV part's ambiance, as music and
  * YouTube videos do with theirs. A TV that sends Dolby sound to its amplifier untouched
  * skips it, as it should.
+ *
+ * The FFmpeg decoder comes last: it only plays the sound nothing else on the device can decode (Dolby
+ * and DTS film tracks on a phone), and everything that played before plays as before.
  */
 @OptIn(UnstableApi::class)
 internal fun wakanIptvRenderers(context: Context): DefaultRenderersFactory =
@@ -63,6 +71,31 @@ internal fun wakanIptvRenderers(context: Context): DefaultRenderersFactory =
                 .setEnableFloatOutput(false)
                 .setAudioProcessors(arrayOf(EqualizerAudioProcessor(part = { WakanPart.TV }, downmix = !context.isAndroidTv())))
                 .build()
+
+        override fun buildAudioRenderers(
+            context: Context,
+            extensionRendererMode: Int,
+            mediaCodecSelector: MediaCodecSelector,
+            enableDecoderFallback: Boolean,
+            audioSink: AudioSink,
+            eventHandler: Handler,
+            eventListener: AudioRendererEventListener,
+            out: ArrayList<Renderer>,
+        ) {
+            val before = out.size
+            super.buildAudioRenderers(
+                context,
+                extensionRendererMode,
+                mediaCodecSelector,
+                enableDecoderFallback,
+                audioSink,
+                eventHandler,
+                eventListener,
+                out,
+            )
+            val ffmpeg = out.drop(before).filterIsInstance<FfmpegAudioRenderer>()
+            if (out.removeAll(ffmpeg.toSet())) out.addAll(ffmpeg)
+        }
     }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 
 /**

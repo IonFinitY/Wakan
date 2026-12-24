@@ -1,1 +1,2 @@
-- Chaînes et films : glisser le doigt de haut en bas sur le bord droit de l'image règle le son, comme le bord gauche règle la luminosité.
+- Films : ajout d'un décodeur de son Dolby et DTS, pour les films restés muets sur les téléphones qui n'en ont pas. Pas encore vérifié sur un téléphone.
+- Films : le journal note maintenant le format du son de chaque film, et si le téléphone sait le lire.
