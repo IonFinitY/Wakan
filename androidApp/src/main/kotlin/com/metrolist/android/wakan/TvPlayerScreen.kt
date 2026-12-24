@@ -114,8 +114,8 @@ import java.util.Date
 /**
  * Live TV, full screen. Zapping as on a TV box: down (remote) or the list button opens the channel list
  * on the left over the picture; choosing a channel shows what it is airing, choosing it again switches.
- * Left/right (or a sideways swipe) go to the previous/next channel straight away. Up and down swipes on
- * the left half set the brightness; the sound is the phone's own keys'.
+ * Left/right (or a sideways swipe) go to the previous/next channel straight away. Up and down swipes set
+ * the brightness along the left edge and the sound along the right edge.
  */
 @Composable
 fun TvPlayerScreen(
@@ -358,7 +358,7 @@ fun TvPlayerScreen(
         onPrevious = { onStep(-1) },
     )
     val zapSwipe = remember { WakanSideSwipe.Step { onStep(it) } }
-    val swipes = rememberWakanSwipes(volume = false)
+    val swipes = rememberWakanSwipes()
 
     BackHandler(enabled = listOpen && !reduced) {
         listOpen = false
