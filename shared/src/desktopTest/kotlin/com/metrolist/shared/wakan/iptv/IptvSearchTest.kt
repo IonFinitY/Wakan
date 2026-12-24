@@ -40,6 +40,30 @@ class IptvSearchTest {
     }
 
     @Test
+    fun findsATitleFromSomeOfItsWordsOrWithATypingMistake() {
+        val shows =
+            listOf(
+                show(10, "Spider-Man: Far From Home (2019)"),
+                show(11, "Gladiator"),
+                show(12, "Le Seigneur des anneaux : Le Retour du roi"),
+                show(13, "Homeland"),
+            )
+
+        fun found(query: String) = IptvSearch.match(emptyList(), shows, emptyList(), query).films.map { it.id }
+        assertEquals(listOf(10L), found("spiderman home"))
+        assertEquals(listOf(10L), found("far from home spider man"))
+        assertEquals(listOf(12L), found("seigneur anneaux retour"))
+        assertEquals(listOf(11L), found("gladiatuer"))
+        assertEquals(listOf(11L), found("gladiater"))
+        assertEquals(listOf(12L), found("seigneur des aneaux"))
+        // The title as typed comes before the one only its words find.
+        assertEquals(listOf(13L, 10L), found("home"))
+        // A short word must be exact.
+        assertTrue(found("roy").isEmpty())
+        assertTrue(found("gladiator batman").isEmpty())
+    }
+
+    @Test
     fun nothingForBlankWords() {
         assertTrue(IptvSearch.match(channels, films, series, " - ").isEmpty)
     }
