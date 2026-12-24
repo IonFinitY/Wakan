@@ -215,11 +215,18 @@ object IptvLive {
         channels: List<IptvChannel>,
         query: String,
     ): List<IptvChannel> {
-        val folded = IptvNames.fold(query)
+        val search = IptvNames.Search(query)
+        val folded = search.folded
         if (folded.isEmpty()) return channels
         return channels
-            .filter { IptvNames.fold(it.name + it.event.orEmpty()).contains(folded) }
-            .sortedWith(compareBy({ IptvVod.languageRank(it.country) }, { if (IptvNames.fold(it.name).startsWith(folded)) 0 else 1 }))
+            .mapNotNull { channel -> search.rank(channel.name + " " + channel.event.orEmpty())?.let { channel to it } }
+            .sortedWith(
+                compareBy(
+                    { it.second },
+                    { IptvVod.languageRank(it.first.country) },
+                    { if (IptvNames.fold(it.first.name).startsWith(folded)) 0 else 1 },
+                ),
+            ).map { it.first }
     }
 
     val PHONE_QUALITY = listOf(IptvQuality.FHD, IptvQuality.HD, IptvQuality.STANDARD, IptvQuality.RAW, IptvQuality.UHD, IptvQuality.LOW)

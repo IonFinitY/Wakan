@@ -94,6 +94,62 @@ object IptvNames {
     }
 
     /**
+     * What the search compares names with. [rank] is how well the typed words find a name: 0 as typed, 1 its
+     * words in another order or with others between them ("spider home" for "Spider-Man: Far From Home"),
+     * 2 with a typing mistake in a long word ("gladiatuer"); null when they do not find it.
+     */
+    class Search(
+        query: String,
+    ) {
+        val folded = fold(query)
+        private val words = words(query)
+
+        fun rank(
+            text: String,
+            mistakes: Boolean = true,
+        ): Int? {
+            if (folded.isEmpty()) return null
+            val whole = fold(text)
+            if (whole.contains(folded)) return 0
+            if (words.size > 1 && words.all { whole.contains(it) }) return 1
+            if (!mistakes) return null
+            val textWords = words(text)
+            return if (words.all { word -> whole.contains(word) || textWords.any { near(word, it) } }) 2 else null
+        }
+    }
+
+    private val wordBreak = Regex("""[^\p{L}\p{N}]+""")
+
+    private fun words(text: String): List<String> = plain(text).split(wordBreak).map(::fold).filter { it.isNotEmpty() }
+
+    /** [typed] is [word], or its beginning, but for one wrong letter (two in a long word). Short words must be exact. */
+    private fun near(
+        typed: String,
+        word: String,
+    ): Boolean {
+        val allowed = if (typed.length >= 9) 2 else if (typed.length >= 5) 1 else return false
+        return distance(typed, word) <= allowed || (word.length > typed.length && distance(typed, word.take(typed.length)) <= allowed)
+    }
+
+    /** How many letters to add, drop or change to turn [a] into [b]. */
+    private fun distance(
+        a: String,
+        b: String,
+    ): Int {
+        if (kotlin.math.abs(a.length - b.length) > 2) return 3
+        var previous = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            val current = IntArray(b.length + 1)
+            current[0] = i
+            for (j in 1..b.length) {
+                current[j] = minOf(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
+            }
+            previous = current
+        }
+        return previous[b.length]
+    }
+
+    /**
      * Lower case, no accents, letters and digits only: what search and grouping compare. Ligatures are
      * spelled out as typed on a keyboard: "Cœur" is found by "coeur".
      */

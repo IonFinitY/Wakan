@@ -1,2 +1,3 @@
 - Films : ajout d'un décodeur de son Dolby et DTS, pour les films restés muets sur les téléphones qui n'en ont pas. Pas encore vérifié sur un téléphone.
 - Films : le journal note maintenant le format du son de chaque film, et si le téléphone sait le lire.
+- Recherche des chaînes, films et séries : quelques mots du titre suffisent, dans n'importe quel ordre, et une faute de frappe est tolérée.

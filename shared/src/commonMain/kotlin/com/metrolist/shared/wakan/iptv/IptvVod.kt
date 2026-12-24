@@ -296,13 +296,22 @@ object IptvVod {
         shows: List<IptvShow>,
         query: String,
     ): List<IptvShow> {
-        val folded = IptvNames.fold(query)
+        val search = IptvNames.Search(query)
+        val folded = search.folded
         if (folded.isEmpty()) return emptyList()
+        // The title as typed first, then its words in any order, then with a typing mistake. A cast is read
+        // without mistakes: among so many names a near miss finds too much.
         return shows
-            .filter { IptvNames.fold(it.title).contains(folded) || (it.cast != null && IptvNames.fold(it.cast).contains(folded)) }
-            .distinctBy { key(it) }
-            .sortedWith(compareBy({ languageRank(it.country) }, { if (IptvNames.fold(it.title).startsWith(folded)) 0 else 1 }))
-            .take(200)
+            .mapNotNull { show -> (search.rank(show.title) ?: show.cast?.let { search.rank(it, mistakes = false) })?.let { show to it } }
+            .distinctBy { key(it.first) }
+            .sortedWith(
+                compareBy(
+                    { it.second },
+                    { languageRank(it.first.country) },
+                    { if (IptvNames.fold(it.first.title).startsWith(folded)) 0 else 1 },
+                ),
+            ).take(200)
+            .map { it.first }
     }
 
     private fun favoriteKey(show: IptvShow) = (if (show.isSeries) "s" else "m") + show.id
