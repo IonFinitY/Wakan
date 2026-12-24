@@ -505,8 +505,6 @@ fun TvVodPlayerScreen(
                 title = title,
                 onBack = onNavigateBack,
                 onTimingShortcut = timing,
-                // The sound is the phone's own keys': a swipe on the right half does not change it.
-                swipes = rememberWakanSwipes(volume = false),
                 modifier = Modifier.fillMaxSize(),
             ) { onUse ->
                 // Voices and subtitles: none, the film's own, or the French ones found on the internet.

@@ -1,1 +1,1 @@
-- Envoyer vers : les télés Samsung et autres télés DLNA apparaissent de nouveau dans la liste quand un VPN est actif sur le téléphone.
+- Chaînes et films : glisser le doigt de haut en bas sur le bord droit de l'image règle le son, comme le bord gauche règle la luminosité.

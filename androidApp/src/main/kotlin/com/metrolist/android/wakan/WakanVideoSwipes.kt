@@ -168,15 +168,14 @@ class WakanSwipes internal constructor(
     }
 }
 
-/** Without [volume], up and down on the right edge do nothing: the phone's own keys set the sound. */
 @Composable
-fun rememberWakanSwipes(volume: Boolean = true): WakanSwipes {
+fun rememberWakanSwipes(): WakanSwipes {
     val context = LocalContext.current
     val window = LocalActivity.current?.window
     val swipes =
-        remember(window, volume) {
+        remember(window) {
             WakanSwipes(
-                audio = if (volume) context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager else null,
+                audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager,
                 window = window,
                 systemBrightness = {
                     runCatching { Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f }.getOrNull()
