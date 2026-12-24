@@ -705,6 +705,11 @@
             android:name="com.metrolist.android.listentogether.ListenTogetherNotificationReceiver"
             android:exported="false" />
 
+        <!-- Wakan: "Allow" and "Refuse" on the access requests. -->
+        <receiver
+            android:name="com.metrolist.android.wakan.WakanAccessReceiver"
+            android:exported="false" />
+
         <receiver
             android:name="com.metrolist.android.playback.DownloadNotificationReceiver"
             android:exported="false" />
