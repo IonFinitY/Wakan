@@ -13,6 +13,7 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Binder
@@ -1143,13 +1144,30 @@ class MusicService :
 
     private fun castNetworkAddresses(): List<InetAddress> {
         val connectivityManager = getSystemService(ConnectivityManager::class.java)
-        val network = connectivityManager.activeNetwork ?: return emptyList()
-        return connectivityManager
-            .getLinkProperties(network)
-            ?.linkAddresses
-            ?.map { it.address }
-            ?.filterNot { it.isAnyLocalAddress || it.isLoopbackAddress || it.isMulticastAddress }
-            .orEmpty()
+        val active = connectivityManager.activeNetwork ?: return emptyList()
+        // A VPN is the app's active network even when it routes only a few addresses (a tunnel to a home
+        // server): the TVs are on the Wi-Fi or Ethernet network under it, where DLNA searches must go.
+        val networks =
+            if (connectivityManager.getNetworkCapabilities(active)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
+                @Suppress("DEPRECATION")
+                connectivityManager.allNetworks
+                    .filter { network ->
+                        connectivityManager.getNetworkCapabilities(network)?.let { capabilities ->
+                            !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                                (
+                                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                                        capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+                                )
+                        } == true
+                    }.ifEmpty { listOf(active) }
+            } else {
+                listOf(active)
+            }
+        return networks
+            .flatMap { network -> connectivityManager.getLinkProperties(network)?.linkAddresses.orEmpty() }
+            .map { it.address }
+            .filterNot { it.isAnyLocalAddress || it.isLoopbackAddress || it.isMulticastAddress }
+            .distinct()
     }
 
     private fun observeCastState() {
