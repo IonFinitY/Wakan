@@ -132,6 +132,7 @@ import com.metrolist.desktop.ui.screens.LoginDialog
 import com.metrolist.desktop.ui.screens.settings.ApplicationLogsDialog
 import com.metrolist.desktop.ui.screens.settings.IntegrationsOverlay
 import com.metrolist.desktop.ui.screens.settings.SettingsOverlay
+import com.metrolist.desktop.ui.screens.settings.UpdatesSettingsScreen
 import com.metrolist.desktop.ui.theme.MetrolistTheme
 import com.metrolist.desktop.utils.AppLogger
 import com.metrolist.desktop.utils.ComposeTrayManager
@@ -189,6 +190,7 @@ import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.action_login
 import com.metrolist.shared.generated.resources.action_not_now
 import com.metrolist.shared.generated.resources.app_name
+import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.close
 import com.metrolist.shared.generated.resources.continue_playback_message
 import com.metrolist.shared.generated.resources.continue_playback_title
@@ -259,6 +261,9 @@ import com.metrolist.shared.utils.PortableMode
 import com.metrolist.shared.utils.XdgUtils
 import com.metrolist.shared.utils.isCrashReportingAvailable
 import com.metrolist.shared.wakan.WakanParty
+import com.metrolist.shared.wakan.access.WakanAccess
+import com.metrolist.shared.wakan.access.WakanAccessGate
+import com.metrolist.shared.wakan.access.WakanAccessStatus
 import com.metrolist.shared.youtube.di.sharedModule
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -358,6 +363,21 @@ private fun DesktopWindowScope.AppContent(
                 !colorScheme.background.isLight()
             },
         )
+        // Wakan: until the administrator has authorized this computer, only the request and the updates show.
+        val access by WakanAccess.status.collectAsState()
+        if (access != WakanAccessStatus.OPEN) {
+            var showUpdates by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { if (PlayerState.isPlaying) PlayerState.togglePlay() }
+            if (showUpdates) {
+                Column(Modifier.fillMaxSize().background(colorScheme.background).padding(16.dp)) {
+                    TextButton(onClick = { showUpdates = false }) { Text(stringResource(Res.string.back)) }
+                    UpdatesSettingsScreen(colorScheme)
+                }
+            } else {
+                WakanAccessGate(onOpenUpdates = { showUpdates = true })
+            }
+            return@MetrolistTheme
+        }
         var onboardingComplete by remember { mutableStateOf(Settings.shared.desktopOnboardingComplete) }
         if (!onboardingComplete) {
             DesktopOnboarding { sendCrashReports, openLogin ->
@@ -1146,6 +1166,15 @@ private fun runDesktopApp(args: Array<String>) {
         }
     }
     settings.applyWakanFrench()
+    // Wakan: kept out of portable data, so that a copied folder does not carry the authorization along.
+    WakanAccess.start(
+        dir = File(XdgUtils.getSystemXdgStateHome(), "access"),
+        inbox = null,
+        device = if (OsUtil.isWindows) "PC Windows" else if (OsUtil.isMac) "Mac" else "PC Linux",
+        kind = "PC",
+        version = BuildConfig.APP_VERSION,
+        scope = applicationScope,
+    )
     DesktopLocaleManager.apply(settings.appLanguage)
 
     if (isLinux) {
@@ -1974,7 +2003,7 @@ private fun runDesktopApp(args: Array<String>) {
             }
         }
 
-        if (integrationsReady && Settings.shared.desktopOnboardingComplete) {
+        if (integrationsReady && Settings.shared.desktopOnboardingComplete && WakanAccess.status.collectAsState().value == WakanAccessStatus.OPEN) {
             MiniplayerWindow()
         }
 

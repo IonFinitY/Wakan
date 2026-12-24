@@ -54,6 +54,7 @@ import com.metrolist.android.utils.IconUtils
 import com.metrolist.android.utils.SentryManager
 import com.metrolist.android.utils.createAppImageLoader
 import com.metrolist.android.utils.isAndroidTv
+import com.metrolist.android.wakan.WakanAccessAndroid
 import com.metrolist.android.wakan.WakanDefaults
 import com.metrolist.android.wakan.WakanPlaybackFollowers
 import com.metrolist.android.wakan.WakanTvLinkHost
@@ -88,6 +89,7 @@ import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.state.coreModule
 import com.metrolist.shared.utils.isCrashReportingAvailable
 import com.metrolist.shared.wakan.WakanMusicSeparation
+import com.metrolist.shared.wakan.access.WakanAccess
 import com.metrolist.shared.wakan.iptv.IptvCatalogs
 import com.metrolist.shared.wakan.iptv.IptvFileStorage
 import com.metrolist.shared.youtube.di.sharedModule
@@ -327,7 +329,9 @@ class App :
         onboardingManager = OnboardingManager(this, hadLegacyInstallationAtStartup)
         applyTvContinuePlaybackDefault()
         if (hadLegacyInstallationAtStartup) Settings.shared.migrateLegacyV13AccountSettings()
-        setPlaybackServicesEnabled(onboardingManager.isComplete)
+        // Wakan: nothing plays, not even from the car or a widget, on a device that is not authorized.
+        WakanAccessAndroid.start(this) { open -> setPlaybackServicesEnabled(open && onboardingManager.isComplete) }
+        setPlaybackServicesEnabled(WakanAccess.open && onboardingManager.isComplete)
         migrateTelemetryConsent()
         migrateCleartextIntegrations()
         migrateLegacyEqualizerProfiles()
@@ -440,7 +444,7 @@ class App :
     fun completeOnboarding(sendCrashReports: Boolean) {
         if (isCrashReportingAvailable()) Settings.shared.sentryEnabled = sendCrashReports
         onboardingManager.complete()
-        setPlaybackServicesEnabled(true)
+        setPlaybackServicesEnabled(WakanAccess.open)
         SentryManager.initialize(this)
         startDatabaseDependentServices()
     }

@@ -12,6 +12,7 @@ import android.os.SystemClock
 import android.os.Trace
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
@@ -29,9 +30,11 @@ import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +72,7 @@ import com.metrolist.android.playback.toAndroidContentHints
 import com.metrolist.android.ui.IncomingDestination
 import com.metrolist.android.ui.MetrolistApp
 import com.metrolist.android.ui.screens.settings.DiscordLoginFlow
+import com.metrolist.android.ui.screens.settings.UpdatesScreen
 import com.metrolist.android.ui.theme.MetrolistTheme
 import com.metrolist.android.ui.toIncomingDestination
 import com.metrolist.android.utils.CrashHandler
@@ -85,6 +89,10 @@ import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.LocalDecorativeAnimationInterval
 import com.metrolist.shared.ui.components.LocalVisualWorkActive
 import com.metrolist.shared.ui.theme.appearanceDensity
+import com.metrolist.shared.wakan.access.WakanAccess
+import com.metrolist.shared.wakan.access.WakanAccessGate
+import com.metrolist.shared.wakan.access.WakanAccessRequests
+import com.metrolist.shared.wakan.access.WakanAccessStatus
 import com.metrolist.shared.youtube.playback.AndroidTokenProvider
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import com.metrolist.shared.youtube.playback.StreamResolver
@@ -251,7 +259,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun prepareIncomingPlayback() {
-        if (!(application as App).onboardingManager.isComplete) return
+        if (!(application as App).onboardingManager.isComplete || !WakanAccess.open) return
         val destination = incomingIntentState.value?.toIncomingDestination() as? IncomingDestination.PlayVideo ?: return
         GlobalYouTube.applyContentRegion(
             contentCountry = Settings.shared.contentCountry,
@@ -344,7 +352,11 @@ class MainActivity : ComponentActivity() {
                 val app = application as App
                 var onboardingComplete by remember { mutableStateOf(app.onboardingManager.isComplete) }
                 Box(Modifier.fillMaxSize().onGloballyPositioned { startupPresentation.contentLaidOut = true }) {
-                    if (onboardingComplete) {
+                    val access by WakanAccess.status.collectAsState()
+                    if (access != WakanAccessStatus.OPEN) {
+                        WakanAccessEntry()
+                    } else if (onboardingComplete) {
+                        if (WakanAccess.admin != null) MetrolistTheme { WakanAccessRequests() }
                         MetrolistApp(
                             navigationSaveKey = navigationRestoration.saveKey,
                             incomingIntent = incomingIntentState.value,
@@ -379,6 +391,23 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    /** Wakan: what a device sees until it is authorized; the updates stay within reach. */
+    @Composable
+    private fun WakanAccessEntry() {
+        val tvDevice = remember { isAndroidTv() }
+        var showUpdates by remember { mutableStateOf(false) }
+        CompositionLocalProvider(LocalIsTv provides tvDevice) {
+            MetrolistTheme {
+                if (showUpdates) {
+                    BackHandler { showUpdates = false }
+                    Surface(Modifier.fillMaxSize()) { UpdatesScreen(onNavigateBack = { showUpdates = false }, onOpenDetails = {}) }
+                } else {
+                    WakanAccessGate(onOpenUpdates = { showUpdates = true })
                 }
             }
         }

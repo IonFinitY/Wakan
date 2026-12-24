@@ -23,6 +23,8 @@ import com.metrolist.android.ui.screens.settings.switchSettingsItem
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.music_video_quality_auto
 import com.metrolist.shared.generated.resources.music_video_quality_resolution
+import com.metrolist.shared.generated.resources.wakan_access_devices
+import com.metrolist.shared.generated.resources.wakan_access_devices_desc
 import com.metrolist.shared.generated.resources.wakan_conn_iptv_none
 import com.metrolist.shared.generated.resources.wakan_conn_iptv_provider
 import com.metrolist.shared.generated.resources.wakan_conn_iptv_updated
@@ -66,6 +68,8 @@ import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.LocalNavigator
 import com.metrolist.shared.ui.navigation.Screen
 import com.metrolist.shared.ui.settings.SettingsPageId
+import com.metrolist.shared.wakan.access.WakanAccess
+import com.metrolist.shared.wakan.access.WakanAccessDevicesDialog
 import com.metrolist.shared.wakan.eq.DeviceSoundDialog
 import com.metrolist.shared.wakan.eq.DeviceSoundProfiles
 import com.metrolist.shared.wakan.eq.shownName
@@ -95,6 +99,8 @@ fun WakanSettingsScreen(
     val navigator = LocalNavigator.current
     var showEqualizer by remember { mutableStateOf(false) }
     var showSplitTest by remember { mutableStateOf(false) }
+    var showAccess by remember { mutableStateOf(false) }
+    if (showAccess) WakanAccessDevicesDialog(onDismiss = { showAccess = false })
     if (showSplitTest) WakanSplitTestDialog(onDismiss = { showSplitTest = false })
     if (showEqualizer) {
         DeviceSoundDialog(onDismiss = { showEqualizer = false })
@@ -110,6 +116,17 @@ fun WakanSettingsScreen(
             title = stringResource(Res.string.wakan_connections_title),
             items =
                 listOfNotNull(
+                    // On the administrator's phone only.
+                    if (WakanAccess.admin != null) {
+                        SettingsSubScreenItem(
+                            title = stringResource(Res.string.wakan_access_devices),
+                            description = stringResource(Res.string.wakan_access_devices_desc),
+                            icon = MetrolistIcons.Outlined.Devices,
+                            onClick = { showAccess = true },
+                        )
+                    } else {
+                        null
+                    },
                     SettingsSubScreenItem(
                         title = stringResource(Res.string.wakan_connections_title),
                         description = stringResource(Res.string.wakan_connections_menu_desc),
