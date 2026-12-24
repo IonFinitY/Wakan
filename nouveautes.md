@@ -1,2 +1,1 @@
-- Shorts : le vrai fil de YouTube, qui se renouvelle sans fin. Fini les mêmes Shorts qui reviennent et le blocage au bout de quelques-uns.
-- Shorts : un rond s'affiche pendant le chargement, et leur titre apparaît aussi sur l'écran verrouillé.
+- Envoyer vers : les télés Samsung et autres télés DLNA apparaissent de nouveau dans la liste quand un VPN est actif sur le téléphone.
