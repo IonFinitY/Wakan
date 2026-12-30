@@ -539,6 +539,8 @@ dependencies {
     implementation(libs.media3.common)
     implementation(libs.media3.exoplayer)
     implementation(project(":opusDecoder"))
+    // Wakan: built against Media3 1.9.0; Wakan's own Media3 version stays the one resolved.
+    implementation(libs.media3.ffmpeg.decoder) { isTransitive = false }
     implementation(libs.media3.inspector)
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.session)

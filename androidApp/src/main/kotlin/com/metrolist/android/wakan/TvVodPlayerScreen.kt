@@ -333,6 +333,7 @@ fun TvVodPlayerScreen(
         // A network hiccup (Wi-Fi drop, provider busy) is retried once by itself, from where the film was.
         var retried = false
         var loggedFps = 0f
+        var loggedSound = ""
         val listener =
             object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
@@ -368,6 +369,17 @@ fun TvVodPlayerScreen(
                             loggedFps = fps
                             palFilm = pal
                         }
+                    // Which sound the film carries, and whether this phone can read it: a silent film is diagnosed from this line.
+                    val sound =
+                        groups.filter { it.type == C.TRACK_TYPE_AUDIO }.joinToString(prefix = "[", postfix = "]") { group ->
+                            (0 until group.length).joinToString {
+                                val format = group.getTrackFormat(it)
+                                "${format.sampleMimeType} ${format.channelCount}ch ${format.language}" +
+                                    " readable=${group.isTrackSupported(it)} played=${group.isTrackSelected(it)}"
+                            }
+                        }
+                    if (sound != loggedSound) wakanIptvLog(context, "sound tracks=$sound")
+                    loggedSound = sound
                     val internetGroups =
                         groups.filter { it.type == C.TRACK_TYPE_TEXT && it.getTrackFormat(0).id?.contains("wakan-sub-") == true }
                     if (internetGroups.isNotEmpty()) {
@@ -505,8 +517,6 @@ fun TvVodPlayerScreen(
                 title = title,
                 onBack = onNavigateBack,
                 onTimingShortcut = timing,
-                // The sound is the phone's own keys': a swipe on the right half does not change it.
-                swipes = rememberWakanSwipes(volume = false),
                 modifier = Modifier.fillMaxSize(),
             ) { onUse ->
                 // Voices and subtitles: none, the film's own, or the French ones found on the internet.
